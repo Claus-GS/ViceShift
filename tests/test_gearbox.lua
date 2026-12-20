@@ -473,9 +473,8 @@ test("a first hello from before the plugin hooked doesn't leave the menu saying 
 end)
 
 test("same gears on every car: a fast car and a slow one get the same gear speeds", function()
-  local cfgText = H.with({same_gears = true})
   local function first(vmax)
-    local w = H.sim({config = cfgText, vmax = vmax})
+    local w = H.sim({vmax = vmax})
     fake.enter(w.car)
     w.step(5, 0)
     return w.logged("6 gears, top speeds 64/108/147/182/215/247 km/h")

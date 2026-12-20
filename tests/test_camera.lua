@@ -462,9 +462,9 @@ test("R3 held looks behind from in front of the car, with a cut there and back, 
   eq(w.st.cuts, 2, "a cut back")
 end)
 
-test("with cam_turn_with_car, through a steady slow turn the camera turns with the car: no blends once it follows",
+test("through a steady slow turn the camera turns with the car: once it follows, the game carries it, no blends",
   function()
-  local w = H.sim({config = H.with({drift_cam = true, cam_turn_with_car = true})})
+  local w = H.sim({config = CAM})
   fake.enter(w.car)
   w.step(30, 0)
   local nose, blends = 90, 0
@@ -604,11 +604,12 @@ test("into a slide the swing builds up softly: no sudden kick at its start, no j
     kick, peak))
 end)
 
-test("the camera keeps the same height above the road on a low car, and doesn't turn with the car when slow", function()
+test("the camera keeps the same height above the road on a low car", function()
   local function height(ride)
     local w = H.sim({config = CAM})
     fake.natives["ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND"] = function() return ride end
     fake.enter(w.car)
+    w.step(70, 0)  -- standing: the ride height is measured
     w.step(60 * 2, 1)
     w.st.speed = 10
     for i = 1, 90 do  -- a slide, so the camera blends to a new place with the ride height known
@@ -621,8 +622,32 @@ test("the camera keeps the same height above the road on a low car, and doesn't 
   end
   local low, w = height(0.29)
   local usual = height(0.45)
-  ok(math.abs(low - usual) < 0.01, string.format("above the road: %.2f on the low car, %.2f on the usual", low, usual))
+  ok(math.abs(low - usual) < 0.03, string.format("above the road: %.2f on the low car, %.2f on the usual", low, usual))
   ok(math.abs(usual - (1.6 + 0.45)) < 0.01, "cam_height from the middle of a usual car: " .. usual)
-  ok(w.logged("sits 0.29 m up"), "the ride height is logged")
-  for c, rel in pairs(w.st.camRel) do ok(rel == false, "steady in the world, not in the car's axes: cam " .. c) end
+  ok(w.logged("sits 0.30 m up"), "the ride height is logged, to 5 cm")
+end)
+
+test("once the ride height is known, both cameras aim at the same point, so the blends don't bob", function()
+  local w = H.sim({config = CAM})
+  local aims = {}
+  fake.natives["ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND"] = function() return 0.29 end
+  local was = fake.natives["CAM::POINT_CAM_AT_ENTITY"]
+  fake.natives["CAM::POINT_CAM_AT_ENTITY"] = function(c, e, off, ...)
+    aims[c] = off.z
+    if was then return was(c, e, off, ...) end
+  end
+  fake.enter(w.car)
+  w.step(70, 0)  -- standing: the ride height is measured, after the cameras were made
+  w.st.speed = 15
+  for i = 1, 60 * 4 do  -- slides left and right: blends on both cameras
+    local n = math.rad(90 + 30 * math.sin(i / 20))
+    w.st.travel = {x = 0, y = 1}
+    w.st.fwd = {x = math.cos(n), y = math.sin(n)}
+    w.step(1, 1)
+  end
+  local zs = {}
+  for _, z in pairs(aims) do zs[#zs + 1] = z end
+  eq(#zs, 2, "two cameras aimed")
+  ok(math.abs(zs[1] - zs[2]) < 1e-9 and math.abs(zs[1] - (0.7 + 0.45 - 0.30)) < 1e-6,
+    string.format("the same aim: %.3f and %.3f", zs[1], zs[2]))
 end)

@@ -18,8 +18,6 @@ local function readFile(p)
   return t
 end
 H.CONFIG = assert(readFile("mod/config.lua"), "run the tests from the repository's root")
--- the gearbox tests spread the gears over each test car's own top speed; "same gears on every car" has its own
-H.CONFIG = H.CONFIG:gsub("(\n%s*same_gears = )true", "%1false")
 H.DT = 1 / 60
 local KEY, PROP = 0xB1, 0xABC
 
@@ -53,7 +51,7 @@ local function tops(vmax, n, spacing)
   return t
 end
 H.tops = tops
-H.T = tops(74.35, 6)
+H.T = tops(68.6, 6)  -- every car gets the same gears: 6th to 247 km/h
 
 function H.sim(opts)
   opts = opts or {}

@@ -14,11 +14,9 @@ return {
     -- "bus", "mule",
   },
   unknown_models = true,     -- vehicles ViceHook's lists don't name get gears too
-  same_gears = true,         -- every car gets the same gear speeds, so they all feel alike (false: from each car's
-                             -- own top speed, so a faster car gets longer gears)
-  gear_top_speed = 68.6,     -- with that on, the top gear's limit (68.6 m/s = 247 km/h, the Elegy's)
   spacing = 0.75,            -- gear spread: lower = shorter, punchier low gears (0.4 to 1.2)
-  top_speed_scale = 1.0,     -- 0.9 makes every gear a bit shorter, 1.1 a bit longer (0.5 to 1.5)
+  top_speed_scale = 1.0,     -- 0.9 makes every gear a bit shorter, 1.1 a bit longer (0.5 to 1.5); every car gets the
+                             -- same gears (6th to 247 km/h at 1.0)
 
   -- Feel
   race = false,              -- race mode, for grip driving: no extra pull below, wheelspin that reaches the
@@ -52,8 +50,6 @@ return {
   cam_lag = 5.0,             -- how quickly it swings round (1 lazy to 12 tight)
   cam_distance = 5.5,        -- metres behind (2.5 to 12)
   cam_height = 1.6,          -- metres up (0.5 to 4), kept the same above the road on low and high cars
-  cam_turn_with_car = false, -- true: below about 30 km/h the camera turns with the car in slow turns and donuts, but it
-                             -- then takes the body's pitch and roll, which differ from car to car
   cam_fov = 62.0,            -- field of view (40 to 100)
   cam_method = "blend",      -- "blend" (swings with the slide; the smoothest), "prop" (swings, on a hidden prop)
                              -- or "fixed" (always straight behind)
