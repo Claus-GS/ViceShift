@@ -111,12 +111,24 @@ change did: the camera that shows is seldom just where the aim is (the end of a 
 guess at where the nose will be a fifth of a second on, 1 to 2.5 degrees out when the nose's turning changes), and
 the change went straight to the aim in the other kind of camera within a frame: the view jumped by that much, once
 backwards against a turn of 90 degrees a second, and by 0.08 to 0.19 m in height. Now the change is a hand-over in
-place (`handOver`): the other camera is attached where the showing one is, as high and as far off (through the
-game's own reading of how the car stands: `GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS`, for the world's three
-directions when going from the car's axes to the world's), turned on by what the view turns in a frame (the
-swing's own speed, not the nose's), the view goes over in one frame, and the next blend starts from there. In the
-stand-in's slow S-bends the biggest frame-to-frame step of the view's turning fell from 110 to 48 degrees a second
-(from 331 to 62 with 30 % of frames missed).
+place: a camera of the other kind stands where the view is, as high and as far off (through the game's own reading
+of how the car stands: `GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS`, for the world's three directions when going
+from the car's axes to the world's), the view goes over to it in one frame, and the next blend starts from there.
+
+The first version attached the ring's other camera there and went over to it on the same tick. In the game the
+picture then went grainy for a moment at every change (Dec 20, 10:56): a camera shown in full within a frame of
+being attached counts as a camera cut, as moving a showing camera does. So the ring has a spare camera
+(`HAND.ready`, `HAND.over`). While the other kind is wanted, the blends go on in the kind that shows (three frames
+at a time), and on the last two ticks before one ends the spare is attached, in the other kind, where the view will
+be the frame after that blend's end: the blend's end, turned on by what the blend turned the view in a frame, for
+a car turned on by what the nose turns until then (from where the nose pointed on the last eight ticks: the smoothed
+turning speed is a tenth of a second behind). On the tick the blend ends the view goes over to the spare, and the
+camera left over is the next spare. A tick late (a frame the mod wasn't run on), the spare is no longer where the
+view is: the blends go on and it is got ready again. The spare's first showing is as an ordinary blend's end, like
+the other two's. `cam_hand_frames` (config.lua only): the frames the going over takes (1; 0 for no hand-over, the
+short blend straight to the aim). In the stand-in's slow S-bends, over eight runs each, the view's turning steps
+from frame to frame by 7.7 degrees a second (rms) with no frames missed and 7.7 with 15 % missed (9.5 and 9.2
+before the hand-over; 7.0 and 6.6 with the first version), and the biggest step is 46 and 59 (60 and 72 before).
 
 **The camera on hills.** The camera's place is worked out level in the world. On a hill that is wrong: a recording
 on a 6 to 10 degree slope (Dec 20) showed the camera a metre too high over the road behind a climbing car for as

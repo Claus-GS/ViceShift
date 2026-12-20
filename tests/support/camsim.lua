@@ -72,12 +72,19 @@ function C.world(H, opts)
     end
     return st.active and place(st.active), st.active and g.aim[st.active] or 0.7
   end
+  -- the frame each camera was last attached on (a blend's "fresh": its camera was attached on the blend's own frame)
+  g.attachedOn = {}
+  local attach = N["CAM::ATTACH_CAM_TO_ENTITY"]
+  N["CAM::ATTACH_CAM_TO_ENTITY"] = function(c, ...)
+    g.attachedOn[c] = g.frames
+    return attach(c, ...)
+  end
   N["CAM::SET_CAM_ACTIVE_WITH_INTERP"] = function(to, from, dur)
     st.active, st.interps = to, (st.interps or 0) + 1
     g.interp = {to = to, from = from, t0 = g.T, dur = dur}
     st.blends = st.blends or {}
     st.blends[#st.blends + 1] = {at = g.T, dur = dur, frame = g.frames, missed = g.missedNow or 0,
-      rel = st.camRel[to] ~= false}
+      rel = st.camRel[to] ~= false, fresh = g.attachedOn[to] == g.frames}
     if st.rendering and st.rendering ~= 99 then st.rendering = to end
   end
   N["CAM::SET_CAM_ACTIVE"] = function(c, on)

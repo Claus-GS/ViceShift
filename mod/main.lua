@@ -90,6 +90,8 @@ local DEFAULTS = {
   cam_fov = 62.0,            -- field of view, degrees
   cam_method = "blend",      -- "blend": two cameras on the car, the game blends between them for the swing;
                              -- "prop": rides on a hidden prop moved round the car; "fixed": no swing
+  cam_hand_frames = 1,       -- config only: the frames the view takes to go over to the other kind of camera (0:
+                             -- no hand-over, a short blend straight to the aim)
   cam_third = false,         -- config only, an experiment: a third camera, so that one blend can hand over to the
                              -- next at any moment without the view jumping (untried in the game)
   cam_ride_with_car = true,  -- config only: below about 30 km/h the camera is carried turning with the car through
@@ -112,7 +114,7 @@ local RANGES = {
   low_gear_torque = {1, 2.5}, cam_swing = {0, 1}, cam_lag = {1, 12}, cam_distance = {2.5, 12},
   cam_height = {0.5, 4}, cam_fov = {40, 100}, clutch_kick = {0, 3}, launch_boost = {1, 3},
   left_foot_brake = {0, 8},
-  buzz_strength = {0.25, 3}, buzz_peak = {1, 255},
+  buzz_strength = {0.25, 3}, buzz_peak = {1, 255}, cam_hand_frames = {0, 3},
   hud_x = {0, 0.95}, hud_y = {0, 0.95}, hud_scale = {0.5, 2},
 }
 local CHOICES = {units = {kmh = true, mph = true}, cam_method = {blend = true, prop = true, fixed = true}}
@@ -395,11 +397,48 @@ local function propGone(e)
   return true
 end
 
+-- For the hand-over between the two kinds of camera (see HAND.over). HAND.cams: the ring's cameras, the spare one
+-- for hand-overs too.
+local HAND = {
+  PREP = 3,    -- frames: the last blend of the kind that shows
+  EARLY = 2,   -- ticks before the blend's end from which the spare is got ready (each tick again, the last counts:
+               -- the mod isn't run on every frame)
+  LATE = 0.5,  -- frames after the blend's end: later than this (a frame the mod wasn't run on), the spare isn't
+               -- where the view is any more
+}
+-- HAND.seen keeps where the nose pointed on the last few ticks (on the frame clock), and HAND.turn says from them how
+-- far it will have turned MS from now: as fast as over the last four ticks, changing as it did against the four
+-- before. (The smoothed turning speed the blends go by is a tenth of a second behind: too far out for placing a
+-- camera a few frames ahead.) nil when there is too little to go by.
+function HAND.seen(nose)
+  local h = S.noseHist
+  if not h or S.clock - h[#h].t > 250 then h = {} S.noseHist = h end
+  local y = #h > 0 and h[#h].y + wrap(nose - h[#h].y) or nose  -- (unwrapped: it goes on past a half turn)
+  h[#h + 1] = {t = S.clock, y = y}
+  if #h > 9 then table.remove(h, 1) end
+end
+function HAND.turn(ms)
+  local h = S.noseHist
+  if not h or #h < 9 then return nil end
+  local a, b, c = h[1], h[5], h[9]
+  if c.t - b.t < 1 or b.t - a.t < 1 then return nil end
+  local r1, r2 = (c.y - b.y) / (c.t - b.t), (b.y - a.y) / (b.t - a.t)  -- radians a millisecond
+  local acc = clamp((r1 - r2) / ((c.t - a.t) / 2), -4e-6, 4e-6)
+  local rate = r1 + acc * (c.t - b.t) / 2
+  return rate * ms + acc * ms * ms / 2
+end
+function HAND.cams()
+  local R, all = S.ring, {}
+  for _, c in ipairs(R.cams) do all[#all + 1] = c end
+  if R.sp then all[#all + 1] = R.sp.cam end
+  return all
+end
+
 -- Ends the drift camera. LEAVE_RENDER: another camera is showing, so the game's rendering is left as it is.
 -- Returns false when a native was refused (as can happen while the mod reloads).
 local function camOff(leaveRender)
   local clean = true
-  local cams = S.ring and S.ring.cams or {S.cam}
+  local cams = S.ring and HAND.cams() or {S.cam}
   if #cams > 0 then
     local showing = not S.renderKnown
     for _, c in ipairs(cams) do
@@ -673,69 +712,114 @@ end
 -- The change between a camera carried with the car and one steady in the world. The camera that shows is seldom
 -- just where the aim is (a blend's end is a guess at where the nose will be, a fifth of a second on), and going
 -- straight to the aim in the other kind of camera made the view jump at every change: a degree or two sideways,
--- sometimes backwards, and up to 0.2 m in height (recorded, Dec 20). So the change is a hand-over in place: the
--- other camera is attached where the view is, as high and as far off as it is (worked out through the game's own
--- reading of how the car stands, lean and all), turned on by what the view turns in a frame (the swing's own
--- speed: a camera left to ride with the car for that frame would turn with the nose instead, a step the other
--- way in a slide). The view goes over to it in that frame with nothing to see, and the blends that follow ease it
--- to the aim as they always do. REL: the kind changed to. Returns false
--- when the game won't say where things are (then the change is a short blend, as before).
-local function handOver(car, pos, nose, rel)
+-- sometimes backwards, and up to 0.2 m in height (recorded, Dec 20). So the change is a hand-over in place: a
+-- camera of the other kind stands where the view is, as high and as far off as it is (worked out through the game's
+-- own reading of how the car stands, lean and all), and the view goes over to it in a frame with nothing to see;
+-- the blends that follow ease it to the aim as they always do.
+--
+-- That camera must not be one attached that same frame: the game takes a camera shown in full within a frame of
+-- being attached for a camera cut, and the picture goes grainy for a moment (seen, Dec 20, at every change). So
+-- the ring keeps a spare camera for it. While the other kind is wanted (HAND), the blends of the kind that shows
+-- go on, HAND.PREP frames at a time, and on the last ticks before one ends the spare is attached, in the other kind,
+-- where the view will be the frame after that blend's end (HAND.ready): the blend's own end, turned on by what the
+-- blend turned the view in a frame, for a car turned on by what the nose turns until then. On the next tick the
+-- view goes over to the spare (HAND.over), and the camera that is left over is the next spare. A tick too late
+-- (a frame the mod wasn't run on) the spare isn't where the view is any more: the blends go on and it is got ready
+-- again. cam_hand_frames (config only): the frames the going over takes; 0, no hand-over (a short blend straight
+-- to the aim, as it was).
+function HAND.ready(car, pos, nose, rel)
   local R = S.ring
-  local a, b = R.active, R.from
-  if not pos or b == a then return false end
-  local step = (S.noseRate or 0) * S.frameMs / 1000  -- the car turns this much by the frame the change shows on
-  local turn = (S.swing and S.swing.v or S.noseRate or 0) * S.frameMs / 1000  -- and the view this much
-  local cs, sn = math.cos(turn), math.sin(turn)
+  R.prep = nil
+  local hf = cfg.cam_hand_frames
+  local d0, f0 = R.active, R.from  -- the blend under way ends on this camera, and came from that one
+  local last = hf * S.frameMs  -- ms from that blend's end to the frame the spare shows on
+  local till = math.max(0, R.endAt - S.clock) + last
+  -- the car turns this much by the frame the spare shows on
+  local stepH = HAND.turn(till) or (S.noseRate or 0) * till / 1000
+  -- and after the blend's end the view turns on as fast as the blend turned it (in the frame its cameras are
+  -- carried in: the world's, or the car's)
+  local turn = (S.swing and S.swing.v or S.noseRate or 0) * last / 1000
+  if R.rel[f0] == R.rel[d0] and f0 ~= d0 then
+    turn = wrap((rel and R.yaw[d0] - R.yaw[f0]) or (R.phi[d0] - R.phi[f0])) * last / R.dur
+  elseif not rel then
+    turn = turn - (S.noseRate or 0) * last / 1000
+  end
+  local function given(x, y, z)
+    local o = pos and try("ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS", car,
+      {x = pos.x + x, y = pos.y + y, z = pos.z + z})
+    if type(o) ~= "table" or type(o.x) ~= "number" or type(o.y) ~= "number" or type(o.z) ~= "number" then return nil end
+    return o
+  end
+  local function turned(v, by) -- V turned BY about the car, as the world sees it
+    local c, sn = math.cos(by), math.sin(by)
+    return {x = v.x * c - v.y * sn, y = v.x * sn + v.y * c, z = v.z}
+  end
   local att, W
   if rel then
-    -- steady in the world now: where the view will be, in the axes of a car turned on by a frame
-    local w = R.att[a]
-    W = {x = w.x * cs - w.y * sn, y = w.x * sn + w.y * cs, z = w.z}
-    local c2, s2 = math.cos(step), math.sin(step)
-    local o = try("ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS", car,
-      {x = pos.x + W.x * c2 + W.y * s2, y = pos.y - W.x * s2 + W.y * c2, z = pos.z + W.z})
-    if type(o) ~= "table" or type(o.x) ~= "number" or type(o.y) ~= "number" or type(o.z) ~= "number" then
-      return false
-    end
-    att = {x = o.x, y = o.y, z = o.z}
+    -- steady in the world now: where the view will be, in the axes of the car as it will stand then
+    W = turned(R.att[d0], turn)
+    local back = turned(W, -stepH)
+    local o = given(back.x, back.y, back.z)
+    att = o and {x = o.x, y = o.y, z = o.z}
   else
     -- carried with the car now: where that is in the world's axes (the car's own axes as the game has them: where
-    -- the world's three directions lie in the car's), turned on by what the view turns in a frame
-    local t, m = R.att[a], {}
+    -- the world's three directions lie in the car's), carried on with the car until then and turned on round it
+    -- by what the view turns
+    local t, m = R.att[d0], {}
     for i, e in ipairs({{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}) do
-      local o = try("ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS", car,
-        {x = pos.x + e[1], y = pos.y + e[2], z = pos.z + e[3]})
-      if type(o) ~= "table" or type(o.x) ~= "number" or type(o.y) ~= "number" or type(o.z) ~= "number" then
-        return false
-      end
-      m[i] = o.x * t.x + o.y * t.y + o.z * t.z
+      local o = given(e[1], e[2], e[3])
+      m[i] = o and o.x * t.x + o.y * t.y + o.z * t.z
     end
-    W = {x = m[1] * cs - m[2] * sn, y = m[1] * sn + m[2] * cs, z = m[3]}
+    W = m[1] and m[2] and m[3] and turned({x = m[1], y = m[2], z = m[3]}, stepH + turn)
     att = W
   end
-  local d = math.sqrt(W.x * W.x + W.y * W.y)
-  if d ~= d or d < 0.5 or d > 40 or math.abs(W.z) > 20 then return false end
-  local yaw = math.atan(-W.y, -W.x)
-  local phi = wrap(yaw - (nose + step))
-  local aimed = aimAt()
-  try("CAM::ATTACH_CAM_TO_ENTITY", R.cams[b], car, att, rel)
-  if R.aimZ[b] ~= aimed.z then
-    try("CAM::POINT_CAM_AT_ENTITY", R.cams[b], car, aimed, true)
-    R.aimZ[b] = aimed.z
+  local d = W and math.sqrt(W.x * W.x + W.y * W.y)
+  if not att or d ~= d or d < 0.5 or d > 40 or math.abs(W.z) > 20 then
+    R.handFail = S.clock  -- the game won't say where things are: a short blend straight to the aim, as it was
+    return
   end
-  local ms = math.max(1, math.floor(S.frameMs + 0.5))
-  try("CAM::SET_CAM_ACTIVE_WITH_INTERP", R.cams[b], R.cams[a], ms, 0, 0)
-  R.yaw[b], R.phi[b], R.rel[b], R.att[b] = yaw, phi, rel, att
-  R.off[b] = rel and {x = d * math.sin(phi), y = -d * math.cos(phi), z = camH()} or att
+  local aimed = aimAt()
+  if not R.sp then
+    local c = ringCam(car, att, rel, false)
+    if not c then R.handFail = S.clock return end
+    R.sp = {cam = c, aimZ = aimed.z}
+  else
+    try("CAM::ATTACH_CAM_TO_ENTITY", R.sp.cam, car, att, rel)
+    if R.sp.aimZ ~= aimed.z then
+      try("CAM::POINT_CAM_AT_ENTITY", R.sp.cam, car, aimed, true)
+      R.sp.aimZ = aimed.z
+    end
+  end
+  local yaw = math.atan(-W.y, -W.x)
+  local phi = wrap(yaw - (nose + stepH))
+  R.prep = {rel = rel, att = att, yaw = yaw, phi = phi, at = S.clock,
+    off = rel and {x = d * math.sin(phi), y = -d * math.cos(phi), z = camH()} or att}
+end
+
+-- The view goes over to the spare camera, got ready a tick or two before. Returns true when it did.
+function HAND.over(rel)
+  local R = S.ring
+  local P, a, f = R.prep, R.active, R.from
+  R.prep = nil
+  local late = (S.clock - R.endAt) / S.frameMs
+  if not P or P.rel ~= rel or f == a or S.clock - P.at > (HAND.EARLY + 1.5) * S.frameMs or
+     late > HAND.LATE then
+    return false
+  end
+  local ms = math.max(1, math.floor(cfg.cam_hand_frames * S.frameMs + 0.5))
+  try("CAM::SET_CAM_ACTIVE_WITH_INTERP", R.sp.cam, R.cams[a], ms, 0, 0)
+  -- the spare takes the place of the camera the last blend came from, and that one is the spare from now on
+  R.cams[f], R.sp.cam = R.sp.cam, R.cams[f]
+  R.aimZ[f], R.sp.aimZ = R.sp.aimZ, R.aimZ[f]
+  R.yaw[f], R.phi[f], R.rel[f], R.att[f], R.off[f] = P.yaw, P.phi, P.rel, P.att, P.off
   if rel then R.lean, R.levelAt = nil, S.clock end
-  R.active, R.from = b, a
+  R.active, R.from = f, a
   R.startAt, R.dur, R.endAt = S.clock, ms, S.clock + ms
-  S.cam, S.blendFrom, S.handed = R.cams[b], 1, (S.handed or 0) + 1
+  S.cam, S.blendFrom, S.handed = R.cams[f], 1, (S.handed or 0) + 1
   return true
 end
 
-local function blendTick(car, yaw, nose, noseEnd, now, rest, rigid, cut, ms, pos)
+local function blendTick(car, yaw, nose, noseEnd, now, rest, rigid, cut, ms, pos, hand)
   local R = S.ring
   if not R then
     local off, rel = ringOffset(yaw, nose, rigid)
@@ -751,13 +835,24 @@ local function blendTick(car, yaw, nose, noseEnd, now, rest, rigid, cut, ms, pos
     end
     try("CAM::RENDER_SCRIPT_CAMS", true, false, 0, true, false, 0)
     local phi, z = wrap(yaw - nose), aimAt().z
+    -- the spare camera for the changes of kind (HAND.over); FRESH until it has been a blend's end once
+    local sp = cfg.cam_hand_frames >= 1 and cfg.cam_ride_with_car and ringCam(car, off, rel, false) or nil
     S.ring = {cams = {c1, c2, c3}, yaw = {yaw, yaw, yaw}, phi = {phi, phi, phi}, rel = {rel, rel, rel},
+      sp = sp and {cam = sp, aimZ = z, fresh = true} or nil,
       off = {off, off, off}, att = {off, off, off}, aimZ = {z, z, z}, active = 1, from = 2, endAt = 0, startAt = 0,
       dur = 1,
       d = cfg.cam_distance, h = camH(), carAxes = false, checks = 0}
     S.cam, S.camFov, S.camCheckAt = c1, cfg.cam_fov, now + 1500
     vh.log(TAG .. ": drift camera on")
     return false
+  end
+  if cut then R.prep = nil end
+  if hand ~= nil and not cut then
+    if not blendDue() then  -- the last ticks before the blend ends: the spare is got ready
+      if S.clock + S.frameMs * HAND.EARLY >= R.endAt - S.frameMs * 0.5 then HAND.ready(car, pos, nose, hand) end
+      return false
+    end
+    if HAND.over(hand) then return true end
   end
   if not cut and not blendDue() then return false end
   local a = R.active
@@ -771,8 +866,8 @@ local function blendTick(car, yaw, nose, noseEnd, now, rest, rigid, cut, ms, pos
   else
     apart = wrap(yaw - R.yaw[a])
   end
-  if rel ~= R.rel[a] and not cut and handOver(car, pos, nose, rel) then return true end
-  local resting = rest and math.abs(apart) < (rel and REST_CAR or REST) and not changed and not cut and
+  R.prep = nil
+  local resting = hand == nil and rest and math.abs(apart) < (rel and REST_CAR or REST) and not changed and not cut and
     (rel or math.abs(off.z - R.off[a].z) < LEVEL_EPS)  -- (the road's slope has moved a camera in the world's axes)
   -- where it is attached: the offset itself, or riding with the car, the same place with the body's lean taken out
   local att = off
@@ -819,6 +914,13 @@ local function blendTick(car, yaw, nose, noseEnd, now, rest, rigid, cut, ms, pos
     aim(s, R.aimZ[f] + (R.aimZ[a] - R.aimZ[f]) * p)
     R.off[s], R.att[s], R.rel[s], R.yaw[s], R.phi[s] = at, atAtt, R.rel[a], R.yaw[a], R.phi[a]
     from = s
+  end
+  if R.sp and R.sp.fresh and not cut then
+    -- a camera's first showing is as a blend's end, the spare's too (a camera that has never shown, shown in full
+    -- at once, could count as a cut): it takes this blend, and the camera it took it from is the spare
+    R.cams[b], R.sp.cam = R.sp.cam, R.cams[b]
+    R.aimZ[b], R.sp.aimZ = R.sp.aimZ, R.aimZ[b]
+    R.sp.fresh = nil
   end
   try("CAM::ATTACH_CAM_TO_ENTITY", R.cams[b], car, att, rel)
   aim(b, aimed.z)
@@ -980,6 +1082,7 @@ local function camTick(car, pos, fv, dt, pad, now)
     S.noseAcc = (S.noseAcc or 0) + (clamp((S.noseRate - was) / dt, -4, 4) - (S.noseAcc or 0)) * math.min(1, dt * 6)
   end
   S.prevNose = nose
+  HAND.seen(nose)
   local target = (swingTarget(nose, S.vx, S.vy))
   if not S.camYaw then S.camYaw = target end
   S.camYaw = wrap(S.camYaw + wrap(target - S.camYaw) * (1 - math.exp(-dt * cfg.cam_lag)))
@@ -1059,6 +1162,17 @@ local function camTick(car, pos, fv, dt, pad, now)
       S.carFrame = true
     end
     local rigid = behind or S.carFrame == true
+    -- The other kind of camera than the one that shows is wanted (HAND: the kind wanted): the blends go on in the
+    -- kind that shows, short ones, until the view has gone over to the spare camera (HAND.over).
+    local hand
+    do
+      local R0 = S.ring
+      local want = rigid or (R0 and R0.carAxes) or false
+      if R0 and not cut and not behind and cfg.cam_hand_frames >= 1 and want ~= R0.rel[R0.active] and
+         not (R0.handFail and S.clock - R0.handFail < 500) then
+        hand, rigid = want, R0.rel[R0.active]
+      end
+    end
     -- The blend's length: a whole number of frames, about BLEND_MS, fewer while the view turns fast (in the frame it
     -- is carried in), so that no blend's straight line cuts more than BLEND_ARC off the circle round the car.
     local frames = math.floor(BLEND_MS / S.frameMs + 0.5)
@@ -1080,6 +1194,7 @@ local function camTick(car, pos, fv, dt, pad, now)
       local bow = math.abs(S.noseRate or 0) * S.frameMs / 4000
       if bow * frames > BLEND_BOW then frames, least = math.floor(BLEND_BOW / bow), 1 end
     end
+    if hand ~= nil then frames, least = HAND.PREP, HAND.PREP end
     local ms = math.floor(clamp(frames, least, 24) * S.frameMs + 0.5)
     -- the blend aims where the spring will be when it ends, kept within reach of the nose (the nose then, where the
     -- camera turns with the car)
@@ -1100,11 +1215,11 @@ local function camTick(car, pos, fv, dt, pad, now)
       aim = wrap(around + clamp(wrap(aim - around), -reach, reach))
     end
     local blended = blendTick(car, aim, nose, noseEnd, now, rigid and rr < REST_SPEED * 3 or wr < REST_SPEED,
-      rigid, cut, ms, pos)
+      rigid, cut, ms, pos, hand)
     ringAxesCheck(pos, nose)
     if not S.ring then return end
     if S.camFov ~= cfg.cam_fov then  -- changed in the menu: once, on both
-      for _, c in ipairs(S.ring.cams) do try("CAM::SET_CAM_FOV", c, cfg.cam_fov) end
+      for _, c in ipairs(HAND.cams()) do try("CAM::SET_CAM_FOV", c, cfg.cam_fov) end
       S.camFov = cfg.cam_fov
     end
     if cfg.cam_debug then
@@ -1282,7 +1397,7 @@ local function setUp(car, me)
   S.tops = gearTops(S.vmax, S.n)
   S.gear, S.rpm, S.limiting, S.cutUntil, S.prevPos, S.limCap = 1, IDLE, false, 0, nil, nil
   S.prevSpeed, S.accS, S.vx, S.vy, S.slipCos, S.reversing = nil, 0, 0, 0, 1, false
-  S.noseAcc, S.grade = nil, nil
+  S.noseAcc, S.grade, S.noseHist = nil, nil, nil
   S.tvx, S.tvy, S.prevNose, S.noseRate, S.autoBack, S.backSince, S.stillSince, S.stopped =
     0, 0, nil, 0, false, nil, nil, nil
   S.carFrame, S.easedAim = nil, nil
@@ -2617,7 +2732,7 @@ vh.on("viceshift:buttons", function(_, v)
   end
 end)
 vh.on_unload(function()
-  local cam = S.ring and S.ring.cams or S.cam
+  local cam = S.ring and HAND.cams() or S.cam
   local ok, clean = pcall(camOff)
   -- a reload can refuse natives here: what's left goes at the next start
   if not (ok and clean) then vh.keep("leftovers", {cam = cam or false}) end

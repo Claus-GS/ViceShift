@@ -77,7 +77,8 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   view went straight to the aim in the other kind of camera: a jump of a degree or two in one frame, sometimes
   backwards, and up to 0.2 m in height (recorded). The change is now a hand-over in place: the other camera is put
   exactly where the view is (as high and as far off, turned on by what the view turns in a frame), and the blends
-  that follow ease it to the aim.
+  that follow ease it to the aim. That camera is a spare one, attached a tick or two ahead: going over to a camera
+  attached on the same frame made the picture grainy for a moment at each change (the game counts it as a cut).
 - The menu is still one column on one page: it starts a little higher and has lost the line under its head.
 - **Working the menu with a pad no longer reaches the game.** While the F12 menu is open the d-pad and the face
   buttons steer it but are kept from the game, so the d-pad doesn't open the phone and Circle doesn't work the lights

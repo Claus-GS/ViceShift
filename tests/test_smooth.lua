@@ -24,7 +24,7 @@ test("a donut's view turns evenly: a blend hands over to the next on the frame i
     local g, rms, p95, n = drive({frame = ft}, C.circle(8, 9, 30))
     ok(n > 500, "the view turns all the way: " .. n)
     ok(rms < 0.09 and p95 < 0.16, string.format("frames of %.1f ms: rms %.3f, p95 %.3f", ft, rms, p95))
-    eq(#g.st.cams, 2, "two cameras")
+    eq(#g.st.cams, 3, "two cameras and the spare")
   end
 end)
 
@@ -141,7 +141,7 @@ end)
 test("cam_third (config only): a third camera stands where the view is, so no handover jumps", function()
   local g, rms, p95 = drive({config = H.with({drift_cam = true, cam_third = true}), jitter = 0.1, wander = 0.15},
     C.circle(4, 7, 40))
-  eq(#g.st.cams, 3, "three cameras")
+  eq(#g.st.cams, 4, "three cameras, and the spare one for the changes of kind")
   ok(rms < 0.03 and p95 < 0.04, string.format("rms %.3f, p95 %.3f", rms, p95))
   eq(g.st.touchedShowing, 0, "the camera that shows is never moved by the mod")
 end)
@@ -239,5 +239,42 @@ test("a change between riding with the car and steady in the world leaves no ste
     ok(worst < o[3], string.format("%s: the view's turning never steps by more than %d deg/s in a frame: %.1f",
       name, o[3], worst))
   end
+end)
+
+test("at such a change the view goes over to a camera that was put there on an earlier frame", function()
+  -- (the game takes a camera shown in full within a frame of being attached for a camera cut: the picture went
+  -- grainy for a moment at every change)
+  for name, o in pairs({crawl = {C.bends(4, 40, 4, 10), 0.05}, slow = {C.bends(7, 30, 3, 15), 0.3},
+                        even = {C.bends(7, 30, 3, 15), 0}}) do
+    local g = drive({miss = o[2]}, o[1])
+    local b, over, fresh, short = g.st.blends, 0, 0, 0
+    for i = 2, #b do
+      if b[i].rel ~= b[i - 1].rel then
+        over = over + 1
+        if b[i].fresh then fresh = fresh + 1 end
+      end
+      if b[i].fresh and b[i].dur < 2.5 * 23.4 and b[i].at > 3000 then short = short + 1 end  -- (once it runs)
+    end
+    ok(over >= 6, name .. ": it changes over: " .. over)
+    eq(fresh, 0, name .. ": changes that went to a camera attached that same frame")
+    eq(short, 0, name .. ": blends under three frames to a camera attached that same frame")
+    eq(#g.st.cams, 3, name .. ": the two cameras and the spare")
+    eq(g.st.touchedShowing, 0, name .. ": the camera that shows is never moved by the mod")
+    fake.enter(nil)
+    for _ = 1, 3 do g.frame() end
+    local left = 0
+    for _, c in ipairs(g.st.cams) do if g.st.alive[c] then left = left + 1 end end
+    eq(left, 0, name .. ": cameras left once out of the car (the spare goes with the others)")
+  end
+end)
+
+test("cam_hand_frames = 0 (config only): no hand-over, the change is a short blend straight to the aim", function()
+  local g = drive({config = H.with({drift_cam = true, cam_hand_frames = 0})}, C.bends(7, 30, 3, 15))
+  local changes = 0
+  for i = 2, #g.st.blends do
+    if g.st.blends[i].rel ~= g.st.blends[i - 1].rel then changes = changes + 1 end
+  end
+  ok(changes >= 6, "it changes over: " .. changes)
+  eq(#g.st.cams, 2, "no spare camera")
 end)
 

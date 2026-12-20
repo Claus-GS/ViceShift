@@ -13,10 +13,11 @@ test("blend (the default): two cameras on the car; the game blends between them 
   local w = H.sim({config = CAM})
   fake.enter(w.car)
   w.step(60 * 2, 1)
-  eq(#w.st.cams, 2, "two cameras")
+  eq(#w.st.cams, 3, "two cameras, and the spare one for the changes of kind")
   eq(w.st.propAttaches, 0, "no prop")
   eq(w.st.camOnProp, false, "on the car")
-  ok(w.st.rendering == w.st.cams[1] or w.st.rendering == w.st.cams[2], "one of them shows")
+  ok(w.st.rendering == w.st.cams[1] or w.st.rendering == w.st.cams[2] or w.st.rendering == w.st.cams[3],
+    "one of them shows")
   local at = w.st.placed()
   ok(at.y < w.car.pos.y - 3 and math.abs(at.x - w.car.pos.x) < 1, "behind the car")
   w.st.steady = true
@@ -26,12 +27,13 @@ test("blend (the default): two cameras on the car; the game blends between them 
   ok((w.st.interps or 0) > 3, "the swing blends: " .. tostring(w.st.interps))
   local yaw = camYaw(w)
   ok(yaw > 91 and yaw < 112, "swung between the travel (90) and the nose (135), nearer the travel: " .. yaw)
-  eq(#w.st.cams, 2, "no cameras made after the first two")
+  eq(#w.st.cams, 3, "no cameras made after the first")
   eq(w.st.touchedShowing, 0, "the camera that shows is never moved by the mod")
   fake.enter(nil)
   w.step(3)
   eq(w.st.rendering, nil, "off when out")
-  ok(not w.st.alive[w.st.cams[1]] and not w.st.alive[w.st.cams[2]], "both cameras gone")
+  ok(not w.st.alive[w.st.cams[1]] and not w.st.alive[w.st.cams[2]] and not w.st.alive[w.st.cams[3]],
+    "the cameras gone")
 end)
 
 test("prop: the camera rides on a hidden prop that swings round the car", function()
@@ -664,9 +666,10 @@ test("once the ride height is known, both cameras aim at the same point, so the 
   end
   local zs = {}
   for _, z in pairs(aims) do zs[#zs + 1] = z end
-  eq(#zs, 2, "two cameras aimed")
-  ok(math.abs(zs[1] - zs[2]) < 1e-9 and math.abs(zs[1] - (0.7 + 0.45 - 0.30)) < 1e-6,
-    string.format("the same aim: %.3f and %.3f", zs[1], zs[2]))
+  local same = 0  -- (the spare camera is aimed as it is next used)
+  for _, z in ipairs(zs) do if math.abs(z - (0.7 + 0.45 - 0.30)) < 1e-6 then same = same + 1 end end
+  eq(#zs, 3, "the cameras aimed")
+  ok(same >= 2, string.format("the two in use have the same aim: %.3f, %.3f, %.3f", zs[1], zs[2], zs[3]))
 end)
 
 test("a swing starts at once, in small steps: short blends while the view turns slowly, long ones at speed", function()
