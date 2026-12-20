@@ -31,7 +31,8 @@ the slide, like the chase cams in Assetto Corsa or Forza.
 - The drift camera steps aside while the phone is open, turns round by itself when you reverse, and R3 looks behind.
 - Every car feels the same: the same gears (6th to 247 km/h) whatever the car's own top speed, and the same drift
   camera, the same height above the road on a low car as on a tall one.
-- Gear panel with a rev bar that shows where the shift point is and blinks when you reach it, in km/h or mph.
+- Gear panel with a rev bar that shows where the shift point is and flashes shift lights when you reach it (yellow
+  at the ends, red, blue in the middle), in km/h or mph.
 - In-game menu (F12) for everything, kept between sessions.
 - Cars get 6 gears and motorbikes and quads 5, or set your own per model. Bicycles, boats, aircraft, trains and EVs
   stay automatic.

@@ -1356,7 +1356,10 @@ local function hud(now)
     if b > a then vh.draw.rect(g.X(12 + 276 * a), g.Y(12), g.W(276 * (b - a)), g.H(14), c) end
   end
   if blink then
-    span(0, lit, 0x58C8FFFF)
+    -- shift lights: the whole bar, yellow at the ends, red inside them, blue in the middle (on segment edges)
+    span(0, 5 / SEGS, 0xFFD400FF) span(5 / SEGS, 9 / SEGS, 0xFF3B30FF)
+    span(9 / SEGS, 15 / SEGS, 0x58C8FFFF)
+    span(15 / SEGS, 19 / SEGS, 0xFF3B30FF) span(19 / SEGS, 1, 0xFFD400FF)
   else
     span(0, math.min(lit, AMBER), 0xF2F2F2FF)
     span(AMBER, math.min(lit, RED), 0xFFB300FF)

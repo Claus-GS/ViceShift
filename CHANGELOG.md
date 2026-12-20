@@ -93,7 +93,8 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
 - **The gear panel**: the rev bar's track is tinted where amber and red begin, so the shift point is in sight before
   the needle gets there; the gear's number swells for a moment on a shift; the bar no longer blinks in the top gear
   (there is nothing to shift to); a thin outline. The menu lists each gear's top speed, so the gear sliders show what
-  they do as they move.
+  they do as they move. At the shift point the bar flashes as shift lights across its whole width: yellow at the
+  ends, red inside them, blue in the middle.
 - **R3 looks behind with the drift camera**, from in front of the car, as the game's own camera does (a cut there and
   back, so the camera never passes through the car).
 - **Reversing turns the drift camera round**: backing up on purpose (from a stop, with the brake / reverse held, the car

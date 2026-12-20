@@ -421,6 +421,27 @@ test("the bar's track is tinted where amber and red begin, and the bar blinks at
   end
   w.step(60 * 6, 1)  -- on first gear's limiter
   ok(blinks(60) > 10, "blinks at the top of a gear")
+  -- the blink is shift lights across the whole bar: yellow at the ends, red inside them, blue in the middle
+  local lights
+  for _ = 1, 20 do
+    w.step(1, 1)
+    lights = {}
+    for _, d in ipairs(fake.draws) do
+      if d.kind == "rect" and (d.color == 0xFFD400FF or d.color == 0xFF3B30FF or d.color == 0x58C8FFFF) then
+        lights[#lights + 1] = d
+      end
+    end
+    if #lights == 5 then break end
+  end
+  eq(#lights, 5, "five bands")
+  table.sort(lights, function(a, b) return a.x < b.x end)
+  local order = {}
+  for i, d in ipairs(lights) do order[i] = string.format("%X", d.color) end
+  eq(table.concat(order, " "), "FFD400FF FF3B30FF 58C8FFFF FF3B30FF FFD400FF", "yellow, red, blue, red, yellow")
+  for i = 1, 4 do
+    ok(math.abs(lights[i].x + lights[i].w - lights[i + 1].x) < 1e-9, "band " .. i .. " ends where the next starts")
+  end
+  ok(math.abs(lights[1].w - lights[5].w) < 1e-9 and math.abs(lights[2].w - lights[4].w) < 1e-9, "the same both sides")
 end)
 
 test("in the top gear the bar stays red at the top instead of blinking: there's nothing to shift to", function()
