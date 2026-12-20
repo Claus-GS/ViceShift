@@ -54,7 +54,7 @@ local DEFAULTS = {
   block_buttons = true,      -- keep the shift buttons from the game while in manual (needs the plugin)
   drift_cam = false,         -- the drift chase camera
   cam_swing = 0.75,          -- how far the camera follows the slide instead of the car's nose (0 to 1)
-  cam_lag = 4.0,             -- how quickly it swings round: lower is lazier
+  cam_lag = 3.5,             -- how quickly it swings round: lower is lazier
   cam_distance = 5.5,        -- metres behind
   cam_height = 1.6,          -- metres up
   cam_fov = 62.0,            -- field of view, degrees
@@ -319,7 +319,7 @@ local function camOff(leaveRender)
   end
   if S.prop then clean = propGone(S.prop) and clean end
   S.cam, S.prop, S.propL, S.camYaw, S.camFov, S.camCheckAt, S.camFixed = nil, nil, nil, nil, nil, nil, false
-  S.camZ, S.ring = nil, nil
+  S.camZ, S.ring, S.swing = nil, nil, nil
   return clean
 end
 
@@ -366,8 +366,23 @@ end
 -- and nothing moved by the mod while it shows. For the swing, the mod attaches the camera that isn't showing at the
 -- new angle round the car, and asks the game to blend to it over BLEND_MS (SET_CAM_ACTIVE_WITH_INTERP): the game
 -- moves the picture smoothly between the two, every frame.
-local BLEND_MS = 110
-local BLEND_STEP = math.rad(0.8)  -- the smallest change of angle worth a blend
+-- The swing is smoothed by a critically damped spring (stiffness cam_lag), and each blend aims where that spring will
+-- be when the blend ends (its exact solution, which never overshoots), so one blend runs on into the next at nearly
+-- the same speed: no stop-and-go. (Tried on a
+-- recorded drift: blends of 110 ms that waited for the target to move 0.8 degrees stopped 23 times in 10 s; these,
+-- once.)
+local BLEND_MS = 250
+local REST = math.rad(0.3)        -- nearer than this, with the spring still, the camera rests
+local REST_SPEED = math.rad(2)
+
+-- A critically damped spring at Y with speed V, pulled towards TARGET for DT seconds at stiffness K: solved exactly,
+-- so a long frame can't make it overshoot.
+local function spring(y, v, target, k, dt)
+  local x = y - target
+  local e = math.exp(-k * dt)
+  local c = v + k * x
+  return target + (x + c * dt) * e, (v - k * c * dt) * e
+end
 
 -- Where a camera sits for angle PHI round the car (radians, + is to the left of straight behind), in the car's axes.
 local function ringL(phi)
@@ -396,8 +411,8 @@ local function ringShowing()
   return any
 end
 
--- Returns true when a blend started this tick.
-local function blendTick(car, phi, now)
+-- Returns true when a blend started this tick. PHI is where to aim; REST, that the camera may stay where it is.
+local function blendTick(car, phi, now, rest)
   local R = S.ring
   if not R then
     local c1 = ringCam(car, phi, true)
@@ -420,7 +435,7 @@ local function blendTick(car, phi, now)
   local iok, still = call("CAM::IS_CAM_INTERPOLATING", R.cams[a])
   if iok and still == true and now < R.busyUntil + 500 then return false end  -- the game's blend isn't done
   local changed = R.d ~= cfg.cam_distance or R.h ~= cfg.cam_height
-  if math.abs(wrap(phi - R.phi[a])) < BLEND_STEP and not changed then return false end
+  if rest and math.abs(wrap(phi - R.phi[a])) < REST and not changed then return false end
   local b = 3 - a
   try("CAM::ATTACH_CAM_TO_ENTITY", R.cams[b], car, ringL(phi), true)
   try("CAM::SET_CAM_ACTIVE_WITH_INTERP", R.cams[b], R.cams[a], BLEND_MS, 0, 0)
@@ -497,8 +512,17 @@ local function camTick(car, pos, fv, dt, pad, now)
   local at = {x = pos.x + W.x, y = pos.y + W.y, z = pos.z + W.z}
   if cfg.cam_method == "blend" then
     if not S.ring and not camAllowed(now) then return end
-    local phi = clamp(wrap(look - nose), -1.2, 1.2)
-    local blended = blendTick(car, phi, now)
+    -- the swing, unsmoothed, then through the spring; the blend aims where the spring will be when it ends
+    local raw = clamp(wrap(target + rx * 2.2 - nose), -1.2, 1.2)
+    local sw = S.swing
+    if not S.ring or not sw then
+      sw = {y = raw, v = 0}
+      S.swing = sw
+    else
+      sw.y, sw.v = spring(sw.y, sw.v, raw, cfg.cam_lag, dt)
+    end
+    local phi = clamp((spring(sw.y, sw.v, raw, cfg.cam_lag, BLEND_MS / 1000)), -1.2, 1.2)
+    local blended = blendTick(car, phi, now, math.abs(sw.v) < REST_SPEED)
     if not S.ring then return end
     if S.camFov ~= cfg.cam_fov then  -- changed in the menu: once, on both
       for _, c in ipairs(S.ring.cams) do try("CAM::SET_CAM_FOV", c, cfg.cam_fov) end

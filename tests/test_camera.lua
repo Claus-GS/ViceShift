@@ -323,3 +323,48 @@ test("prop: placed in the world, level, a frame ahead, and its height smoothed o
   ok(math.abs((during + 0.5) - before) < 0.45, string.format("the camera didn't jump with the car: %.2f -> %.2f",
     before, during + 0.5))
 end)
+
+test("blend: a steady swing chains blends back to back, each a small even step", function()
+  local w = H.sim({config = CAM})
+  fake.enter(w.car)
+  w.step(60 * 2, 1)
+  w.st.blends = {}
+  -- the slide grows slowly and steadily: the nose turns left 0.1 degrees a frame while the car keeps going straight
+  local nose = 90
+  w.st.travel = {x = 0, y = 1}
+  for _ = 1, 150 do
+    nose = nose + 0.1
+    w.st.fwd = {x = math.cos(math.rad(nose)), y = math.sin(math.rad(nose))}
+    w.step(1, 1)
+  end
+  local b = w.st.blends
+  ok(#b >= 6, "blends: " .. #b)
+  for i = 2, #b do
+    local gap = b[i].at - (b[i - 1].at + b[i - 1].dur)
+    ok(gap <= 20, "no pause between blends (one frame at most): " .. gap .. " ms")
+  end
+  for i = 3, #b do
+    local step1, step2 = b[i - 1].phi - b[i - 2].phi, b[i].phi - b[i - 1].phi
+    ok(math.abs(step2 - step1) < 3, string.format("even steps: %.2f then %.2f degrees", step1, step2))
+  end
+end)
+
+test("blend: the swing never overshoots, even with the stiffest setting and long frames", function()
+  local w = H.sim({config = H.with({drift_cam = true, cam_lag = 12})})
+  fake.enter(w.car)
+  w.step(60, 1)
+  fake.frame_ms = 100  -- a game running at 10 frames a second
+  w.st.travel = {x = 0, y = 1}
+  w.st.fwd = {x = -math.sqrt(0.5), y = math.sqrt(0.5)}
+  local least = 1e9
+  for _ = 1, 60 do
+    w.step(1, 1)
+    local o = w.st.camOffs[w.st.rendering]
+    if o then least = math.min(least, math.deg(math.atan(o.x, -o.y))) end
+  end
+  -- the target: 45 degrees of slide times the swing of 0.75, to the right of straight behind (negative)
+  ok(least >= -33.75 - 1.5, "never swings past the target: " .. least)
+  local o = w.st.camOffs[w.st.rendering]
+  local final = math.deg(math.atan(o.x, -o.y))
+  ok(math.abs(final + 33.75) < 3, "settles on the swing: " .. final)
+end)

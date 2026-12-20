@@ -94,8 +94,11 @@ function H.sim(opts)
     return id
   end
   -- the game blends from one camera to the other; here it is there at once
-  N["CAM::SET_CAM_ACTIVE_WITH_INTERP"] = function(to)
+  N["CAM::SET_CAM_ACTIVE_WITH_INTERP"] = function(to, _, dur)
     st.active, st.interps = to, (st.interps or 0) + 1
+    st.blends = st.blends or {}
+    local o = st.camOffs[to]
+    st.blends[#st.blends + 1] = {at = fake.now, dur = dur, phi = o and math.deg(math.atan(o.x, -o.y))}
     if st.rendering and st.rendering ~= 99 then st.rendering = to end
   end
   N["CAM::SET_CAM_ACTIVE"] = function(c, on) if on then st.active = c end end
