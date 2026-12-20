@@ -1157,11 +1157,12 @@ end
 
 -- ---- the limiter's buzz -------------------------------------------------------------------------------------------
 
--- ON: the engine is on its limiter with the throttle in: short pulses of the pad's rumble.
+-- ON: the engine is on its limiter with the throttle in: strong pulses of the pad's rumble, ten a second, each most
+-- of a tenth long, so it throbs like the limiter rather than humming.
 local function limiterBuzz(now, on)
   if on and cfg.limiter_buzz and now - S.buzzAt >= 100 then
     S.buzzAt = now
-    try("PAD::SET_CONTROL_SHAKE", 0, 50, 120)
+    try("PAD::SET_CONTROL_SHAKE", 0, 80, 230)
   end
 end
 
