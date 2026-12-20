@@ -132,7 +132,7 @@ was on.
 
 **The phone and the wheel.** While `vh.phone.is_open()` says the phone is open (its map and camera too), or L1 is
 held for the game's wheel (unless L1 is the clutch), the drift camera is removed and the game's own camera shows; it
-comes back 0.4 s after.
+comes back as soon as they close.
 
 **Other cameras.** 1.5 s after it starts, the mod checks that `IS_CAM_RENDERING` says its camera is showing and that
 `IS_GAMEPLAY_CAM_RENDERING` said the game's camera was showing before and isn't now. If both hold, the mod can trust

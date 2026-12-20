@@ -572,7 +572,7 @@ local function camAllowed(now)
   if S.camWait and now < S.camWait then return false end
   if S.gameplayKnown then
     local ok, g = call("CAM::IS_GAMEPLAY_CAM_RENDERING")
-    if ok and g == false then S.camWait = now + 500 return false end
+    if ok and g == false then S.camWait = now + 100 return false end  -- asked again soon: back as soon as it can
   elseif S.yielded then
     return false  -- the game can't say when its own camera is back: wait for the next car
   elseif S.gameplayKnown == nil then
@@ -604,7 +604,7 @@ local function camTick(car, pos, fv, dt, pad, now)
     S.phoneAside = true
     return
   elseif S.phoneAside then
-    S.phoneAside, S.camWait = false, now + 400
+    S.phoneAside, S.camWait = false, nil  -- straight back
   end
   local fl = math.sqrt(fv.x * fv.x + fv.y * fv.y)
   if fl < 0.1 then return end
@@ -666,14 +666,15 @@ local function camTick(car, pos, fv, dt, pad, now)
     else
       sw.y, sw.v = spring(sw.y, sw.v, tw, k, dt)
     end
-    -- The camera is carried in whichever frame its aim moves least in: turning with the car through a steady turn, a
-    -- donut or at a crawl, where the aim turns with the car (then the game carries it every frame and hardly a blend is
-    -- needed); steady in the world through a flick or a change of slide, where the car turns under the aim. Only how
-    -- it's carried between blends changes; it always follows the same swing.
+    -- Below about 30 km/h the camera is carried in whichever frame its aim moves least in: turning with the car through
+    -- a slow turn, a donut or at a crawl, where the aim turns with the car (then the game carries it every frame and
+    -- hardly a blend is needed); steady in the world where the car turns under the aim. At drift speeds it stays steady
+    -- in the world, so a transition never carries the car's flick into the view. Only how it's carried between blends
+    -- changes; it always follows the same swing.
     local wr, rr = math.abs(sw.v), math.abs(sw.v - (S.noseRate or 0))
     if S.carFrame then
-      if rr > wr * 1.25 + 0.15 then S.carFrame = false end
-    elseif rr < wr * 0.8 - 0.15 then
+      if rr > wr * 1.25 + 0.15 or tv > 10 then S.carFrame = false end
+    elseif rr < wr * 0.8 - 0.15 and tv < 8 then
       S.carFrame = true
     end
     local rigid = behind or S.carFrame == true

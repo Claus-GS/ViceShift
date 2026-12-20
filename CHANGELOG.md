@@ -33,8 +33,8 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   never past its aim. The swing fades in with speed and out over a wide band as the car turns past sideways, so a spin
   never makes it jump. Between blends the camera is carried in whichever frame its aim moves least in: turning with
   the car through a steady turn, a donut or at a crawl (so the game carries it every frame and hardly a blend is
-  needed), steady in the world through a flick or a change of slide. The right stick has a deadzone, so its noise
-  doesn't shake the view.
+  needed) below about 30 km/h, steady in the world at drift speeds, so a transition never carries the car's flick into
+  the view. The right stick has a deadzone, so its noise doesn't shake the view.
 - **R3 looks behind with the drift camera**, from in front of the car, as the game's own camera does (a cut there and
   back, so the camera never passes through the car).
 - **Reversing turns the drift camera round**: backing up on purpose (from a stop, with the brake / reverse held, the car

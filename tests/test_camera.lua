@@ -546,3 +546,27 @@ test("knocked backwards by a hit, or rolling back without the reverse held, the 
   for _ = 1, 90 do r.st.speed = -3 r.step(1, 0, 0) end  -- rolls back down a slope, nothing held
   eq(r.st.cuts or 0, 0, "no turn round rolling back")
 end)
+
+test("at drift speed a transition never carries the car's flick into the view", function()
+  local w = H.sim({config = CAM})
+  fake.enter(w.car)
+  w.step(60 * 2, 1)
+  local heading = 90
+  for _ = 1, 120 do  -- a steady drift round a long left-hander at speed: travel and nose turn together
+    heading = heading + 0.5
+    local t, n = math.rad(heading), math.rad(heading + 25)
+    w.st.travel = {x = math.cos(t), y = math.sin(t)}
+    w.st.fwd = {x = math.cos(n), y = math.sin(n)}
+    w.st.speed = 15
+    w.step(1, 1)
+    -- (a camera turning with the car would carry the flick into the view for a moment before a blend took it out)
+    ok(w.st.camRel[w.st.rendering] == false, "steady in the world through the drift, not turning with the car")
+  end
+  local before = w.st.yawOf()
+  local n = math.rad(heading - 25)  -- the transition: the nose flicks over to the other side
+  w.st.fwd = {x = math.cos(n), y = math.sin(n)}
+  w.st.speed = 15
+  w.step(1, 1)
+  local turned = math.abs(((w.st.yawOf() - before) + 180) % 360 - 180)
+  ok(turned < 10, string.format("the view didn't flick with the car: %.1f degrees of its 50", turned))
+end)
