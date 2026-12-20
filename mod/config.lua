@@ -77,8 +77,8 @@ return {
                              -- or "fixed" (always straight behind)
   cam_ride_with_car = true,  -- in slow turns and donuts the camera is carried turning with the car, with the body's
                              -- lean taken out so every car gives the same view. false: always steady in the world
-  cam_hand_frames = 1,       -- the frames the view takes to go over between those two kinds of camera (0: a short
-                             -- blend straight to the aim instead). Leave it unless asked
+  put_gun_away = true,       -- with the drift camera on, a weapon left out while driving is put away after a
+                             -- second and a half (not while it is aimed or fired). false: left as the game has it
   cam_third = false,         -- an experiment: true adds a third camera so one swing can hand over to the next at
                              -- any moment without a jump. Untried in the game: leave it off unless asked
 

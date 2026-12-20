@@ -125,10 +125,37 @@ a car turned on by what the nose turns until then (from where the nose pointed o
 turning speed is a tenth of a second behind). On the tick the blend ends the view goes over to the spare, and the
 camera left over is the next spare. A tick late (a frame the mod wasn't run on), the spare is no longer where the
 view is: the blends go on and it is got ready again. The spare's first showing is as an ordinary blend's end, like
-the other two's. `cam_hand_frames` (config.lua only): the frames the going over takes (1; 0 for no hand-over, the
-short blend straight to the aim). In the stand-in's slow S-bends, over eight runs each, the view's turning steps
-from frame to frame by 7.7 degrees a second (rms) with no frames missed and 7.7 with 15 % missed (9.5 and 9.2
-before the hand-over; 7.0 and 6.6 with the first version), and the biggest step is 46 and 59 (60 and 72 before).
+the other two's. The spare has stood two frames, counted, before it shows (attached a tick before, a little grain
+was still seen, 1:36 PM).
+
+His word then (Dec 20, 1:45 PM): the start of the swivel and the self-centring after a drift must be smooth, with
+no grain, as one behaviour with no setting. The stand-in showed where the twitch at a slide's start came from:
+while the camera rode with the car, a slide's start dragged the view round with the nose by up to 7 degrees (a
+long blend aimed by where the nose was going before, which the change had to wait out), and the blends in the
+world's axes snapped it back within four frames (steps of 150 to 170 degrees a second in the view's turning).
+So now:
+
+- Once the car goes straight (the nose and the view both turning under 3 degrees a second for a quarter of a
+  second) the camera is steady in the world, where the two kinds are one. A slide that starts from a straight
+  changes no camera at all.
+- Where the nose turns slower than 14 degrees a second (looking three frames ahead too), the change of kind is an
+  ordinary blend of three or four frames to the aim (`soft`): nothing for the game to take for a cut. The rule
+  asks for the change early for that (a turn's start, a slide's start, the car straightening after a drift).
+- Only where the nose turns faster (a slide started in the middle of a slow corner, a corner taken up briskly)
+  is the change the hand-over to the spare.
+- A change starts from where the view is and at the speed it is turning at: what lies between the view and the
+  swing, and between their turning speeds, is taken up over 0.4 s on a curve without a step at either end
+  (`S.handEase`). Frames the mod isn't run on leave a short blend standing or let the nose carry the view off;
+  the change used to snap that back in three frames.
+- Blends of a camera carried with the car are short while the view turns slowly round the car, as they are in the
+  world's axes, so a slide's start isn't kept waiting.
+- The swing's own clock takes frames up to a quarter of a second for what they are (it was capped at a tenth: a
+  run of frames the mod wasn't run on made a resting camera wobble).
+
+In the stand-in (a slow corner, a straight, a kick into a drift, the drift's end; six runs each) the view's
+turning steps from frame to frame by 1.7, 3.2 and 5.0 degrees a second (rms) with 0, 10 and 25 % of frames
+missed (10.2, 10.8 and 12.6 before), the biggest step 19, 34 and 42 (167 to 184 before). With the slide started in
+the corner: 4.0 and 5.3 (5.5 and 6.8), biggest 49 and 97 (81 and 104).
 
 **The camera on hills.** The camera's place is worked out level in the world. On a hill that is wrong: a recording
 on a 6 to 10 degree slope (Dec 20) showed the camera a metre too high over the road behind a climbing car for as

@@ -241,9 +241,10 @@ test("a change between riding with the car and steady in the world leaves no ste
   end
 end)
 
-test("at such a change the view goes over to a camera that was put there two frames before or more", function()
+test("at such a change no camera shows in full sooner than three frames after it was put there", function()
   -- (the game takes a camera shown in full within a frame of being attached for a camera cut: the picture went
-  -- grainy for a moment at every change)
+  -- grainy for a moment at every change. The view goes over in a frame to a spare camera that has stood two frames,
+  -- or, where the nose hardly turns, in an ordinary blend of three frames or more)
   for name, o in pairs({crawl = {C.bends(4, 40, 4, 10), 0.05}, slow = {C.bends(7, 30, 3, 15), 0.3},
                         even = {C.bends(7, 30, 3, 15), 0}}) do
     local g = drive({miss = o[2]}, o[1])
@@ -251,12 +252,13 @@ test("at such a change the view goes over to a camera that was put there two fra
     for i = 2, #b do
       if b[i].rel ~= b[i - 1].rel then
         over = over + 1
-        if b[i].age < 2 then fresh = fresh + 1 end  -- (attached a tick before, a little grain was still seen)
+        -- (attached a tick before and shown in a frame, a little grain was still seen)
+        if b[i].age + b[i].dur / 23.4 < 2.9 then fresh = fresh + 1 end
       end
       if b[i].fresh and b[i].dur < 2.5 * 23.4 and b[i].at > 3000 then short = short + 1 end  -- (once it runs)
     end
     ok(over >= 6, name .. ": it changes over: " .. over)
-    eq(fresh, 0, name .. ": changes that went to a camera attached less than two frames before")
+    eq(fresh, 0, name .. ": changes that showed a camera in full within three frames of attaching it")
     eq(short, 0, name .. ": blends under three frames to a camera attached that same frame")
     eq(#g.st.cams, 3, name .. ": the two cameras and the spare")
     eq(g.st.touchedShowing, 0, name .. ": the camera that shows is never moved by the mod")
@@ -268,13 +270,53 @@ test("at such a change the view goes over to a camera that was put there two fra
   end
 end)
 
-test("cam_hand_frames = 0 (config only): no hand-over, the change is a short blend straight to the aim", function()
-  local g = drive({config = H.with({drift_cam = true, cam_hand_frames = 0})}, C.bends(7, 30, 3, 15))
+test("a slide that starts on a straight finds the camera steady in the world: nothing changes as the swing begins",
+function()
+  -- (it rode with the car until the slide began: the nose dragged the view round by 7 degrees and the change
+  -- snapped it back, at every start of a drift. Now it is steady in the world once the car goes straight, a change
+  -- where the nose hardly turns is an ordinary blend, and each change starts at the view's own turning speed)
+  for _, miss in ipairs({0, 0.1, 0.25}) do
+    local g = drive({miss = miss}, C.kick(), 1400)
+    local b, toWorld, toCar, quick, during = g.st.blends, 0, 0, 0, 0
+    for i = 2, #b do
+      if b[i].rel ~= b[i - 1].rel and b[i].at > 3000 then
+        if b[i].rel then toCar = toCar + 1 else toWorld = toWorld + 1 end
+        if not b[i].rel and b[i].dur < 2.5 * 23.4 then quick = quick + 1 end
+        local u = (b[i].at / 1000) % 8
+        if u > 3.05 and u < 6.5 then during = during + 1 end
+      end
+    end
+    ok(toWorld >= 3 and toCar >= 3, string.format("misses %.2f: it changes over: %d and %d", miss, toWorld, toCar))
+    eq(quick, 0, "after a corner, on the straight, the change to the world's axes is an ordinary blend")
+    eq(during, 0, "no change of camera as the slide begins, nor through the drift")
+    local worst = worstStep(g, 130)
+    ok(worst < 60, string.format("misses %.2f: the view's turning never steps by more than 60 deg/s in a frame: %.1f",
+      miss, worst))
+    eq(g.st.touchedShowing, 0, "the camera that shows is never moved by the mod")
+  end
+end)
+
+test("a slide that starts in a slow corner: the view goes over to the spare camera, without a snap", function()
+  local g = drive({miss = 0.1}, C.kick(true), 1400)
+  local b, over, fresh = g.st.blends, 0, 0
+  for i = 2, #b do
+    if b[i].rel ~= b[i - 1].rel and b[i].at > 3000 then
+      over = over + 1
+      if b[i].age + b[i].dur / 23.4 < 2.9 then fresh = fresh + 1 end
+    end
+  end
+  ok(over >= 6, "it changes over: " .. over)
+  eq(fresh, 0, "changes that showed a camera in full within three frames of attaching it")
+  local worst = worstStep(g, 130)
+  ok(worst < 110, string.format("the view's turning never steps by more than 110 deg/s in a frame: %.1f", worst))
+end)
+
+test("where the game won't say how the car stands, the camera still changes over: a short blend to the aim", function()
+  local g = drive({noLevel = true}, C.bends(7, 30, 3, 15))
   local changes = 0
   for i = 2, #g.st.blends do
     if g.st.blends[i].rel ~= g.st.blends[i - 1].rel then changes = changes + 1 end
   end
   ok(changes >= 6, "it changes over: " .. changes)
-  eq(#g.st.cams, 2, "no spare camera")
+  eq(g.st.touchedShowing, 0, "the camera that shows is never moved by the mod")
 end)
-

@@ -231,6 +231,44 @@ function C.bends(speed, bend, period, slide)
   end
 end
 
+-- Eight seconds, then the same to the other side: a slow corner (two seconds; with CORNER it goes on turning), a
+-- second straight (or still turning), a kick into a drift round an arc at speed, three seconds of it, a second for
+-- the car to straighten and slow, a second straight.
+function C.kick(corner)
+  local t, heading = 0, math.pi / 2
+  return function(g, dt)
+    local st, car = g.st, g.car
+    t = t + dt
+    local u = t % 16
+    local side = u < 8 and 1 or -1
+    u = u % 8
+    local function ramp(a, b)
+      local x = math.max(0, math.min(1, (u - a) / (b - a)))
+      return x * x * (3 - 2 * x)
+    end
+    local speed, turn, slide
+    if u < 2 then
+      speed, turn, slide = 5, 28 * ramp(0, 0.4) * (corner and 1 or (1 - ramp(1.6, 2))), 0
+    elseif u < 3 then
+      speed, turn, slide = 5, corner and 28 or 0, 0
+    elseif u < 6 then
+      local k = ramp(3, 3.7)
+      speed, turn, slide = 5 + 9 * k, 22 * k, 30 * k
+    elseif u < 7 then
+      local k = 1 - ramp(6, 7)
+      speed, turn, slide = 5 + 9 * k, 22 * k, 30 * k
+    else
+      speed, turn, slide = 5, 0, 0
+    end
+    heading = heading + side * math.rad(turn) * dt
+    local tx, ty = math.cos(heading), math.sin(heading)
+    car.pos.x, car.pos.y = car.pos.x + tx * speed * dt, car.pos.y + ty * speed * dt
+    local n = heading + side * math.rad(slide)
+    st.fwd, st.travel = {x = math.cos(n), y = math.sin(n)}, {x = tx, y = ty}
+    st.speed, st.lateral = speed, 0
+  end
+end
+
 -- The body's pitch and roll on top of a drive: a slow lean of LEAN degrees and a quick shake of SHAKE degrees (a
 -- stiff, low car shakes more). The shake is drawn from its own numbers, so that two runs lean and shake alike
 -- whatever else they do.

@@ -91,8 +91,6 @@ local DEFAULTS = {
   cam_fov = 62.0,            -- field of view, degrees
   cam_method = "blend",      -- "blend": two cameras on the car, the game blends between them for the swing;
                              -- "prop": rides on a hidden prop moved round the car; "fixed": no swing
-  cam_hand_frames = 1,       -- config only: the frames the view takes to go over to the other kind of camera (0:
-                             -- no hand-over, a short blend straight to the aim)
   cam_third = false,         -- config only, an experiment: a third camera, so that one blend can hand over to the
                              -- next at any moment without the view jumping (untried in the game)
   cam_ride_with_car = true,  -- config only: below about 30 km/h the camera is carried turning with the car through
@@ -115,7 +113,7 @@ local RANGES = {
   low_gear_torque = {1, 2.5}, cam_swing = {0, 1}, cam_lag = {1, 12}, cam_distance = {2.5, 12},
   cam_height = {0.5, 4}, cam_fov = {40, 100}, clutch_kick = {0, 3}, launch_boost = {1, 3},
   left_foot_brake = {0, 8},
-  buzz_strength = {0.25, 3}, buzz_peak = {1, 255}, cam_hand_frames = {0, 3},
+  buzz_strength = {0.25, 3}, buzz_peak = {1, 255},
   hud_x = {0, 0.95}, hud_y = {0, 0.95}, hud_scale = {0.5, 2},
 }
 local CHOICES = {units = {kmh = true, mph = true}, cam_method = {blend = true, prop = true, fixed = true}}
@@ -402,10 +400,19 @@ end
 -- for hand-overs too.
 local HAND = {
   PREP = 3,    -- frames: the last blend of the kind that shows
+  FRAMES = 1,  -- frames: the going over itself takes this long
   EARLY = 2,   -- ticks before the blend's end from which the spare is got ready (each tick again, the last counts:
                -- the mod isn't run on every frame)
   FRESH = 2,   -- but not later than this many ticks before it: the spare has stood that long when it shows (attached
                -- only a tick before, a little grain was still seen at the changes)
+  SOFT = math.rad(14),  -- a second: the nose turning slower than this, the change of kind is an ordinary blend
+  SOFT_LEN = 4,         -- frames: at most as long as this (the nose may be starting to turn)
+  LEAVE = 0.06,         -- rad/s: how early a slide's start takes the camera off the car (see the rule in camTick)
+  ENTER = 0.08,         -- rad/s: and a turn's start puts it on
+  STRAIGHT = 0.05,      -- rad/s: the nose and the view both turning slower than this for STRAIGHT_MS, the car goes
+  STRAIGHT_MS = 250,    -- straight
+  EASE_MS = 400,        -- over this long what the view is off the swing at a change of kind is taken up
+  EASE_RATE = 1.5,      -- rad/s: and the most its turning speed is taken to be off the swing's
   LATE = 0.5,  -- frames after the blend's end: later than this (a frame the mod wasn't run on), the spare isn't
                -- where the view is any more
 }
@@ -728,14 +735,17 @@ end
 -- blend turned the view in a frame, for a car turned on by what the nose turns until then. On the next tick the
 -- view goes over to the spare (HAND.over), and the camera that is left over is the next spare. A tick too late
 -- (a frame the mod wasn't run on) the spare isn't where the view is any more: the blends go on and it is got ready
--- again. cam_hand_frames (config only): the frames the going over takes; 0, no hand-over (a short blend straight
--- to the aim, as it was).
+-- again. Where the game won't say how the car stands (R.handFail), the change is a short blend straight to the aim,
+-- as it was.
 function HAND.ready(car, pos, nose, rel)
   local R = S.ring
   local ticks = (R.endAt - S.clock) / S.frameMs  -- until the blend ends
-  if ticks > HAND.EARLY + 0.5 or ticks < HAND.FRESH - 0.5 then return end
+  if ticks > HAND.EARLY + 0.5 or ticks < HAND.FRESH - 0.5 then
+    if R.prep and ticks < HAND.FRESH - 0.5 then R.prep.stood = (R.prep.stood or 1) + 1 end  -- (a tick, so a frame)
+    return
+  end
   R.prep = nil
-  local hf = cfg.cam_hand_frames
+  local hf = HAND.FRAMES
   local d0, f0 = R.active, R.from  -- the blend under way ends on this camera, and came from that one
   local last = hf * S.frameMs  -- ms from that blend's end to the frame the spare shows on
   local till = math.max(0, R.endAt - S.clock) + last
@@ -808,10 +818,10 @@ function HAND.over(rel)
   R.prep = nil
   local late = (S.clock - R.endAt) / S.frameMs
   if not P or P.rel ~= rel or f == a or S.clock - P.at > (HAND.EARLY + 1.5) * S.frameMs or
-     late > HAND.LATE then
+     (P.stood or 1) < HAND.FRESH or late > HAND.LATE then  -- (the spare has stood HAND.FRESH frames, counted)
     return false
   end
-  local ms = math.max(1, math.floor(cfg.cam_hand_frames * S.frameMs + 0.5))
+  local ms = math.max(1, math.floor(HAND.FRAMES * S.frameMs + 0.5))
   try("CAM::SET_CAM_ACTIVE_WITH_INTERP", R.sp.cam, R.cams[a], ms, 0, 0)
   -- the spare takes the place of the camera the last blend came from, and that one is the spare from now on
   R.cams[f], R.sp.cam = R.sp.cam, R.cams[f]
@@ -821,6 +831,10 @@ function HAND.over(rel)
   R.active, R.from = f, a
   R.startAt, R.dur, R.endAt = S.clock, ms, S.clock + ms
   S.cam, S.blendFrom, S.handed = R.cams[f], 1, (S.handed or 0) + 1
+  local sw = S.swing
+  if not S.handEase then  -- (a change that began resting: what lies between the view and the swing, from here)
+    S.handEase = sw and {off = wrap(P.yaw - sw.y - sw.v * ms / 1000), rate = 0, at = S.clock} or nil
+  end
   return true
 end
 
@@ -841,7 +855,7 @@ local function blendTick(car, yaw, nose, noseEnd, now, rest, rigid, cut, ms, pos
     try("CAM::RENDER_SCRIPT_CAMS", true, false, 0, true, false, 0)
     local phi, z = wrap(yaw - nose), aimAt().z
     -- the spare camera for the changes of kind (HAND.over); FRESH until it has been a blend's end once
-    local sp = cfg.cam_hand_frames >= 1 and cfg.cam_ride_with_car and ringCam(car, off, rel, false) or nil
+    local sp = cfg.cam_ride_with_car and ringCam(car, off, rel, false) or nil
     S.ring = {cams = {c1, c2, c3}, yaw = {yaw, yaw, yaw}, phi = {phi, phi, phi}, rel = {rel, rel, rel},
       sp = sp and {cam = sp, aimZ = z, fresh = true} or nil,
       off = {off, off, off}, att = {off, off, off}, aimZ = {z, z, z}, active = 1, from = 2, endAt = 0, startAt = 0,
@@ -1163,20 +1177,40 @@ local function camTick(car, pos, fv, dt, pad, now)
     if not cfg.cam_ride_with_car then
       S.carFrame = false
     elseif S.carFrame then
-      if rr > wr * 1.25 + 0.15 or tv > 10 then S.carFrame = false end
-    elseif rr < wr * 0.8 - 0.15 and tv < 8 then
-      S.carFrame = true
+      -- (and steady in the world again once the car goes straight, where the two kinds are one: a slide that starts
+      -- from there finds the camera steady in the world already, and nothing changes as the swing begins)
+      local nr = math.abs(S.noseRate or 0)
+      if wr < HAND.STRAIGHT and nr < HAND.STRAIGHT and tv > 1.5 then
+        S.straightAt = S.straightAt or S.clock
+      else
+        S.straightAt = nil
+      end
+      if rr > wr * 1.25 + HAND.LEAVE or tv > 10 or (S.straightAt and S.clock - S.straightAt >= HAND.STRAIGHT_MS) then
+        S.carFrame, S.straightAt = false, nil
+      end
+    elseif rr < wr * 0.8 - HAND.ENTER and tv < 8 then
+      S.carFrame, S.straightAt = true, nil
     end
     local rigid = behind or S.carFrame == true
-    -- The other kind of camera than the one that shows is wanted (HAND: the kind wanted): the blends go on in the
-    -- kind that shows, short ones, until the view has gone over to the spare camera (HAND.over).
-    local hand
+    -- The other kind of camera than the one that shows is wanted. A blend between the two kinds bows by the nose's
+    -- turn while it runs (the one camera is carried round, the other isn't), so the change is made where the nose
+    -- hardly turns: an ordinary short blend then (SOFT), with nothing to see. The rule above asks for the change early
+    -- for that: as a slide or a turn begins, and once the car goes straight. Where the nose turns faster (a slide
+    -- started in a slow corner, a corner taken up briskly) the change is the hand-over to the spare camera (HAND:
+    -- the kind wanted; the blends go on in the kind that shows until then: HAND.over).
+    local hand, soft
     do
       local R0 = S.ring
+      local kind = R0 and R0.rel[R0.active]
       local want = rigid or (R0 and R0.carAxes) or false
-      if R0 and not cut and not behind and cfg.cam_hand_frames >= 1 and want ~= R0.rel[R0.active] and
-         not (R0.handFail and S.clock - R0.handFail < 500) then
-        hand, rigid = want, R0.rel[R0.active]
+      if R0 and not cut and not behind and want ~= kind then
+        local ahead = HAND.turn(HAND.PREP * S.frameMs)  -- the nose over the frames such a blend takes
+        local nr = math.max(math.abs(S.noseRate or 0), ahead and math.abs(ahead) / (HAND.PREP * S.frameMs / 1000) or 0)
+        if nr <= HAND.SOFT then
+          soft = true
+        elseif not (R0.handFail and S.clock - R0.handFail < 500) then
+          hand, rigid = want, kind
+        end
       end
     end
     -- The blend's length: a whole number of frames, about BLEND_MS, fewer while the view turns fast (in the frame it
@@ -1189,9 +1223,11 @@ local function camTick(car, pos, fv, dt, pad, now)
     -- frames at a standstill, and a swing starts within a few frames and builds up in small steps instead of
     -- waiting out a long blend and then jumping to speed. The faster the view turns the longer they get (every
     -- handover risks a frame's hiccup, the bigger the faster the view turns), to the full length at BLEND_FULL.
-    -- Not for a camera carried with the car: the car turns that view itself, at once and every frame.
-    if frames > 3 and not rigid then
-      frames = math.min(frames, math.floor(3 + (frames - 3) * clamp(wr / BLEND_FULL, 0, 1)))
+    -- For a camera carried with the car too (by how fast the view turns round the car): a slide that starts while
+    -- it rides must not wait out a long blend aimed by where the nose was going before (the view was dragged round
+    -- with the nose by 7 degrees and snapped back, in the stand-in).
+    if frames > 3 then
+      frames = math.min(frames, math.floor(3 + (frames - 3) * clamp((rigid and rr or wr) / BLEND_FULL, 0, 1)))
     end
     -- A blend from a camera carried round with the car to one steady in the world (or back) bows out by the nose's
     -- turn over a quarter of its length: such a blend is short enough to bow no more than BLEND_BOW.
@@ -1199,6 +1235,7 @@ local function camTick(car, pos, fv, dt, pad, now)
     if R0 and (rigid or R0.carAxes) ~= R0.rel[R0.active] then
       local bow = math.abs(S.noseRate or 0) * S.frameMs / 4000
       if bow * frames > BLEND_BOW then frames, least = math.floor(BLEND_BOW / bow), 1 end
+      if soft then frames, least = clamp(frames, HAND.PREP, HAND.SOFT_LEN), HAND.PREP end
     end
     if hand ~= nil then frames, least = HAND.PREP, HAND.PREP end
     local ms = math.floor(clamp(frames, least, 24) * S.frameMs + 0.5)
@@ -1219,6 +1256,29 @@ local function camTick(car, pos, fv, dt, pad, now)
       local reach = math.max(1.4, math.abs(rx) * 2.2 + 0.3)
       local around = (rigid or (S.ring and S.ring.carAxes)) and noseEnd or nose
       aim = wrap(around + clamp(wrap(aim - around), -reach, reach))
+      -- a change of kind starts from where the view is, not from where the swing is: what lies between is taken up
+      -- over HAND.EASE_MS, without a step in the view's turning at either end
+      -- (nor at another turning speed than the view's: where frames the mod wasn't run on let the nose carry the
+      -- view off, the first blend of the change snapped it back at 120 degrees a second, in the stand-in)
+      -- (so too where the short blends before a hand-over were left standing by such frames)
+      if R0 and (soft or (hand ~= nil and (not S.handEase or S.clock - R0.endAt > 1.5 * S.frameMs))) then
+        local a, f = R0.active, R0.from
+        local view = R0.rel[a] and wrap(nose + R0.phi[a]) or R0.yaw[a]
+        local rate = R0.rel[a] and (S.noseRate or 0) or 0
+        if f ~= a and R0.rel[f] == R0.rel[a] and S.clock - R0.endAt < 1.5 * S.frameMs then
+          rate = rate + wrap(R0.rel[a] and R0.phi[a] - R0.phi[f] or R0.yaw[a] - R0.yaw[f]) / R0.dur * 1000
+        end
+        S.handEase = {off = wrap(view - sw.y), rate = clamp(rate - sw.v, -HAND.EASE_RATE, HAND.EASE_RATE), at = S.clock}
+      end
+      local e = S.handEase
+      if e then
+        local u = clamp((S.clock + ms - e.at) / HAND.EASE_MS, 0, 1)
+        if u >= 1 or behind or cut then
+          S.handEase = nil
+        else
+          aim = wrap(aim + e.off * (1 - u * u * (3 - 2 * u)) + e.rate * HAND.EASE_MS / 1000 * u * (1 - u) * (1 - u))
+        end
+      end
     end
     local blended = blendTick(car, aim, nose, noseEnd, now, rigid and rr < REST_SPEED * 3 or wr < REST_SPEED,
       rigid, cut, ms, pos, hand)
@@ -2384,7 +2444,7 @@ local function tick(now, dt)
     if S.cam or S.prop then camOff() end
   else
     rideTick()
-    camTick(car, pos, fv, dt, pad, now)
+    camTick(car, pos, fv, S.camDt or dt, pad, now)
     HAND.gun(me, now)
   end
 
@@ -2659,6 +2719,7 @@ local function frameClock(now)
     S.frameMs = clamp(S.frameMs + (clamp(one, S.frameMs * 0.85, S.frameMs * 1.15) - S.frameMs) * 0.2, 5, 60)
   end
   S.tickFrames = frames
+  S.camDt = math.min(ms, 250) / 1000  -- (the camera keeps time through a run of frames the mod wasn't run on)
   return math.min(ms, 100) / 1000
 end
 

@@ -540,3 +540,54 @@ test("the stall's row goes with the bog's, and the handbrake's with drift mode",
   ok(not w.label("Stall in too high a gear"), "no stall row with the bog off")
   ok(not w.label("Handbrake drift assist"), "no handbrake row in race mode")
 end)
+
+-- A weapon left out at the wheel, with the drift camera on (put_gun_away; the weapon natives are answered here)
+local function armed(config)
+  local w = H.sim({config = config})
+  local gun = {held = 0x1234, bare = 0xAAAA, shooting = false, sets = 0}
+  fake.natives["WEAPON::_GET_DEFAULT_UNARMED_WEAPON_HASH"] = function() return gun.bare end
+  fake.natives["WEAPON::_GET_PED_CURRENT_HELD_WEAPON"] = function() return gun.held end
+  fake.natives["PED::IS_PED_SHOOTING"] = function() return gun.shooting end
+  fake.natives["PLAYER::GET_PLAYER_INDEX"] = function() return 0 end
+  fake.natives["PLAYER::IS_PLAYER_FREE_AIMING"] = function() return false end
+  fake.natives["WEAPON::SET_CURRENT_PED_WEAPON"] = function(_, hash)
+    gun.sets = gun.sets + 1
+    gun.held = hash
+  end
+  fake.enter(w.car)
+  return w, gun
+end
+
+test("with the drift camera on, a weapon left out while driving is put away, once", function()
+  local w, gun = armed(H.with({drift_cam = true}))
+  w.step(40, 1)
+  eq(gun.sets, 0, "not at once (it may be on its way out, or about to be used)")
+  w.step(60 * 3, 1)
+  eq(gun.sets, 1, "put away after a second and a half")
+  eq(gun.held, gun.bare, "bare hands")
+  ok(w.logged("the weapon left out is put away"), "logged")
+  w.step(60 * 3, 1)
+  eq(gun.sets, 1, "and nothing more is asked")
+end)
+
+test("a weapon being fired stays out until a second and a half after the last shot", function()
+  local w, gun = armed(H.with({drift_cam = true}))
+  gun.shooting = true
+  w.step(60 * 4, 1)
+  eq(gun.sets, 0, "firing: left alone")
+  gun.shooting = false
+  w.step(60 * 3, 1)
+  eq(gun.sets, 1, "a second and a half after the last shot it is put away")
+end)
+
+test("the weapon is left out with the drift camera off", function()
+  local w, gun = armed(H.with({drift_cam = false}))
+  w.step(60 * 4, 1)
+  eq(gun.sets, 0, "the drift camera off: the game's own way")
+end)
+
+test("put_gun_away = false (config only): the weapon is left out", function()
+  local w, gun = armed(H.with({drift_cam = true, put_gun_away = false}))
+  w.step(60 * 4, 1)
+  eq(gun.sets, 0, "left out")
+end)

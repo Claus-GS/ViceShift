@@ -79,6 +79,12 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   exactly where the view is (as high and as far off, turned on by what the view turns in a frame), and the blends
   that follow ease it to the aim. That camera is a spare one, attached a tick or two ahead: going over to a camera
   attached on the same frame made the picture grainy for a moment at each change (the game counts it as a cut).
+- **The swivel starts and self-centres smoothly.** A slide's start used to drag the view round with the nose and
+  snap it back. Driving straight, the camera is now steady in the world already, so a slide that starts there
+  changes nothing; where the car hardly turns the change of camera is an ordinary soft blend; and every change
+  starts from where the view is, at the speed it is turning at. One behaviour, no setting.
+- **With the drift camera on, a weapon left out while driving is put away** after a second and a half, not while it
+  is aimed or fired (`put_gun_away = false` in config.lua leaves it out).
 - The menu is still one column on one page: it starts a little higher and has lost the line under its head.
 - **Working the menu with a pad no longer reaches the game.** While the F12 menu is open the d-pad and the face
   buttons steer it but are kept from the game, so the d-pad doesn't open the phone and Circle doesn't work the lights
