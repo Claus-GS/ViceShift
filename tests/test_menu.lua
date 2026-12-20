@@ -259,7 +259,7 @@ test("the pad's rumble is one slider in the menu: its strength, kept, and 0 turn
   ok(w.store():find('"buzz_strength":0.25', 1, true), "at its lowest: " .. w.store())
 end)
 
-test("the top switch turns everything off at once (gears, camera, panel) and on again as it was, and it's kept", function()
+test("the top switch turns everything off at once (gears, camera, panel), and on again; it's kept", function()
   local w = H.sim({config = H.with({drift_cam = true})})
   fake.enter(w.car)
   w.step(60 * 2, 1)

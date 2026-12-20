@@ -2509,6 +2509,7 @@ if cfg.clutch then
     (cfg.key_clutch ~= "" and cfg.key_clutch or "no button"))
 end
 vh.log(string.format("%s %s loaded: %s, %d gears (bikes %d), %s up / %s down%s%s, %s opens the menu", TAG, VERSION,
-  not cfg.mod_on and "switched off in the menu" or S.on and "manual" or "automatic", cfg.gears, cfg.bike_gears,
+  not cfg.mod_on and "switched off in the menu" or S.on and "manual" or "automatic", cfg.gears,
+  cfg.bike_gears,
   PAD_NAME[cfg.pad_up] or "no button", PAD_NAME[cfg.pad_down] or "no button", clutchSaid, cfg.race and ", race mode" or "",
   cfg.key_menu ~= "" and cfg.key_menu or "no key"))
