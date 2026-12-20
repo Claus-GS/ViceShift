@@ -89,7 +89,8 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   The change itself takes three frames, never one: a clip showed the game drawing a change made in one frame as a
   camera cut (a frame razor sharp without motion blur, the picture held for two or three frames: the "grain").
   And weaving at low speed no longer changes the camera with every swing (it changed eight times in 3.6 s): the
-  camera is carried with the car only once that has been right for 0.6 s.
+  camera is carried with the car only once that has been right for 0.6 s. (These two: not yet confirmed in the
+  game.)
 - **With the drift camera on, a weapon left out is put away** (`put_gun_away = false` in config.lua leaves it out).
   Getting in with a weapon out, it is put away first and the drift camera starts after (it waits 2.5 s at most);
   taken out while driving, it goes after half a second, or a second and a half after it was last aimed or fired.

@@ -647,3 +647,26 @@ test("a weapon the game keeps out holds the drift camera back for two and a half
   w.step(60 * 3, 1)
   ok(w.st.rendering ~= nil, "then the drift camera shows all the same")
 end)
+
+test("the mod switched off and on again with a weapon out: it is tried afresh, before the camera starts", function()
+  local w, gun = armed(H.with({drift_cam = true}))
+  fake.natives["WEAPON::SET_CURRENT_PED_WEAPON"] = function() gun.sets = gun.sets + 1 end  -- (the game ignores it)
+  w.step(60 * 6, 1)
+  eq(gun.sets, 2, "tried three ways, then left alone")
+  local function toggle()  -- the menu's top row
+    openMenu(w)
+    fake.key("RETURN", true) w.step(1, 1) fake.key("RETURN", false) w.step(2, 1)
+    fake.press("F12")
+    w.step(2, 1)
+  end
+  toggle()
+  ok(fake.noted("Vice Shift OFF"), "switched off")
+  w.step(30, 1)
+  fake.natives["WEAPON::SET_CURRENT_PED_WEAPON"] = function(_, hash)
+    gun.sets = gun.sets + 1
+    gun.held = hash
+  end
+  toggle()
+  w.step(60, 1)
+  eq(gun.held, gun.bare, "put away once the mod is on again")
+end)

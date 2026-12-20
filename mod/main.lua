@@ -2471,6 +2471,7 @@ local function tick(now, dt)
     return
   elseif S.allOff then
     S.allOff, S.wantBest, S.camWait, S.yielded = false, true, nil, false
+    S.gunCar = nil  -- (a weapon out is looked at afresh, and put away before the camera starts: HAND.gun)
   end
   local me = vh.native("PLAYER::PLAYER_PED_ID")
   local car = me and vh.native("PED::GET_VEHICLE_PED_IS_USING", me, false)
