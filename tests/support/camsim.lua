@@ -102,13 +102,14 @@ function C.world(H, opts)
     end
   end
 
-  -- How uneven the view's turning is over the frames FROM..TO (of g.seen): each frame's turn against the middle of
-  -- the seven round it, as a share of that; counted only where the view turns at least MIN degrees a frame.
-  -- Returns the worst, the 95th percentile, how many frames counted, and the mean turn a frame.
+  -- How uneven the view's turning is over the frames FROM..TO (of g.seen): each frame's turn for the time it took
+  -- against the middle of the seven round it, as a share of that; counted only where the view turns at least MIN
+  -- degrees a frame.
+  -- Returns the worst, the 95th percentile, how many frames counted, the mean turn a frame, and the rms.
   function g.uneven(from, to, min)
-    local s, out, sum = g.seen, {}, 0
+    local s, out, sum, sq = g.seen, {}, 0, 0
     from, to, min = math.max(from or 5, 5), math.min(to or #s - 4, #s - 4), min or 0.3
-    local function turn(k) return wrapDeg(s[k].yaw - s[k - 1].yaw) / math.max(1, s[k].frame - s[k - 1].frame) end
+    local function turn(k) return wrapDeg(s[k].yaw - s[k - 1].yaw) / math.max(1, s[k].t - s[k - 1].t) * g.ft end
     for k = from, to do
       local near = {}
       for j = k - 3, k + 3 do near[#near + 1] = turn(j) end
@@ -116,12 +117,12 @@ function C.world(H, opts)
       local mid = near[4]
       if math.abs(mid) >= min then
         out[#out + 1] = math.abs(turn(k) - mid) / math.abs(mid)
-        sum = sum + math.abs(mid)
+        sum, sq = sum + math.abs(mid), sq + out[#out] ^ 2
       end
     end
     table.sort(out)
-    if #out == 0 then return 0, 0, 0, 0 end
-    return out[#out], out[math.max(1, math.floor(#out * 0.95))], #out, sum / #out
+    if #out == 0 then return 0, 0, 0, 0, 0 end
+    return out[#out], out[math.max(1, math.floor(#out * 0.95))], #out, sum / #out, math.sqrt(sq / #out)
   end
 
   -- How much the view's height above the car and its tilt shake over FROM..TO: the rms of each less its average

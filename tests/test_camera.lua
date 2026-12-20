@@ -627,6 +627,23 @@ test("the camera keeps the same height above the road on a low car", function()
   ok(w.logged("sits 0.30 m up"), "the ride height is logged, to 5 cm")
 end)
 
+test("a car's ride height is remembered: next time its camera is in place from the first frame", function()
+  local w = H.sim({config = CAM})
+  fake.natives["ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND"] = function() return 0.29 end
+  fake.enter(w.car)
+  w.step(70, 0)
+  local function kept() return tonumber((fake.files["store.json"] or ""):match('"banshee":([%d.]+)')) end
+  eq(kept(), 0.30, "kept for the model")
+  fake.reload()
+  fake.natives["ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND"] = function() return 0.33 end  -- the odd few cm: no change
+  w.step(3, 0)
+  ok(math.abs(w.st.camOffs[w.st.active].z - (1.6 + 0.45 - 0.30)) < 0.001, "in place at once: " ..
+    w.st.camOffs[w.st.active].z)
+  w.step(80, 0)
+  eq(kept(), 0.30, "the remembered height stays")
+  ok(not w.logged("sits 0.35 m up"), "no new height")
+end)
+
 test("once the ride height is known, both cameras aim at the same point, so the blends don't bob", function()
   local w = H.sim({config = CAM})
   local aims = {}
