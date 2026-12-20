@@ -71,6 +71,7 @@ return {
 
   -- Display
   hud = true,
+  drift_score = true,        -- a drift score and combo counter above the gear panel (drift mode only)
   units = "kmh",             -- or "mph"
   hud_x = 0.80,              -- where the panel's top left corner sits, 0 to 0.95 of the screen
   hud_y = 0.80,
