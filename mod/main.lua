@@ -404,6 +404,7 @@ end
 -- blend starts a frame before this one ends, so they run on into each other with no pause.
 local BLEND_MS = 200
 local REST = math.rad(0.1)        -- nearer than this, with the spring still, the camera rests
+local REST_CAR = math.rad(0.5)    -- the same for a camera turning with the car (the nose's estimate is a little noisy)
 local REST_SPEED = math.rad(0.3)
 
 -- A critically damped spring on an angle: at Y with speed V, pulled towards TARGET for DT seconds at stiffness K.
@@ -485,7 +486,7 @@ local function blendTick(car, yaw, nose, noseEnd, now, rest, frameMs, rigid, cut
   else
     apart = wrap(yaw - R.yaw[a])
   end
-  if rest and math.abs(apart) < REST and not changed and not cut then return false end
+  if rest and math.abs(apart) < (rel and REST_CAR or REST) and not changed and not cut then return false end
   local b = 3 - a
   try("CAM::ATTACH_CAM_TO_ENTITY", R.cams[b], car, off, rel)
   if cut then
@@ -587,11 +588,15 @@ local function camTick(car, pos, fv, dt, pad, now)
     if S.cam or S.prop then camOff() end
     return
   end
-  -- the phone (its map, its camera) wants the game's own camera: stand aside while it's open, back once it closes
-  if HAS.phone and vh.phone.is_open() then
+  -- The phone (its map, its camera) and the game's wheel (L1 held, unless L1 is the clutch: weapons, healing,
+  -- outfits) want the game's own camera: stand aside while they're open, back once they close.
+  local wheel = pad and pad.lb == true and not (cfg.clutch and cfg.pad_clutch == "lb")
+  if wheel then S.wheelSince = S.wheelSince or now else S.wheelSince = nil end
+  local phone = HAS.phone and vh.phone.is_open()
+  if phone or (S.wheelSince and now - S.wheelSince >= 150) then
     if S.cam or S.prop or S.ring then
       camOff()
-      if not S.phoneSaid then
+      if phone and not S.phoneSaid then
         S.phoneSaid = true
         vh.log(TAG .. ": the phone is open: the drift camera stands aside until it closes")
       end
@@ -623,66 +628,69 @@ local function camTick(car, pos, fv, dt, pad, now)
   local at = {x = pos.x + W.x, y = pos.y + W.y, z = pos.z + W.z}
   if cfg.cam_method == "blend" then
     if not S.ring and not camAllowed(now) then return end
-    -- where to look from (from a quick travel estimate: the spring smooths it), the right stick added. At a crawl the
-    -- camera follows the nose more tightly (up to 2.5 times as stiff), as the game's own does.
+    -- where to look from (from a quick travel estimate: the spring smooths it), the right stick added
     local tw = swingTarget(nose, S.tvx, S.tvy)
     tw = wrap(tw + rx * 2.2)
     local k = cfg.cam_lag
-    -- At a crawl (below about 18 km/h) the camera rides rigidly behind the car (its offset in the car's axes): the game
-    -- carries it round with the car every frame it draws, as smoothly as its own camera. From about 25 km/h it swings,
-    -- steady in the world, whatever the car does; it only goes back to riding with the car once slow again and back
-    -- behind it, so a drift never starts from a camera that was riding along. The spring rides along while rigid, so
-    -- the swing starts from where the camera is, at the speed it turns.
-    local th = math.sqrt(S.tvx * S.tvx + S.tvy * S.tvy)
-    -- Driving backwards (for 0.4 s, from a walk to about 40 km/h), the camera turns round to look where the car is
-    -- going, as a reversing camera would, and back once it drives forwards. A spin doesn't: it isn't backwards for long
-    -- enough, or it is too fast. R3 held looks the other way, from in front of the car as the game's own camera does.
-    -- Each is a cut there and back (a blend would pass the camera through the car).
+    -- Reversing on purpose (from a stop, with the brake / reverse held, the car not spinning), the camera turns round
+    -- to look where the car goes, as a reversing camera would, and back once it drives forwards. Knocked backwards by a
+    -- hit, or spinning, it doesn't. R3 held looks the other way, from in front of the car as the game's own camera
+    -- does. Each is a cut there and back (a blend would pass the camera through the car).
     local tv = math.sqrt(S.tvx * S.tvx + S.tvy * S.tvy)
     local along = tv > 0.01 and (S.tvx * fx + S.tvy * fy) / tv or 0
+    if tv < 1.0 then  -- a stop: under 1 m/s for a quarter of a second (a hit passes through 0 far quicker)
+      S.stillSince = S.stillSince or now
+      if now - S.stillSince >= 250 then S.stopped = now end
+    else
+      S.stillSince = nil
+    end
     if S.autoBack then
       if along > 0.3 and tv > 1 then S.autoBack, S.backSince = false, nil end
-    elseif along < -0.7 and tv > 1.5 and tv < 11 then
+    elseif along < -0.7 and tv > 1.0 and tv < 11 and math.abs(S.noseRate or 0) < 1.0 and S.stopped and
+           (S.backSince or now) - S.stopped < 2500 and
+           ((pad and (pad.lt or 0) > 0.3) or try("PAD::IS_CONTROL_PRESSED", 0, INPUT_BRAKE) == true) then
       S.backSince = S.backSince or now
-      if now - S.backSince >= 400 then S.autoBack = true end
+      if now - S.backSince >= 300 then S.autoBack = true end
     else
       S.backSince = nil
     end
     local behind = (pad and pad.rs == true or false) ~= (S.autoBack == true)
     local cut = behind ~= (S.behind or false)
     S.behind = behind
-    if behind or cut then
-      S.rigid = true
-    elseif S.rigid then
-      S.rigid = th < 7
-    else
-      local off = S.swing and S.swing.y and math.abs(wrap(S.swing.y - wrap(nose + rx * 2.2))) or 0
-      S.rigid = th < 5 and off < math.rad(3)
-    end
     local sw = S.swing
-    if not S.ring or not sw or S.rigid then
-      sw = sw or {}
-      if S.rigid then sw.y, sw.v = wrap(nose + rx * 2.2), S.noseRate or 0 else sw.y, sw.v = tw, 0 end
+    if not S.ring or not sw then
+      sw = {y = tw, v = 0}
       S.swing = sw
+    elseif behind or cut then
+      sw.y, sw.v = wrap(nose + rx * 2.2), S.noseRate or 0  -- meanwhile the swing waits behind the car
     else
       sw.y, sw.v = spring(sw.y, sw.v, tw, k, dt)
     end
-    -- the blend aims where the spring will be when it ends, kept within reach of the nose (where the game reads the
-    -- offset in the car's axes, the nose then, as the camera turns with it)
+    -- The camera is carried in whichever frame its aim moves least in: turning with the car through a steady turn, a
+    -- donut or at a crawl, where the aim turns with the car (then the game carries it every frame and hardly a blend is
+    -- needed); steady in the world through a flick or a change of slide, where the car turns under the aim. Only how
+    -- it's carried between blends changes; it always follows the same swing.
+    local wr, rr = math.abs(sw.v), math.abs(sw.v - (S.noseRate or 0))
+    if S.carFrame then
+      if rr > wr * 1.25 + 0.15 then S.carFrame = false end
+    elseif rr < wr * 0.8 - 0.15 then
+      S.carFrame = true
+    end
+    local rigid = behind or S.carFrame == true
+    -- the blend aims where the spring will be when it ends, kept within reach of the nose (the nose then, where the
+    -- camera turns with the car)
     local noseEnd = wrap(nose + (S.noseRate or 0) * BLEND_MS / 1000)
     local aim
     if behind then
       aim = wrap(noseEnd + math.pi)
-    elseif S.rigid then
-      aim = wrap(noseEnd + rx * 2.2)  -- behind the car, the look added: blends only when the look changes
     else
       aim = (spring(sw.y, sw.v, tw, k, BLEND_MS / 1000))
       local reach = math.max(1.4, math.abs(rx) * 2.2 + 0.3)
-      local around = S.ring and S.ring.carAxes and noseEnd or nose
+      local around = (rigid or (S.ring and S.ring.carAxes)) and noseEnd or nose
       aim = wrap(around + clamp(wrap(aim - around), -reach, reach))
     end
-    local blended = blendTick(car, aim, nose, noseEnd, now, S.rigid or math.abs(sw.v) < REST_SPEED,
-      clamp(S.frameMs or 24, 8, 45), S.rigid, cut)
+    local blended = blendTick(car, aim, nose, noseEnd, now, rigid and rr < REST_SPEED * 3 or wr < REST_SPEED,
+      clamp(S.frameMs or 24, 8, 45), rigid, cut)
     ringAxesCheck(pos, nose)
     if not S.ring then return end
     if S.camFov ~= cfg.cam_fov then  -- changed in the menu: once, on both
@@ -859,7 +867,9 @@ local function setUp(car, me)
   S.tops = gearTops(S.vmax, S.n)
   S.gear, S.rpm, S.limiting, S.cutUntil, S.prevPos, S.limCap = 1, IDLE, false, 0, nil, nil
   S.prevSpeed, S.accS, S.vx, S.vy, S.slipCos, S.reversing = nil, 0, 0, 0, 1, false
-  S.tvx, S.tvy, S.prevNose, S.noseRate, S.autoBack, S.backSince = 0, 0, nil, 0, false, nil
+  S.tvx, S.tvy, S.prevNose, S.noseRate, S.autoBack, S.backSince, S.stillSince, S.stopped =
+    0, 0, nil, 0, false, nil, nil, nil
+  S.carFrame = nil
   S.clutchIn, S.kickUntil = false, 0
   S.wantUp, S.wantDown, S.wantBest = false, false, true  -- start in the gear that fits the speed
   S.ready = true

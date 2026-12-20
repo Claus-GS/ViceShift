@@ -207,3 +207,25 @@ test("race mode has no drift camera: the game's own shows, and the drift camera 
   ok(not d.st.rendering, "race mode from config.lua: no drift camera")
   eq(d.count("drift camera on"), 0, "never started")
 end)
+
+test("holding L1 for the game's wheel (weapons, healing, outfits) stands the drift camera aside, unless L1 is the " ..
+  "clutch", function()
+  local w = H.sim({config = H.with({drift_cam = true})})
+  fake.enter(w.car)
+  w.step(60 * 2, 1)
+  ok(w.st.rendering, "the drift camera shows")
+  fake.pad_state.lb = true
+  w.step(20, 1)
+  ok(not w.st.rendering, "the game's camera while L1 is held")
+  eq(w.st.hide & L1, 0, "and L1 is the game's")
+  fake.pad_state.lb = false
+  w.step(60, 1)
+  ok(w.st.rendering, "back after")
+  fake.reset()
+  local c = H.sim({config = H.with({drift_cam = true, clutch = true})})
+  fake.enter(c.car)
+  c.step(60 * 2, 1)
+  fake.pad_state.lb = true
+  c.step(20, 1)
+  ok(c.st.rendering, "with the clutch on L1, L1 is the clutch: the drift camera stays")
+end)

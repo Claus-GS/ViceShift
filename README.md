@@ -99,8 +99,8 @@ Vice Shift: ViceShift.asi 1.4.0 is there, the shift buttons are kept from the ga
 | Right stick | | Look around (drift camera) |
 | R3, held | | Look behind (drift camera) |
 
-Driving backwards, the drift camera turns round by itself to look the way you're going, and back when you drive
-forwards. All of these can be changed in `config.lua`. The headlights stay on your runner's own key (H under VODKA).
+Backing up (from a stop, reverse held), the drift camera turns round by itself to look the way you're going, and
+back when you drive forwards. Holding L1 for the game's wheel stands the drift camera aside (unless L1 is your clutch). All of these can be changed in `config.lua`. The headlights stay on your runner's own key (H under VODKA).
 
 ## The menu
 

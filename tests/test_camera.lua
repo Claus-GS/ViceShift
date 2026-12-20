@@ -462,21 +462,25 @@ test("R3 held looks behind from in front of the car, with a cut there and back, 
   eq(w.st.cuts, 2, "a cut back")
 end)
 
-test("at a crawl the camera rides rigidly behind the car: turning needs no blends", function()
+test("through a steady slow turn the camera turns with the car: once it follows, the game carries it, no blends",
+  function()
   local w = H.sim({config = CAM})
   fake.enter(w.car)
   w.step(30, 0)
-  local before = w.st.interps or 0
-  for i = 1, 120 do  -- a slow turn: the car goes where it points
-    local a = math.rad(90 + i * 0.25)
+  local nose, blends = 90, 0
+  for i = 1, 180 do  -- a slow turn, 15 degrees a second: the car goes where it points
+    nose = 90 + i * 0.25
+    local a = math.rad(nose)
     w.st.fwd = {x = math.cos(a), y = math.sin(a)}
     w.st.travel = w.st.fwd
     w.st.speed = 3
+    local before = w.st.interps or 0
     w.step(1, 0)
-    local y = w.st.yawOf()
-    ok(math.abs(((y - (90 + i * 0.25)) + 180) % 360 - 180) < 0.5, "right behind the nose: " .. y)
+    if i > 90 then blends = blends + (w.st.interps or 0) - before end
   end
-  eq((w.st.interps or 0) - before, 0, "no blends: the game carries the camera with the car")
+  ok(blends <= 1, "no blends once it follows: " .. blends)
+  local lag = ((nose - w.st.yawOf()) + 180) % 360 - 180
+  ok(lag >= 0 and lag < 8, "a little behind the nose, as a chase camera is: " .. lag)
 end)
 
 test("above a crawl the swing goes on whatever the car does: a drift never starts from a camera riding along",
@@ -495,8 +499,8 @@ test("driving backwards the camera turns round to look where the car goes, and b
   local w = H.sim({config = CAM})
   fake.enter(w.car)
   w.step(30, 0)
-  local function drive(speed, frames)
-    for _ = 1, frames do w.st.speed = speed w.step(1, 0) end
+  local function drive(speed, frames)  -- backwards with the brake (the reverse) held, as in the game
+    for _ = 1, frames do w.st.speed = speed w.step(1, 0, speed < 0 and 1 or 0) end
   end
   drive(-4, 10)
   ok(math.abs(w.st.yawOf() - 90) < 3, "not at once: " .. w.st.yawOf())
@@ -527,4 +531,18 @@ test("a fast spin through backwards doesn't turn the camera round", function()
     w.step(1, 0)
   end
   eq(w.st.cuts or 0, 0, "no cut")
+end)
+
+test("knocked backwards by a hit, or rolling back without the reverse held, the camera doesn't turn round", function()
+  local w = H.sim({config = CAM})
+  fake.enter(w.car)
+  w.step(60 * 2, 1)  -- driving forwards
+  for _ = 1, 90 do w.st.speed = -5 w.step(1, 0, 1) end  -- a hit sends it backwards, the brake held: not from a stop
+  eq(w.st.cuts or 0, 0, "no turn round after a hit")
+  fake.reset()
+  local r = H.sim({config = CAM})
+  fake.enter(r.car)
+  r.step(30, 0)
+  for _ = 1, 90 do r.st.speed = -3 r.step(1, 0, 0) end  -- rolls back down a slope, nothing held
+  eq(r.st.cuts or 0, 0, "no turn round rolling back")
 end)

@@ -101,15 +101,19 @@ aims where the spring will be when the blend ends. The swing (`cam_swing` times 
 in between 4 and 12 m/s and out between 80 and 150 degrees of slide, so a spin or backing up turns the aim smoothly
 back behind the nose.
 
-**Riding with the car at a crawl.** Following a slow, tight turn with 200 ms blends is a string of visible steps. So
-below 5 m/s the camera's offset is in the car's axes, right behind it: the game carries it round with the car every
-frame it draws, and nothing is blended. Above 7 m/s the world-steady swing runs the whole time (a camera that only
-started swinging when a slide began felt stuck, then sudden); it hands back to riding with the car only below 5 m/s
-and within 3 degrees of the nose. The spring rides along while rigid, so the swing starts where the camera is and
-turning as fast as the car. R3 held cuts to a camera riding in front of the car, looking back, and cuts back on
-release (a blend between the two would pass through the car). Driving backwards (within 45 degrees of straight back,
-between 1.5 and 11 m/s, for 0.4 s) does the same until the car moves forwards again; a spin is too quick or too fast
-for it, and R3 then looks the other way.
+**Which frame carries it.** Following a turn with 200 ms blends in the world's frame is a string of visible steps,
+worst in a donut, where the aim turns as fast as the car. But there the aim hardly moves against the car. So each
+blend's camera is attached in whichever frame the aim moves least in: the car's (`isRelative`, the game turns it with
+the car every frame it draws) when the spring turns with the nose, as through a steady turn, a donut or at a crawl;
+the world's when the car turns under the aim, as in a flick. With hysteresis: over to the car's frame when the aim's
+turn against the car is under 0.8 times its turn in the world (less 0.15 rad/s), back when it is over 1.25 times (plus
+0.15). The swing is the same spring either way.
+
+**Looking behind.** R3 held cuts to a camera riding in front of the car, looking back, and cuts back on release (a
+blend between the two would pass through the car). Backing up on purpose does the same until the car drives forwards:
+within 45 degrees of straight back, between 1 and 11 m/s, turning slower than 1 rad/s, within 2.5 s of a real stop
+(under 1 m/s for a quarter second; a hit passes through 0 far quicker), with the brake / reverse held, for 0.3 s.
+R3 then looks the other way.
 
 **"prop".** The camera is made once, attached to a small prop (`prop_am_bag_clutch_01a`, made invisible and without
 collision), and pointed at the car with `POINT_CAM_AT_ENTITY`. To swing it, the mod attaches the prop to the car at a
@@ -126,8 +130,9 @@ picture; that is why "blend" is the default.
 **Race mode** has no drift camera: the game's own camera shows, and the drift camera comes back with drift mode if it
 was on.
 
-**The phone.** While `vh.phone.is_open()` says the phone is open (its map and camera too), the drift camera is
-removed and the game's own camera shows; it comes back 0.4 s after the phone closes.
+**The phone and the wheel.** While `vh.phone.is_open()` says the phone is open (its map and camera too), or L1 is
+held for the game's wheel (unless L1 is the clutch), the drift camera is removed and the game's own camera shows; it
+comes back 0.4 s after.
 
 **Other cameras.** 1.5 s after it starts, the mod checks that `IS_CAM_RENDERING` says its camera is showing and that
 `IS_GAMEPLAY_CAM_RENDERING` said the game's camera was showing before and isn't now. If both hold, the mod can trust
