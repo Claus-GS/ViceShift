@@ -18,14 +18,27 @@ return {
   top_speed_scale = 1.0,     -- 0.9 makes every gear a bit shorter, 1.1 a bit longer (0.5 to 1.5)
 
   -- Feel
+  race = false,              -- race mode, for grip driving: no extra pull below, and wheelspin that reaches the
+                             -- limiter gains no more speed. Off (drift): in a slide the limiter only sounds sooner
   low_gear_torque = 1.4,     -- extra pull of a short gear over the game's automatic, for holding revs in a drift
-                             -- (1.0 = none, up to 2.5)
+                             -- (1.0 = none, up to 2.5; drift mode only)
   lug = true,                -- too high a gear for the speed bogs
   protect_downshift = true,  -- refuse a downshift that would over-rev (the gear flashes red)
   downshift_braking = 7.0,   -- with that off: how fast the limit comes down after a downshift past it (m/s per s)
   shift_time = 0.12,         -- seconds without drive on each shift (0 = instant, up to 0.5)
   engine_braking = 0.0,      -- slowing off the throttle, most in first (m/s per s, e.g. 1.5; up to 6); 0 = off
   power = 1.0,               -- engine power on top of that (1.0 = the game's own; only above 1 does anything)
+
+  -- Clutch (also in the menu): held, the engine is out of gear (no drive, the revs follow the throttle, shifts are
+  -- instant); let it out with the revs up and it kicks, for starting a drift or a launch
+  clutch = false,
+  clutch_kick = 1.5,         -- how hard the kick is (0 = none, up to 3)
+  pad_clutch = "lb",         -- L1, as in Forza; kept from the game while the clutch is on
+  key_clutch = "",           -- a keyboard key too, e.g. "C" or "0x10" (Shift); "" for none
+
+  -- The limiter (also in the menu)
+  limiter_sound = 0.6,       -- the limiter's sound, its volume (0 = off, up to 1)
+  limiter_buzz = true,       -- the pad buzzes on the limiter
   hard_limiter = false,      -- only if ManualGears.asi is missing: holds the car's speed at the limit by setting
                              -- it, which fights the physics (kills slides)
 
@@ -47,14 +60,15 @@ return {
   key_toggle = "",           -- a straight on/off key too, if you want one
   key_up = "PAGEUP",         -- keyboard shifting, "" for none
   key_down = "PAGEDOWN",
-  block_buttons = true,      -- keep the shift buttons from the game while in manual (needs ManualGears.asi)
+  block_buttons = true,      -- keep the shift buttons (and the clutch's) from the game while in manual (needs
+                             -- ManualGears.asi)
 
   -- Display
   hud = true,
   units = "kmh",             -- or "mph"
   hud_x = 0.80,              -- where the panel's top left corner sits, 0 to 0.95 of the screen
   hud_y = 0.80,
-  hud_scale = 1.0,
+  hud_scale = 1.0,           -- the panel's size (0.5 to 2)
   perf_log = false,          -- the mod's time per frame in ViceHook.log, every 30 s of driving
   cam_debug = false,         -- true: ten seconds of the drift camera's place each tick go to camdebug.csv here
 }

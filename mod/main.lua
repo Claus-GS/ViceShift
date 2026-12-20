@@ -12,12 +12,19 @@
 --   * a gear too high for the speed bogs: the cap only lets the car speed up slowly.
 --   * each shift holds the speed for shift_time, the gap in drive of a real shift.
 --   * a short gear pulls harder than the game's automatic would (low_gear_torque, through the game's power multiplier,
---     which does work above 1), so you can hold 2nd or 3rd and keep the rear wheels spinning through a drift.
---   * the plugin also keeps Circle and Square from the game while manual is on, so they don't work the headlights or
---     the door. They come back when manual is off, you get out, a menu is open, or the game pauses.
+--     which does work above 1), so you can hold 2nd or 3rd and keep the rear wheels spinning through a drift. In a
+--     slide the revs run ahead of the road speed: the limiter sounds sooner, but its cap stays at the gear's top
+--     speed, so the wheels keep spinning.
+--   * race mode is for grip driving: no extra pull, and wheelspin that reaches the limiter gains no more speed.
+--   * the clutch, when turned on, is on L1 like Forza's. Held, the engine is out of gear: no drive, the revs follow
+--     the throttle, and a shift is instant. Let out with the revs up, it kicks: a moment of extra power.
+--   * the limiter has a sound of its own (limiter.wav, made by tools/make-limiter-sound.py), and the pad buzzes.
+--   * the plugin also keeps Circle and Square (and L1, with the clutch on) from the game while manual is on, so they
+--     don't work the headlights or the door. They come back when manual is off, you get out, a menu or the phone is
+--     open, or the game pauses.
 --   * the engine sound still follows the game's own automatic gearbox.
 -- The drift camera is a scripted chase camera that swings with the slide: it looks along where the car is going more
--- than where it points, like the chase cams of Assetto Corsa or Forza.
+-- than where it points, like the chase cams of Assetto Corsa or Forza. It stands aside while the phone is open.
 
 local VERSION = "1.3.0"
 local TAG = "Manual Gears"
@@ -43,15 +50,22 @@ local DEFAULTS = {
   downshift_braking = 7.0,   -- m/s per second the cap comes down at after a downshift past it
   engine_braking = 0.0,      -- m/s per second of slowing off the throttle in first, less in higher gears; 0 = off
   low_gear_torque = 1.4,     -- most extra pull a low gear gives over the game's automatic (1.0 = none)
+  race = false,              -- race mode: no extra pull, and wheelspin meets the limiter (grip driving)
   power = 1.0,               -- engine power on top (1.0 = the game's own; only above 1 does anything)
   hard_limiter = false,      -- without the plugin only: hold the car's speed at the limit (fights the physics)
   pad_up = "b",              -- vh.pad() button names: b = Circle, x = Square, y = Triangle, a = Cross, lb, rb, ...
   pad_down = "x",            -- "" for none
+  clutch = false,            -- a clutch on pad_clutch / key_clutch: hold it for no drive, let it out to kick
+  clutch_kick = 1.5,         -- how hard letting the clutch out with the revs up kicks (0 = not at all)
+  pad_clutch = "lb",         -- L1, like Forza's clutch
+  key_clutch = "",           -- keyboard; "" for none
   key_up = "PAGEUP",         -- keyboard; "" for none
   key_down = "PAGEDOWN",
   key_menu = "F12",          -- opens and closes the menu
   key_toggle = "",           -- a straight on/off key too, if wanted
   block_buttons = true,      -- keep the shift buttons from the game while in manual (needs the plugin)
+  limiter_sound = 0.6,       -- the limiter's sound: its volume, 0 to 1 (0 = off)
+  limiter_buzz = true,       -- the pad buzzes on the limiter
   drift_cam = false,         -- the drift chase camera
   cam_swing = 0.75,          -- how far the camera follows the slide instead of the car's nose (0 to 1)
   cam_lag = 5.0,             -- how quickly it swings round: lower is lazier
@@ -74,7 +88,7 @@ local RANGES = {
   gears = {2, 10}, bike_gears = {2, 10}, spacing = {0.4, 1.2}, top_speed_scale = {0.5, 1.5},
   fallback_top_speed = {10, 150}, shift_time = {0, 0.5}, power = {1, 5}, engine_braking = {0, 6},
   downshift_braking = {1, 30}, low_gear_torque = {1, 2.5}, cam_swing = {0, 1}, cam_lag = {1, 12},
-  cam_distance = {2.5, 12}, cam_height = {0.5, 4}, cam_fov = {40, 100},
+  cam_distance = {2.5, 12}, cam_height = {0.5, 4}, cam_fov = {40, 100}, clutch_kick = {0, 3}, limiter_sound = {0, 1},
   hud_x = {0, 0.95}, hud_y = {0, 0.95}, hud_scale = {0.5, 2},
 }
 local CHOICES = {units = {kmh = true, mph = true}, cam_method = {blend = true, prop = true, fixed = true}}
@@ -85,6 +99,7 @@ local MENU_KEYS = {
   lug = true, protect_downshift = true, block_buttons = true, hud = true, units = true,
   hud_scale = true, hud_x = true, hud_y = true, low_gear_torque = true, engine_braking = true, drift_cam = true,
   cam_swing = true, cam_lag = true, cam_distance = true, cam_height = true, cam_fov = true,
+  race = true, clutch = true, clutch_kick = true, limiter_sound = true, limiter_buzz = true,
 }
 
 -- SDL_GamepadButton numbers, for the plugin (which buttons to keep from the game), and winuser.h's VK_GAMEPAD_*
@@ -134,7 +149,7 @@ local function loadConfig()
     for k, v in pairs(menu) do if MENU_KEYS[k] then accept(cfg, k, v, "menu") end end
   end
   cfg.gears, cfg.bike_gears = math.floor(cfg.gears), math.floor(cfg.bike_gears)
-  for _, k in ipairs({"pad_up", "pad_down"}) do
+  for _, k in ipairs({"pad_up", "pad_down", "pad_clutch"}) do
     if cfg[k] ~= "" and not SDL_BUTTON[cfg[k]] then
       vh.log(TAG .. ": " .. k .. " \"" .. cfg[k] .. "\" isn't a pad button name (b, x, y, a, lb, rb, up, ...)")
       cfg[k] = DEFAULTS[k]
@@ -143,6 +158,10 @@ local function loadConfig()
   if cfg.pad_up ~= "" and cfg.pad_up == cfg.pad_down then
     vh.log(TAG .. ": pad_up and pad_down are the same button: back to Circle and Square")
     cfg.pad_up, cfg.pad_down = DEFAULTS.pad_up, DEFAULTS.pad_down
+  end
+  if cfg.pad_clutch ~= "" and (cfg.pad_clutch == cfg.pad_up or cfg.pad_clutch == cfg.pad_down) then
+    vh.log(TAG .. ": pad_clutch is a shift button too: no clutch button")
+    cfg.pad_clutch = ""
   end
   return cfg
 end
@@ -221,12 +240,16 @@ local S = {
   gameplayKnown = nil, gameplayBefore = false, camWait = nil, yielded = false,
   buttonsReach = nil,  -- the plugin saw the game read the shift buttons where it can hide them (true), or not (false)
   gameTime = nil, gameTimeAt = 0, gameTimeMoves = 0, paused = false,
+  -- the clutch, the limiter's sound and buzz, the phone
+  clutchIn = false, kickUntil = 0, kickPower = 1, throttle = 0, badClutchKey = false,
+  sound = nil, soundVol = 0, soundFailed = false, soundLost = 0, buzzAt = 0, phoneAside = false, phoneSaid = false,
 }
 local HAS = {
   draw = vh.has("draw.rect"), gradient = vh.has("draw.gradient"), layers = vh.has("layer_begin"),
   phone = vh.has("phone.is_open"), pad = vh.has("pad"), screen = vh.has("screen"), ui = vh.has("ui.window"),
   perf = vh.has("perf"), owner = vh.has("entity_owner"), owned = vh.has("entities_owned"),
-  claim = vh.has("input_claim"), game_time = vh.has("game_time"),
+  claim = vh.has("input_claim"), game_time = vh.has("game_time"), audio = vh.has("audio.play"),
+  key_down = vh.has("key_down"),
 }
 local IDLE = 0.13
 local SLIP = {0.60, 0.35, 0.20, 0.12}  -- the clutch lets each low gear rev this far off the line
@@ -248,7 +271,7 @@ end
 
 local function hideMask()
   local m = 0
-  for _, b in ipairs({cfg.pad_up, cfg.pad_down}) do
+  for _, b in ipairs({cfg.pad_up, cfg.pad_down, cfg.clutch and cfg.pad_clutch or ""}) do
     local n = SDL_BUTTON[b]
     if n then m = m | (1 << n) end
   end
@@ -261,7 +284,11 @@ local function release(car, now)
     local ok, exists = call("ENTITY::DOES_ENTITY_EXIST", car)
     if ok and exists then call("VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE", car, 1.0) end
   end
-  S.powered, S.limiting, S.limCap = false, false, nil
+  S.powered, S.limiting, S.limCap, S.clutchIn, S.kickUntil = false, false, nil, false, 0
+  if S.sound then
+    pcall(vh.audio.stop, S.sound)
+    S.sound, S.soundVol = nil, 0
+  end
   if S.sentCap ~= 0 or S.sentHide ~= 0 then sendState(now or vh.ticks(), 0, 0, true) end
 end
 
@@ -527,6 +554,20 @@ local function camTick(car, pos, fv, dt, pad, now)
     if S.cam or S.prop then camOff() end
     return
   end
+  -- the phone (its map, its camera) wants the game's own camera: stand aside while it's open, back once it closes
+  if HAS.phone and vh.phone.is_open() then
+    if S.cam or S.prop or S.ring then
+      camOff()
+      if not S.phoneSaid then
+        S.phoneSaid = true
+        vh.log(TAG .. ": the phone is open: the drift camera stands aside until it closes")
+      end
+    end
+    S.phoneAside = true
+    return
+  elseif S.phoneAside then
+    S.phoneAside, S.camWait = false, now + 400
+  end
   local fl = math.sqrt(fv.x * fv.x + fv.y * fv.y)
   if fl < 0.1 then return end
   local fx, fy = fv.x / fl, fv.y / fl
@@ -754,6 +795,7 @@ local function setUp(car, me)
   S.gear, S.rpm, S.limiting, S.cutUntil, S.prevPos, S.limCap = 1, IDLE, false, 0, nil, nil
   S.prevSpeed, S.accS, S.vx, S.vy, S.slipCos, S.reversing = nil, 0, 0, 0, 1, false
   S.tvx, S.tvy, S.prevNose, S.noseRate = 0, 0, nil, 0
+  S.clutchIn, S.kickUntil = false, 0
   S.wantUp, S.wantDown, S.wantBest = false, false, true  -- start in the gear that fits the speed
   S.ready = true
   local t = {}
@@ -769,19 +811,20 @@ local function pull(x, g)
   return clamp(0.15 + (xe - 0.08) / 0.32 * 0.85, 0.15, 1)
 end
 
-local function shiftUp(now)
+-- QUICK: the clutch is in, so the shift needs no gap of its own.
+local function shiftUp(now, quick)
   if S.gear >= S.n then return flash("top", now) end
   S.gear = S.gear + 1
-  S.cutUntil, S.shiftSpeed = now + cfg.shift_time * 1000, S.speed
+  S.cutUntil, S.shiftSpeed = quick and now or now + cfg.shift_time * 1000, S.speed
   flash("up", now)
 end
 
-local function shiftDown(now)
+local function shiftDown(now, quick)
   if S.gear <= 1 then return flash("bottom", now) end
   local g = S.gear - 1
   if cfg.protect_downshift and not S.reversing and S.speed > S.tops[g] * 1.02 then return flash("rev", now) end
   S.gear = g
-  S.cutUntil, S.shiftSpeed = now + cfg.shift_time * 1000, S.speed
+  S.cutUntil, S.shiftSpeed = quick and now or now + cfg.shift_time * 1000, S.speed
   flash("down", now)
 end
 
@@ -867,6 +910,8 @@ local function hud(now)
     vh.draw.text("REV LIMIT", g.X(92), g.Y(78), g.H(15), 0xFF3B30FF, 0, 3)
   elseif S.limiting then
     vh.draw.text("LIMITER", g.X(92), g.Y(78), g.H(15), 0xFF3B30C0, 0, 3)
+  elseif S.clutchIn then
+    vh.draw.text("CLUTCH", g.X(92), g.Y(78), g.H(15), 0x58C8FFC0, 0, 3)
   end
   vh.draw.text(tostring(math.floor(toUnits(S.speed) + 0.5)), g.X(288), g.Y(32), g.H(42), 0xFFFFFFFF, 2, 2)
 end
@@ -883,10 +928,27 @@ local function pedals(pad, speed)
   return throttle, brake
 end
 
+local KICK_MS = 400  -- a clutch kick's extra power fades out over this
+
+-- The clutch pedal: pad_clutch or key_clutch held, with the clutch turned on. Never while a menu or the phone has
+-- the buttons.
+local function clutchHeld(pad, busy)
+  if not cfg.clutch or busy then return false end
+  if pad and cfg.pad_clutch ~= "" and pad[cfg.pad_clutch] == true then return true end
+  if cfg.key_clutch ~= "" and HAS.key_down and not S.badClutchKey then
+    local ok, down = pcall(vh.key_down, cfg.key_clutch)
+    if ok then return down == true end
+    S.badClutchKey = true
+    vh.log(TAG .. ": key_clutch \"" .. cfg.key_clutch .. "\" isn't a key name: no clutch key")
+  end
+  return false
+end
+
 local function gearbox(now, dt, car, pad, speed)
   local busy = S.viceMenu or S.menuOpen or (HAS.phone and vh.phone.is_open())
   local up = pad and cfg.pad_up ~= "" and pad[cfg.pad_up] == true or false
   local down = pad and cfg.pad_down ~= "" and pad[cfg.pad_down] == true or false
+  local clutch = clutchHeld(pad, busy)
   if not busy then
     if up and not S.padUp and not down then S.wantUp = true end
     if down and not S.padDown and not up then S.wantDown = true end
@@ -896,13 +958,21 @@ local function gearbox(now, dt, car, pad, speed)
   end
   S.padUp, S.padDown = up, down
   if S.wantBest then S.gear, S.wantBest, S.limiting, S.limCap = bestGear(speed), false, false, nil end
-  if S.wantUp then shiftUp(now) end
-  if S.wantDown then shiftDown(now) end
+  if S.wantUp then shiftUp(now, clutch) end
+  if S.wantDown then shiftDown(now, clutch) end
   S.wantUp, S.wantDown = false, false
 
   local g, n = S.gear, S.n
   local top = S.tops[g]
   local throttle, brake = pedals(pad, speed)
+  S.throttle = throttle
+  -- the clutch let out with the revs above the wheels': a kick, harder the further apart they were
+  if S.clutchIn and not clutch and not busy and cfg.clutch_kick > 0 then
+    local gap = S.rpm - clamp(speed / top, IDLE, 1)
+    if gap > 0.1 then S.kickUntil, S.kickPower = now + KICK_MS, 1 + cfg.clutch_kick * gap end
+  end
+  S.clutchIn = clutch
+  local wasLimiting = S.limiting
   local x = speed / top
   -- sliding with the throttle in, the wheels turn faster than the car moves: the revs run ahead of the road speed
   local spin = 1
@@ -913,16 +983,20 @@ local function gearbox(now, dt, car, pad, speed)
   local a = S.prevSpeed and (speed - S.prevSpeed) / dt or 0
   S.prevSpeed = speed
   S.accS = S.accS + (a - S.accS) * math.min(1, dt * 8)
-  if throttle > 0.8 and S.onWheels and not S.reversing and x > 0.4 and x < 0.97 and now >= S.cutUntil then
+  if throttle > 0.8 and S.onWheels and not S.reversing and x > 0.4 and x < 0.97 and now >= S.cutUntil and
+     not clutch and now >= S.kickUntil then
     S.accRef = math.max(S.accRef * (1 - 0.05 * dt), math.min(S.accS, 20))
   end
 
-  -- the cap: the limiter, then a downshift's braking, the bog, the shift's gap, engine braking
+  -- the cap: the limiter, then a downshift's braking, the bog, the shift's gap, engine braking; the clutch over all
   local cap
   local free = S.reversing or (speed < 1.0 and brake > 0.2 and throttle < 0.1)
   if not free then
     if g < n then
-      local limit = top / spin
+      -- in a slide the limiter only sounds sooner: its cap stays at the gear's top speed, so the wheels keep spinning.
+      -- In race mode wheelspin that reaches it gains no more speed (but isn't braked either).
+      local limit = top
+      if cfg.race and spin > 1 then limit = math.max(top / spin, math.min(speed, top)) end
       if not S.limCap or limit >= S.limCap then
         S.limCap = limit
       else
@@ -946,17 +1020,29 @@ local function gearbox(now, dt, car, pad, speed)
   else
     S.limCap = nil
   end
+  -- out of gear: no drive either way. The game's own drive still pushes while the throttle is in, so the cap comes
+  -- down as a coasting car slows (rolling and air), from where it was: the speed follows it
+  if clutch then
+    S.coastCap = math.min(S.coastCap or speed, speed) - (0.25 + 0.0025 * speed ^ 1.5) * dt
+    cap = S.coastCap
+  else
+    S.coastCap = nil
+  end
   if cap then cap = math.max(cap, 0.05) end
   S.limiting = g < n and x >= 0.995
+  if clutch then S.limiting = throttle > 0.3 and S.rpm >= (wasLimiting and 0.9 or 0.95) end
   local hide = (cfg.block_buttons and not busy) and hideMask() or 0
   sendState(now, cap, hide)
 
-  -- a short gear pulls harder than the game's automatic would here (that one keeps about 65 % of its range)
+  -- a short gear pulls harder than the game's automatic would here (that one keeps about 65 % of its range); race
+  -- mode leaves the game's own pull
   local boost = 1
-  if cfg.low_gear_torque > 1 and not free then
+  if cfg.low_gear_torque > 1 and not free and not cfg.race then
     boost = clamp(clamp(speed / 0.65, S.tops[1], S.vmax) / top, 1, cfg.low_gear_torque)
   end
-  local power = cfg.power * boost
+  local kick = 1
+  if now < S.kickUntil and not clutch then kick = 1 + (S.kickPower - 1) * (S.kickUntil - now) / KICK_MS end
+  local power = math.min(5, cfg.power * boost * kick)
   if power > 1.001 or S.powered then
     try("VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE", car, power)
     S.powered = power > 1.001
@@ -964,7 +1050,7 @@ local function gearbox(now, dt, car, pad, speed)
 
   -- without the plugin: the backup limiter, if asked for
   if S.plugin == false and cfg.hard_limiter and g < n and S.onWheels and not S.reversing and S.slipCos > 0.95 and
-     speed > top * 1.04 then
+     speed > top * 1.04 and not clutch then
     local hold = speed <= top * 1.12 and top * 1.02 or math.max(top, speed - 20.0 * dt)
     try("VEHICLE::SET_VEHICLE_FORWARD_SPEED", car, hold, false)
     if not S.backstopSaid then
@@ -975,7 +1061,9 @@ local function gearbox(now, dt, car, pad, speed)
 
   -- the rev needle
   local target
-  if S.reversing then
+  if clutch then
+    target = IDLE + (1 - IDLE) * throttle  -- out of gear: the throttle alone
+  elseif S.reversing then
     target = clamp(speed / (S.tops[1] * 0.6), IDLE, 1)
   else
     target = math.max(IDLE, math.min(x, 1.0))
@@ -984,9 +1072,49 @@ local function gearbox(now, dt, car, pad, speed)
       target = math.max(target, IDLE + (slip + 0.15 - IDLE) * throttle)
     end
     if not S.onWheels and throttle > 0.05 then target = math.max(target, 0.85 * throttle) end
-    if S.limiting then target = 0.965 + 0.035 * math.sin(now / 25) end
   end
-  S.rpm = S.rpm + (target - S.rpm) * math.min(1, dt * 14)
+  if S.limiting then target = 0.965 + 0.035 * math.sin(now / 25) end
+  local rate = clutch and (target > S.rpm and 5 or 2.5) or 14  -- out of gear the engine revs up and down freely
+  S.rpm = S.rpm + (target - S.rpm) * math.min(1, dt * rate)
+end
+
+-- ---- the limiter's sound and buzz ----------------------------------------------------------------------------------
+
+local LIMITER_FILE = "limiter.wav"
+
+-- ON: the engine is on its limiter with the throttle in. The sound is one loop, started silent when first wanted and
+-- then only turned up and down, so it comes in at once.
+local function limiterCue(now, dt, on)
+  local want = on and cfg.limiter_sound or 0
+  if HAS.audio and not S.soundFailed and (S.sound or want > 0) then
+    if not S.sound then
+      local ok, id, why = pcall(vh.audio.play, LIMITER_FILE, {volume = 0, loop = true})
+      if ok and id then
+        S.sound, S.soundVol = id, 0
+      else
+        S.soundFailed = true
+        vh.log(TAG .. ": no limiter sound: " .. tostring(ok and why or id))
+      end
+    end
+    if S.sound then
+      local v = S.soundVol + clamp(want - S.soundVol, -dt * 12, dt * 12)  -- a quick fade, so it doesn't click
+      if v ~= S.soundVol then
+        if vh.audio.volume(S.sound, v) then
+          S.soundVol = v
+        else  -- it stopped (Windows lost the sound device?): start it again, a few times at most
+          S.sound, S.soundLost = nil, S.soundLost + 1
+          if S.soundLost >= 3 then
+            S.soundFailed = true
+            vh.log(TAG .. ": the limiter sound keeps stopping: off for this run")
+          end
+        end
+      end
+    end
+  end
+  if on and cfg.limiter_buzz and now - S.buzzAt >= 100 then
+    S.buzzAt = now
+    try("PAD::SET_CONTROL_SHAKE", 0, 50, 120)
+  end
 end
 
 local function hello(now)
@@ -1092,6 +1220,7 @@ local function tick(now, dt)
     return
   end
   gearbox(now, dt, car, pad, speed)
+  limiterCue(now, dt, S.limiting and S.throttle > 0.3)
   if cfg.hud and not S.faded then hud(now) end
 
   if cfg.perf_log and HAS.perf and S.driveMs - S.perfAt >= 30000 then
@@ -1106,9 +1235,10 @@ end
 local STEPS = {
   gears = 1, bike_gears = 1, spacing = 0.05, top_speed_scale = 0.05, low_gear_torque = 0.1, shift_time = 0.02,
   engine_braking = 0.25, cam_swing = 0.05, cam_lag = 0.5, cam_distance = 0.25, cam_height = 0.1, cam_fov = 1,
-  hud_scale = 0.05, hud_x = 0.01, hud_y = 0.01,
+  hud_scale = 0.05, hud_x = 0.01, hud_y = 0.01, clutch_kick = 0.1, limiter_sound = 0.05,
 }
 local DIM, GOOD, WARN, BAD = 0xFFFFFFA0, 0x6CF08AFF, 0xFFB300FF, 0xFF6B5BFF
+local claimClutch  -- (below, with the keys) says the clutch's button and key are this mod's while the clutch is on
 
 local function keep(key, value)
   if cfg[key] == value then return false end
@@ -1151,6 +1281,7 @@ local function statusLine()
 end
 
 -- One column that fits a 16:9 screen with everything showing, worked the same with the keyboard, the mouse or a pad.
+-- What is set once and left (the bikes' gears, mph, the panel's size, hiding the buttons) is in config.lua only.
 local function menu()
   local regear = false
   local open = vh.ui.window(MENU, 0.04, 0.04, 0.27, function()
@@ -1165,16 +1296,20 @@ local function menu()
       vh.ui.label((S.name or "This vehicle") .. " stays automatic", DIM)
     end
     vh.ui.separator()
+    checkbox("race", "Race mode (no drift torque)")
     regear = slider("gears", "Gears, cars") or regear
-    regear = slider("bike_gears", "Gears, bikes") or regear
     regear = slider("spacing", "Gear spread") or regear
     regear = slider("top_speed_scale", "Gear length") or regear
-    slider("low_gear_torque", "Drift torque")
+    if not cfg.race then slider("low_gear_torque", "Drift torque") end
     slider("shift_time", "Shift time")
     slider("engine_braking", "Engine brake")
     checkbox("lug", "Bog in too high a gear")
     checkbox("protect_downshift", "Block over-rev downshift")
-    checkbox("block_buttons", "Hide shift buttons from game")
+    local where = cfg.pad_clutch ~= "" and PAD_NAME[cfg.pad_clutch] or (cfg.key_clutch ~= "" and cfg.key_clutch)
+    if checkbox("clutch", "Clutch" .. (where and " on " .. where or ": no button set")) then claimClutch() end
+    if cfg.clutch then slider("clutch_kick", "Clutch kick") end
+    slider("limiter_sound", "Limiter sound")
+    checkbox("limiter_buzz", "Limiter buzz")
     vh.ui.separator()
     if checkbox("drift_cam", "Drift camera") then
       S.camWait, S.yielded = nil, false
@@ -1189,9 +1324,6 @@ local function menu()
     end
     vh.ui.separator()
     checkbox("hud", "Gear panel")
-    local mph = vh.ui.checkbox("Speed in mph", cfg.units == "mph")
-    keep("units", mph and "mph" or "kmh")
-    slider("hud_scale", "Panel size")
     if vh.ui.button("Reset to config.lua") then
       vh.store.delete("menu")
       local was = S.on
@@ -1199,6 +1331,7 @@ local function menu()
       S.on = was
       setOn(cfg.enabled)
       if not cfg.drift_cam then camOff() end
+      claimClutch()
       regear = true
       vh.notify(TAG .. ": back to config.lua's values")
     end
@@ -1275,6 +1408,20 @@ bind(cfg.key_menu, "menu", toggleMenu)
 bind(cfg.key_toggle, "on/off", function() keep("enabled", not S.on) setOn(not S.on) end)
 if cfg.pad_up ~= "" then claim(PAD_VK[cfg.pad_up], "shift up") end
 if cfg.pad_down ~= "" then claim(PAD_VK[cfg.pad_down], "shift down") end
+local clutchClaims = {}
+claimClutch = function()
+  for _, id in ipairs(clutchClaims) do pcall(vh.input_release, id) end
+  clutchClaims = {}
+  if not (cfg.clutch and HAS.claim) then return end
+  local codes = {}
+  if cfg.pad_clutch ~= "" then codes[#codes + 1] = PAD_VK[cfg.pad_clutch] end
+  if cfg.key_clutch ~= "" then codes[#codes + 1] = vkOf(cfg.key_clutch) end
+  for _, code in ipairs(codes) do
+    local ok, id = pcall(vh.input_claim, {code}, "clutch")
+    if ok and id then clutchClaims[#clutchClaims + 1] = id end
+  end
+end
+claimClutch()
 
 vh.on("menu_opened", function() S.viceMenu = true end)
 vh.on("menu_closed", function() S.viceMenu = false end)
@@ -1314,11 +1461,18 @@ vh.on_unload(function()
   pcall(release, S.car)
   if S.menuOpen then pcall(vh.ui.focus, nil) end
   for _, id in ipairs(claims) do pcall(vh.input_release, id) end
+  for _, id in ipairs(clutchClaims) do pcall(vh.input_release, id) end
 end)
 S.leftovers = true
 S.helloAt, S.hellos = vh.ticks(), 0
 vh.emit("manualgears:hello", {})
 
-vh.log(string.format("%s %s loaded: %s, %d gears (bikes %d), %s up / %s down, %s opens the menu", TAG, VERSION,
+local clutchSaid = ""
+if cfg.clutch then
+  clutchSaid = ", clutch on " .. (cfg.pad_clutch ~= "" and PAD_NAME[cfg.pad_clutch] or
+    (cfg.key_clutch ~= "" and cfg.key_clutch or "no button"))
+end
+vh.log(string.format("%s %s loaded: %s, %d gears (bikes %d), %s up / %s down%s%s, %s opens the menu", TAG, VERSION,
   S.on and "manual" or "automatic", cfg.gears, cfg.bike_gears, PAD_NAME[cfg.pad_up] or "no button",
-  PAD_NAME[cfg.pad_down] or "no button", cfg.key_menu ~= "" and cfg.key_menu or "no key"))
+  PAD_NAME[cfg.pad_down] or "no button", clutchSaid, cfg.race and ", race mode" or "",
+  cfg.key_menu ~= "" and cfg.key_menu or "no key"))

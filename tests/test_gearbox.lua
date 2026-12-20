@@ -155,15 +155,50 @@ test("a short gear pulls harder than the game's automatic, up to the setting", f
   eq(off.st.powerSets, 0, "with 1.0 the power is never touched")
 end)
 
-test("sliding, the revs run ahead: the limit comes at a lower road speed, and the slide keeps going", function()
-  local w = H.sim()
+-- Drives in first until the car is at SHARE of first's top, then holds a slide 6 m/s sideways for 6 s. Returns the
+-- slide's whole speed when it began, the most it reached, and the least after its most.
+local function slide(w, share)
   fake.enter(w.car)
-  w.step(60 * 2, 1)
+  local guard = 0
+  while w.st.speed < T[1] * share and guard < 60 * 30 do w.step(1, 1) guard = guard + 1 end
   w.st.holdLateral = 6
-  w.step(60 * 6, 1)
-  ok(w.st.speed < T[1] * 0.99, "limited lower while sliding: " .. w.kmh())
-  ok(w.st.lateral > 1, "still sliding")
+  w.step(1, 1)
+  local function total() return math.sqrt(w.st.speed ^ 2 + w.st.lateral ^ 2) end
+  local from, most, least = total(), 0, math.huge
+  for _ = 1, 60 * 6 do
+    w.step(1, 1)
+    if total() > most then most, least = total(), total() end
+    least = math.min(least, total())
+  end
+  return from, most, least
+end
+
+test("drift mode: sliding, the revs run ahead, so the limiter comes sooner, but the wheels keep pulling to its top",
+  function()
+  local w = H.sim()
+  local _, most, least = slide(w, 0.8)
+  ok(w.label("LIMITER"), "the limiter shows in the slide")
+  ok(most >= T[1] * 0.98, string.format("the slide pulls on to first's top: %.1f of %.1f km/h", most * 3.6,
+    T[1] * 3.6))
+  ok(least >= most - 0.3, "and isn't braked")
   eq(w.st.setSpeeds, 0, "speed never set")
+end)
+
+test("race mode: wheelspin that reaches the limiter gains no more speed, and isn't braked", function()
+  local w = H.sim({config = H.with({race = true})})
+  local from, most, least = slide(w, 0.8)
+  ok(w.label("LIMITER"), "the limiter shows in the slide")
+  ok(most > from and most <= T[1] * 0.96, string.format("held below first's top: %.1f of %.1f km/h", most * 3.6,
+    T[1] * 3.6))
+  ok(least >= most - 0.3, string.format("not braked: %.2f after %.2f", least, most))
+end)
+
+test("race mode: a short gear gets no extra pull", function()
+  local w = H.sim({config = H.with({race = true})})
+  fake.enter(w.car)
+  w.step(60 * 12, 1)
+  eq(w.st.powerSets, 0, "the power is never touched")
+  ok(w.label("LIMITER"), "the limiter still works")
 end)
 
 test("engine braking slows the car off the throttle, most in a low gear", function()

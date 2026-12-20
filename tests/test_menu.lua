@@ -15,15 +15,16 @@ local function onScreen(what)
   end
 end
 
-test("everything is on one page, in one column, and fits a 16:9 screen with the camera sliders", function()
-  local w = H.sim({config = H.with({drift_cam = true})})
+test("everything is on one page, in one column, and fits a 16:9 screen with the clutch and camera sliders", function()
+  local w = H.sim({config = H.with({drift_cam = true, clutch = true})})
   fake.enter(w.car)
   w.step(10, 1)
   open(w)
   ok(w.label("Manual gears"), "drawn")
   ok(w.label("Limiter on, shift buttons hidden"), "plugin status")
   ok(w.has("banshee: 6 gears, 1st to"), "this car's line")
-  for _, l in ipairs({"Gears, cars", "Drift torque", "Drift camera", "Field of view", "Gear panel", "Close (F12)"}) do
+  for _, l in ipairs({"Race mode (no drift torque)", "Gears, cars", "Drift torque", "Clutch on L1", "Clutch kick",
+    "Limiter sound", "Limiter buzz", "Drift camera", "Field of view", "Gear panel", "Close (F12)"}) do
     ok(w.label(l), "on the page: " .. l)
   end
   onScreen("the menu")
