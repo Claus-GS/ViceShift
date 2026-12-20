@@ -99,3 +99,35 @@ test("a respawn in a race (a fade, standing in a high gear): the throttle brings
   ok(w.st.speed > 5, "and the car pulls away: " .. w.kmh())
   ok(w.st.rendering ~= nil, "the drift camera is back")
 end)
+
+test("a respawn without a fade (the car is put back on the road, standing): first gear, the mod never left", function()
+  local w = H.sim({config = CAM})
+  fake.enter(w.car)
+  w.step(60 * 2, 1)
+  for _ = 1, 3 do w.press("b") w.step(20, 1) end
+  eq(w.gear(), "4", "in fourth at speed")
+  w.car.pos.x, w.car.pos.y = w.car.pos.x + 40, w.car.pos.y - 120
+  w.st.speed = 0
+  w.step(2, 0)
+  eq(w.gear(), "1", "first, at once")
+  ok(w.logged("the car was put back on the road"), "the log says why")
+  ok(not w.logged("stands aside until the car drives off"), "without standing aside")
+  w.step(60 * 2, 1)
+  ok(w.st.speed > 5, "and the car pulls away: " .. w.kmh())
+  eq(w.count("the car was put back on the road"), 1, "said once")
+end)
+
+test("a respawn that leaves the car rolling gives the gear for its speed; hard driving is not taken for one", function()
+  local w = H.sim({config = CAM})
+  fake.enter(w.car)
+  w.step(60 * 2, 1)
+  for _ = 1, 4 do w.press("b") w.step(40, 1) end
+  eq(w.gear(), "5", "in fifth")
+  w.step(60 * 8, 1)
+  ok(not w.logged("the car was put back on the road"), "driving flat out isn't a respawn: " .. w.kmh())
+  w.car.pos.y = w.car.pos.y + 300
+  w.st.speed = 12
+  w.step(2, 0.2)
+  ok(w.gear() == "1" or w.gear() == "2", "a low gear for 43 km/h: " .. tostring(w.gear()))
+  ok(w.logged("the car was put back on the road"), "seen")
+end)

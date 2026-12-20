@@ -1950,6 +1950,9 @@ local function standAside(now, car, speed, pad)
   end
 end
 
+local RESPAWN_FAR = 6                  -- m, further than this beyond what the car's speed explains
+local RESPAWN_TURN = math.rad(50)      -- or turned this far in one tick, standing
+local RESPAWN_SETTLE_MS = 400
 local function tick(now, dt)
   if S.leftovers then S.leftovers = false cleanLeftovers() end
   local paused = pausedNow(now)
@@ -2013,9 +2016,30 @@ local function tick(now, dt)
       S.slipCos, S.reversing = 1, false
     end
   end
-  S.prevPos = pos
+  -- A respawn (in a race, after a crash) puts the car back on the road, standing or rolling, in whatever gear it
+  -- crashed in: a high one, which bogs. Some respawns fade the screen (standAside sees those); all of them move the
+  -- car further than it could have driven since the last tick, or turn it round on the spot. Then the gear is the
+  -- one for the car's speed, first from a standstill, and stays so for a moment while the game settles the car.
+  local since = math.max(now - (S.posAt or now), 16) / 1000
+  local heading = fv and math.atan(fv.y, fv.x)
+  local yaw = fv and fv.x * fv.x + fv.y * fv.y > 0.25 and heading or nil  -- not of a car on its nose or tail
+  if S.prevPos and pos then
+    local dx, dy, dz = pos.x - S.prevPos.x, pos.y - S.prevPos.y, (pos.z or 0) - (S.prevPos.z or 0)
+    local far = math.sqrt(dx * dx + dy * dy + dz * dz)
+    local turned = yaw and S.yawWas and math.abs(wrap(yaw - S.yawWas)) or 0
+    if far > RESPAWN_FAR + 2 * math.max(speed, S.speedWas or 0) * since or
+       (turned > RESPAWN_TURN and since <= 0.1 and speed < 3) then
+      if now - (S.respawnAt or -10000) > 2000 then
+        vh.log(string.format("%s: the car was put back on the road (%.0f m away, turned %.0f degrees): the gear " ..
+          "for its speed", TAG, far, math.deg(turned)))
+      end
+      S.respawnAt = now
+      S.vx, S.vy, S.tvx, S.tvy = 0, 0, 0, 0
+    end
+  end
+  if S.respawnAt and now - S.respawnAt <= RESPAWN_SETTLE_MS then S.wantBest = true end
+  S.prevPos, S.posAt, S.speedWas, S.yawWas = pos, now, speed, yaw
   if fv then  -- how far this tick's turning is from the usual, for the check on the handbrake assist's push
-    local heading = math.atan(fv.y, fv.x)
     if S.heading and dt > 0 then
       local rate = wrap(heading - S.heading) / dt
       S.turnJump = math.abs(rate - S.turnAvg)

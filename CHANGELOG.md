@@ -59,6 +59,9 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   meanwhile, and it all comes back when the car drives off, in the gear for its speed. After a fade alone (a
   respawn in a race puts the car back standing, behind a fade) the throttle brings it back at once, in first. And
   wherever the car stands still for a second with the throttle out, the game gets the shift buttons too.
+- **After a respawn you're in first.** A respawn in a race put the car back on the road in the gear it crashed in,
+  a high one that bogs. Not every respawn fades the screen, so the mod now also sees the car being put somewhere it
+  couldn't have driven to (or turned round on the spot) and picks the gear for its speed: first, from a standstill.
 - The menu is still one column on one page: it starts a little higher and has lost the line under its head.
 - **Working the menu with a pad no longer reaches the game.** While the F12 menu is open the d-pad and the face
   buttons steer it but are kept from the game, so the d-pad doesn't open the phone and Circle doesn't work the lights
