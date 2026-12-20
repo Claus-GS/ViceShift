@@ -2,6 +2,8 @@
 -- on top of this file ("Reset to config.lua" in the menu goes back to it). Save this file while the game runs and the
 -- mod reloads. Leave a line out to get its default. Speeds are in metres per second (km/h divided by 3.6).
 return {
+  mod_on = true,             -- the whole mod: false is the game as it comes ("Vice Shift (everything)", the
+                             -- menu's top switch)
   enabled = true,            -- start in manual
 
   -- Gears

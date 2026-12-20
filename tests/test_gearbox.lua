@@ -524,7 +524,7 @@ test("a pad the game reads another way: after a few shifts with nothing kept, th
   ok(w.label("Limiter on; this pad's buttons can't be hidden"), "menu says so")
 end)
 
-test("a pad whose presses were kept: the menu says the buttons are hidden", function()
+test("a pad whose presses were kept: the menu has no warning about the buttons (the car's line shows)", function()
   local w = H.sim()
   fake.enter(w.car)
   w.step(60, 1)
@@ -532,7 +532,8 @@ test("a pad whose presses were kept: the menu says the buttons are hidden", func
   w.step(2, 1)
   fake.press("F12")
   w.step(2, 1)
-  ok(w.label("Limiter on, shift buttons hidden"), "hidden")
+  ok(not w.has("can't be hidden") and not w.has("ViceShift.asi"), "no warning")
+  ok(w.has("km/h"), "this car's line in its place")
 end)
 
 test("a first hello from before the plugin hooked doesn't leave the menu saying the buttons can't be hidden",
@@ -546,7 +547,7 @@ test("a first hello from before the plugin hooked doesn't leave the menu saying 
   w.step(2, 1)
   fake.press("F12")
   w.step(2, 1)
-  ok(w.label("Limiter on, shift buttons hidden"), "the menu says they're hidden")
+  ok(not w.has("can't be hidden") and not w.has("ViceShift.asi"), "no warning in the menu")
 end)
 
 test("same gears on every car: a fast car and a slow one get the same gear speeds", function()

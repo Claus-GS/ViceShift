@@ -36,6 +36,7 @@ local PLUGIN_PROTOCOL = 2                  -- what ViceShift.asi should say in "
 -- ---- settings ------------------------------------------------------------------------------------------------------
 
 local DEFAULTS = {
+  mod_on = true,             -- the whole mod (the menu's top switch): false is the game as it comes
   enabled = true,            -- start in manual
   gears = 6,                 -- gears for cars
   bike_gears = 5,            -- gears for motorbikes and quads
@@ -117,6 +118,7 @@ local CHOICES = {units = {kmh = true, mph = true}, cam_method = {blend = true, p
 
 -- What the menu changes, kept with vh.store on top of config.lua's values
 local MENU_KEYS = {
+  mod_on = true,
   enabled = true, gears = true, bike_gears = true, spacing = true, top_speed_scale = true, shift_time = true,
   lug = true, stall = true, protect_downshift = true, rev_match = true, handbrake_assist = true,
   block_buttons = true, hud = true, units = true,
@@ -1965,6 +1967,20 @@ local function tick(now, dt)
   end
   if paused then return end
   hello(now)
+  if not cfg.mod_on then
+    -- the menu's top switch: everything off, the game as it comes (the menu still opens, to turn it on again)
+    release(S.car, now)
+    if S.cam or S.prop or S.ring then camOff() end
+    if not S.allOff then
+      S.allOff = true
+      scoreReset()
+      S.aside, S.stoodSince, S.fadedAt, S.prevPos = nil, nil, nil, nil
+    end
+    S.wantUp, S.wantDown = false, false
+    return
+  elseif S.allOff then
+    S.allOff, S.wantBest, S.camWait, S.yielded = false, true, nil, false
+  end
   local me = vh.native("PLAYER::PLAYER_PED_ID")
   local car = me and vh.native("PED::GET_VEHICLE_PED_IS_USING", me, false)
 
@@ -2144,11 +2160,24 @@ end
 local function menu()
   local regear = false
   local open = vh.ui.window(MENU, 0.04, 0.02, 0.27, function()
+    -- the top switch: everything (gears, camera, panel, rumble, score) off at once, and on again as it was
+    local all = vh.ui.checkbox("Vice Shift (everything)", cfg.mod_on)
+    if all ~= cfg.mod_on then
+      keep("mod_on", all)
+      vh.notify(all and "Vice Shift ON" or "Vice Shift OFF: the game as it comes")
+    end
+    if not cfg.mod_on then
+      vh.ui.label("Everything is off: the game as it comes", DIM)
+      if vh.ui.button("Close (" .. (cfg.key_menu ~= "" and cfg.key_menu or "Esc") .. ")") then S.closeMenu = true end
+      return
+    end
     local on = vh.ui.checkbox("Manual gears", S.on)
     if on ~= S.on then keep("enabled", on) setOn(on) end
+    -- one line under them: what is wrong with the plugin if anything is, else this car's gears (the page is full)
     local st = statusLine()
-    vh.ui.label(st[1], st[2])
-    if S.car and S.ready and not S.skip then
+    if st[2] ~= GOOD then
+      vh.ui.label(st[1], st[2])
+    elseif S.car and S.ready and not S.skip then
       -- each gear's top speed, so the gears' sliders show what they do as they move (too many to list: the ends)
       local tops = {}
       for i = 1, S.n do tops[i] = tostring(math.floor(toUnits(S.tops[i]) + 0.5)) end
@@ -2446,6 +2475,6 @@ if cfg.clutch then
     (cfg.key_clutch ~= "" and cfg.key_clutch or "no button"))
 end
 vh.log(string.format("%s %s loaded: %s, %d gears (bikes %d), %s up / %s down%s%s, %s opens the menu", TAG, VERSION,
-  S.on and "manual" or "automatic", cfg.gears, cfg.bike_gears, PAD_NAME[cfg.pad_up] or "no button",
-  PAD_NAME[cfg.pad_down] or "no button", clutchSaid, cfg.race and ", race mode" or "",
+  not cfg.mod_on and "switched off in the menu" or S.on and "manual" or "automatic", cfg.gears, cfg.bike_gears,
+  PAD_NAME[cfg.pad_up] or "no button", PAD_NAME[cfg.pad_down] or "no button", clutchSaid, cfg.race and ", race mode" or "",
   cfg.key_menu ~= "" and cfg.key_menu or "no key"))

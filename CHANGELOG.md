@@ -62,6 +62,10 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
 - **After a respawn you're in first.** A respawn in a race put the car back on the road in the gear it crashed in,
   a high one that bogs. Not every respawn fades the screen, so the mod now also sees the car being put somewhere it
   couldn't have driven to (or turned round on the spot) and picks the gear for its speed: first, from a standstill.
+- **One switch for everything.** The menu's top row, "Vice Shift (everything)" (`mod_on`), turns the whole mod off
+  at once: the gears, the drift camera, the gear panel, the rumble and the score, with the buttons back with the
+  game. The menu still opens (F12, or L3 + R3) to turn it on again, as it was. "Manual gears" and "Drift camera"
+  keep their own switches. To make room, the plugin's line under them shows only when something is wrong.
 - The menu is still one column on one page: it starts a little higher and has lost the line under its head.
 - **Working the menu with a pad no longer reaches the game.** While the F12 menu is open the d-pad and the face
   buttons steer it but are kept from the game, so the d-pad doesn't open the phone and Circle doesn't work the lights

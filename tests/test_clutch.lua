@@ -225,7 +225,8 @@ test("race mode has no drift camera: the game's own shows, and the drift camera 
   fake.press("F12")
   w.step(2, 1)
   ok(w.label("Drift camera"), "its checkbox is in the menu")
-  -- tick race mode with the keyboard: the second row that takes input, after the on/off switch
+  -- tick race mode with the keyboard: the third row that takes input, after the two on/off switches
+  fake.key("DOWN", true) w.step(1, 1) fake.key("DOWN", false) w.step(1, 1)
   fake.key("DOWN", true) w.step(1, 1) fake.key("DOWN", false) w.step(1, 1)
   fake.key("RETURN", true) w.step(1, 1) fake.key("RETURN", false) w.step(1, 1)
   ok(w.store():find('"race":true', 1, true), "race mode ticked: " .. w.store())
