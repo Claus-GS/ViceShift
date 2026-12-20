@@ -164,7 +164,7 @@ function H.sim(opts)
     return {x = dx * f.y - dy * f.x, y = dx * f.x + dy * f.y, z = at.z - e.pos.z}
   end
 
-  fake.load("mod")
+  fake.load(opts.dir or "mod")
   local hello = opts.pluginJson or '{"version":2,"build":"1.4.0","hooked":true}'
   if st.plugin then fake.event("viceshift:plugin", hello) end
 

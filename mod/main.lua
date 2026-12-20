@@ -44,7 +44,6 @@ local DEFAULTS = {
   unknown_models = true,     -- vehicles ViceHook's spawn lists don't name get gears too
   spacing = 0.75,            -- gear spread: lower = shorter, punchier low gears
   top_speed_scale = 1.0,     -- scales the top speed the gears are spread over
-  fallback_top_speed = 50.0, -- m/s, when the game gives no estimate
   lug = true,                -- a gear too high for the speed bogs
   protect_downshift = true,  -- refuse a downshift that would pass the rev limiter
   shift_time = 0.12,         -- seconds without drive on each shift
@@ -76,6 +75,9 @@ local DEFAULTS = {
   cam_fov = 62.0,            -- field of view, degrees
   cam_method = "blend",      -- "blend": two cameras on the car, the game blends between them for the swing;
                              -- "prop": rides on a hidden prop moved round the car; "fixed": no swing
+  cam_ride_with_car = false, -- config only: below about 30 km/h, carry the camera in the car's own axes through slow
+                             -- turns and donuts (as 1.4 did). It then takes the body's pitch and roll, which differ
+                             -- from car to car, so it is off
   hud = true,
   units = "kmh",             -- "kmh" or "mph"
   hud_x = 0.80,              -- the panel's top left corner, 0 to 1 of the screen
@@ -88,8 +90,7 @@ local DEFAULTS = {
 -- Allowed ranges. The menu's sliders use the same, so opening the menu never changes a value by itself.
 local RANGES = {
   gears = {2, 10}, bike_gears = {2, 10}, spacing = {0.4, 1.2}, top_speed_scale = {0.5, 1.5},
-  fallback_top_speed = {10, 150}, shift_time = {0, 0.5}, power = {1, 5},
-  engine_braking = {0, 6}, downshift_braking = {1, 30}, low_gear_torque = {1, 2.5}, cam_swing = {0, 1},
+  shift_time = {0, 0.5}, power = {1, 5}, engine_braking = {0, 6}, downshift_braking = {1, 30}, low_gear_torque = {1, 2.5}, cam_swing = {0, 1},
   cam_lag = {1, 12}, cam_distance = {2.5, 12}, cam_height = {0.5, 4}, cam_fov = {40, 100}, clutch_kick = {0, 3},
   hud_x = {0, 0.95}, hud_y = {0, 0.95}, hud_scale = {0.5, 2},
 }
@@ -230,7 +231,7 @@ local S = {
   powered = false,                 -- this mod set the car's power above 1
   cutUntil = 0, shiftSpeed = 0, limiting = false, limCap = nil, accRef = 4.0, accS = 0, prevSpeed = nil,
   speed = 0, rpm = 0.13, reversing = false, slipCos = 1, onWheels = true, vx = 0, vy = 0, tvx = 0, tvy = 0,
-  prevPos = nil, lastNow = nil, frames = 0, faded = false,
+  prevPos = nil, lastNow = nil, clock = nil, frameMs = 1000 / 60, frames = 0, faded = false,
   padUp = false, padDown = false, wantUp = false, wantDown = false, wantBest = false,
   flash = nil, flashUntil = 0,
   viceMenu = false, menuOpen = false, failed = false,
@@ -425,7 +426,8 @@ end
 -- The direction the camera looks along follows a critically damped spring (stiffness cam_lag) towards the slide; each
 -- blend aims where that spring will be when the blend ends (its exact solution, which never overshoots), and the next
 -- blend starts a frame before this one ends, so they run on into each other with no pause.
-local BLEND_MS = 200
+local BLEND_MS = 200              -- about how long a blend takes: a whole number of the game's frames near this
+local BLEND_ARC = math.rad(16)    -- and no more of a turn than this in one (a blend is a straight line, not an arc)
 local REST = math.rad(0.1)        -- nearer than this, with the spring still, the camera rests
 local REST_CAR = math.rad(0.5)    -- the same for a camera turning with the car (the nose's estimate is a little noisy)
 local REST_SPEED = math.rad(0.3)
@@ -491,10 +493,20 @@ local function ringShowing()
 end
 
 -- Returns true when a blend started this tick. YAW is where to look from; NOSE the car's heading now and NOSE_END
--- at the blend's end; REST, that the camera may stay where it is; FRAME_MS, how long a frame takes; RIGID, that the
--- camera rides turning with the car (its offset in the car's axes) rather than steady in the world; CUT, a cut to
--- the new place instead of a blend (looking behind and back, as the game's own camera does).
-local function blendTick(car, yaw, nose, noseEnd, now, rest, frameMs, rigid, cut)
+-- at the blend's end; REST, that the camera may stay where it is; RIGID, that the camera rides turning with the car
+-- (its offset in the car's axes) rather than steady in the world; CUT, a cut to the new place instead of a blend
+-- (looking behind and back, as the game's own camera does); MS, how long the blend takes.
+--
+-- When the next blend starts matters. The game blends from the place of the camera it is told to blend from: asked
+-- before the last blend has ended, the view jumps to that blend's end first (measured: by as much of a frame's turn
+-- as the blend had frames left); asked after, the view has stood still meanwhile. So each blend lasts a whole number
+-- of frames, timed on the frame clock (S.clock), and the next starts on the frame nearest its end.
+local function blendDue()
+  local R = S.ring
+  return not R or S.clock >= R.endAt - S.frameMs * 0.5
+end
+
+local function blendTick(car, yaw, nose, noseEnd, now, rest, rigid, cut, ms)
   local R = S.ring
   if not R then
     local off, rel = ringOffset(yaw, nose, rigid)
@@ -509,13 +521,13 @@ local function blendTick(car, yaw, nose, noseEnd, now, rest, frameMs, rigid, cut
     end
     try("CAM::RENDER_SCRIPT_CAMS", true, false, 0, true, false, 0)
     S.ring = {cams = {c1, c2}, yaw = {yaw, yaw}, phi = {wrap(yaw - nose), wrap(yaw - nose)}, rel = {rel, rel},
-      active = 1, busyUntil = 0, d = cfg.cam_distance, h = camH(), carAxes = false, checks = 0,
+      active = 1, endAt = 0, d = cfg.cam_distance, h = camH(), carAxes = false, checks = 0,
       aimZ = {aimAt().z, aimAt().z}}
     S.cam, S.camFov, S.camCheckAt = c1, cfg.cam_fov, now + 1500
     vh.log(TAG .. ": drift camera on")
     return false
   end
-  if not cut and now < R.busyUntil - frameMs then return false end  -- the next blend starts a frame before this ends
+  if not cut and not blendDue() then return false end
   local a = R.active
   local changed = R.d ~= cfg.cam_distance or R.h ~= camH()
   local off, rel = ringOffset(yaw, noseEnd, rigid)
@@ -538,10 +550,10 @@ local function blendTick(car, yaw, nose, noseEnd, now, rest, frameMs, rigid, cut
   if cut then
     try("CAM::SET_CAM_ACTIVE", R.cams[b], true)
   else
-    try("CAM::SET_CAM_ACTIVE_WITH_INTERP", R.cams[b], R.cams[a], BLEND_MS, 0, 0)
+    try("CAM::SET_CAM_ACTIVE_WITH_INTERP", R.cams[b], R.cams[a], ms, 0, 0)
   end
   R.yaw[b], R.phi[b], R.rel[b], R.active = yaw, wrap(yaw - noseEnd), rel, b
-  R.busyUntil, R.d, R.h = cut and now or now + BLEND_MS, cfg.cam_distance, camH()
+  R.endAt, R.d, R.h = cut and S.clock or S.clock + ms, cfg.cam_distance, camH()
   S.cam = R.cams[b]
   return true
 end
@@ -748,26 +760,36 @@ local function camTick(car, pos, fv, dt, pad, now)
     -- in the world, so a transition never carries the car's flick into the view. Only how it's carried between blends
     -- changes; it always follows the same swing.
     local wr, rr = math.abs(sw.v), math.abs(sw.v - (S.noseRate or 0))
-    if S.carFrame then
+    if not cfg.cam_ride_with_car then
+      S.carFrame = false
+    elseif S.carFrame then
       if rr > wr * 1.25 + 0.15 or tv > 10 then S.carFrame = false end
     elseif rr < wr * 0.8 - 0.15 and tv < 8 then
       S.carFrame = true
     end
     local rigid = behind or S.carFrame == true
+    -- The blend's length: a whole number of frames, about BLEND_MS, fewer while the view turns fast (in the frame it
+    -- is carried in), so that no blend's straight line cuts more than BLEND_ARC off the circle round the car.
+    local frames = math.floor(BLEND_MS / S.frameMs + 0.5)
+    local turn = (rigid and rr or wr) * S.frameMs / 1000
+    if turn * frames > BLEND_ARC then frames = math.floor(BLEND_ARC / turn) end
+    local ms = math.floor(clamp(frames, 3, 24) * S.frameMs + 0.5)
     -- the blend aims where the spring will be when it ends, kept within reach of the nose (the nose then, where the
     -- camera turns with the car)
-    local noseEnd = wrap(nose + (S.noseRate or 0) * BLEND_MS / 1000)
+    local noseEnd = wrap(nose + (S.noseRate or 0) * ms / 1000)
     local aim
     if behind then
       aim = wrap(noseEnd + math.pi)
+    elseif not cut and S.ring and not blendDue() then
+      aim = sw.y  -- no blend starts this frame: nothing to aim
     else
-      aim = swingAhead(sw, S.easedAim, raw, ease, k, BLEND_MS / 1000)
+      aim = swingAhead(sw, S.easedAim, raw, ease, k, ms / 1000)
       local reach = math.max(1.4, math.abs(rx) * 2.2 + 0.3)
       local around = (rigid or (S.ring and S.ring.carAxes)) and noseEnd or nose
       aim = wrap(around + clamp(wrap(aim - around), -reach, reach))
     end
     local blended = blendTick(car, aim, nose, noseEnd, now, rigid and rr < REST_SPEED * 3 or wr < REST_SPEED,
-      clamp(S.frameMs or 24, 8, 45), rigid, cut)
+      rigid, cut, ms)
     ringAxesCheck(pos, nose)
     if not S.ring then return end
     if S.camFov ~= cfg.cam_fov then  -- changed in the menu: once, on both
@@ -1308,7 +1330,6 @@ local function tick(now, dt)
   end
   if not S.ready then setUp(car, me) end
   S.driveMs = S.driveMs + dt * 1000
-  S.frameMs = S.frameMs and S.frameMs + (dt * 1000 - S.frameMs) * math.min(1, dt * 5) or dt * 1000
 
   -- motion
   local speed = vh.native("ENTITY::GET_ENTITY_SPEED", car) or 0
@@ -1492,12 +1513,27 @@ local function toggleMenu()
   vh.ui.focus(S.menuOpen and MENU or nil)
 end
 
+-- The frame clock. vh.ticks() moves in steps of Windows' clock (15.6 ms), so by it a 23 ms frame is 15, 16, 31 or
+-- 32 ms long: too rough to time a camera's blends by, or to work out a turning speed. The game's own frame time is
+-- exact, so the clock (S.clock, ms) goes by that, held to within the step vh.ticks() can be out by: a frame the mod
+-- didn't see, a pause, or a runner without GET_FRAME_TIME can't make it wander, only rougher. Returns the frame's
+-- length in seconds; S.frameMs is the usual frame's length.
+local function frameClock(now)
+  local ms = S.lastNow and now - S.lastNow or 1000 / 60
+  S.lastNow = now
+  local ft = try("MISC::GET_FRAME_TIME")
+  if type(ft) == "number" and ft == ft and ft > 0.002 and ft < 0.25 then ms = ft * 1000 end
+  local was = S.clock
+  S.clock = clamp((was or now) + ms, now - 4, now + 16)
+  if was then ms = S.clock - was end
+  S.frameMs = S.frameMs + (clamp(ms, 5, 60) - S.frameMs) * 0.1
+  return clamp(ms / 1000, 0.001, 0.1)
+end
+
 vh.on_frame(function()
   if S.failed then return end
   local now = vh.ticks()
-  local dt = S.lastNow and (now - S.lastNow) / 1000 or 1 / 60
-  S.lastNow = now
-  dt = clamp(dt, 0.001, 0.1)
+  local dt = frameClock(now)
   S.sentThisFrame = false
   local ok, err = pcall(tick, now, dt)
   if ok and S.menuOpen then ok, err = pcall(menu) end

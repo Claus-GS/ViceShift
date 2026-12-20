@@ -462,9 +462,9 @@ test("R3 held looks behind from in front of the car, with a cut there and back, 
   eq(w.st.cuts, 2, "a cut back")
 end)
 
-test("through a steady slow turn the camera turns with the car: once it follows, the game carries it, no blends",
+test("with cam_ride_with_car, through a steady slow turn the camera turns with the car: no blends once it follows",
   function()
-  local w = H.sim({config = CAM})
+  local w = H.sim({config = H.with({drift_cam = true, cam_ride_with_car = true})})
   fake.enter(w.car)
   w.step(30, 0)
   local nose, blends = 90, 0

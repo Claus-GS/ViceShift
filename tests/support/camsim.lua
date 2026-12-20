@@ -1,0 +1,203 @@
+-- A closer stand-in for the game's cameras, for judging how smooth the drift camera is (tests/test_smooth.lua).
+--
+-- What it models, from recordings of GTA VI 1.0.2.1 under VODKA (docs/HOW-IT-WORKS.md, "What the recordings show"):
+--   * the mod runs once a game frame, and frames take about 23 ms, a little unevenly;
+--   * vh.ticks() only moves in steps of 15.6 ms (Windows' clock), so a frame looks 15, 16, 31 or 32 ms long to it;
+--   * SET_CAM_ACTIVE_WITH_INTERP blends in a straight line (no easing) over its time on the game's own clock, from
+--     the place of the camera it is told to blend from. Asked before the last blend has ended, the view jumps to
+--     that blend's end first; asked after, the view has stood still meanwhile;
+--   * a camera attached in the car's own axes is carried round with the body's pitch and roll too.
+-- It keeps what the view does every frame: its direction to the car, its height above it and its distance.
+local C = {}
+
+local function wrapDeg(a) return (a + 180) % 360 - 180 end
+
+-- H: tests/support/sim.lua. opts: the sim's, and frame (ms, 23.4), jitter (0.04: each frame up to 4 % off),
+-- quantum (ms the mod's clock steps in, 15.625; 0: exact), skip (the chance a frame takes twice as long, 0.01),
+-- wander (0: the frame time drifts up and down by this share every 4.4 s), noFrameTime (GET_FRAME_TIME gives 0).
+function C.world(H, opts)
+  opts = opts or {}
+  local w = H.sim(opts)
+  local st, car, N = w.st, w.car, fake.natives
+  local g = {w = w, st = st, car = car, T = 0, frames = 5000, ft = opts.frame or 23.4, jitter = opts.jitter or 0.04,
+    quantum = opts.quantum or 15.625, skip = opts.skip or 0.01, lastFt = opts.frame or 23.4, seen = {}, interp = nil,
+    seed = opts.seed or 12345, aim = {}}
+  st.pitch, st.roll = 0, 0
+  local function rnd()  -- the same numbers every run
+    g.seed = (g.seed * 1103515245 + 12345) % 2147483648
+    return g.seed / 2147483648
+  end
+  g.rnd = rnd
+  N["MISC::GET_FRAME_TIME"] = function() return opts.noFrameTime and 0 or g.lastFt / 1000 end
+  N["MISC::GET_FRAME_COUNT"] = function() return g.frames end
+  N["MISC::GET_GAME_TIMER"] = function() return math.floor(g.T) end
+  N["CAM::POINT_CAM_AT_ENTITY"] = function(c, _, off) g.aim[c] = off.z end
+  -- where a camera is: its offset in the world's axes, or in the car's, pitch and roll included
+  local function place(cam)
+    local o = st.camOffs[cam]
+    if not o then return nil end
+    if st.camRel[cam] == false then return {x = car.pos.x + o.x, y = car.pos.y + o.y, z = car.pos.z + o.z} end
+    local f, p, r = st.fwd, st.pitch, st.roll
+    local x1, z1 = o.x * math.cos(r) + o.z * math.sin(r), -o.x * math.sin(r) + o.z * math.cos(r)
+    local y2, z2 = o.y * math.cos(p) - z1 * math.sin(p), o.y * math.sin(p) + z1 * math.cos(p)
+    return {x = car.pos.x + x1 * f.y + y2 * f.x, y = car.pos.y - x1 * f.x + y2 * f.y, z = car.pos.z + z2}
+  end
+  g.place = place
+  local function shown()  -- where the view is this frame
+    local i = g.interp
+    if i then
+      local t = (g.T - i.t0) / i.dur
+      if t < 1 then
+        local a, b = place(i.from), place(i.to)
+        if a and b then
+          return {x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t, z = a.z + (b.z - a.z) * t},
+            (g.aim[i.from] or 0.7) + ((g.aim[i.to] or 0.7) - (g.aim[i.from] or 0.7)) * t
+        end
+      end
+    end
+    return st.active and place(st.active), st.active and g.aim[st.active] or 0.7
+  end
+  N["CAM::SET_CAM_ACTIVE_WITH_INTERP"] = function(to, from, dur)
+    st.active, st.interps = to, (st.interps or 0) + 1
+    g.interp = {to = to, from = from, t0 = g.T, dur = dur}
+    st.blends = st.blends or {}
+    st.blends[#st.blends + 1] = {at = g.T, dur = dur, frame = g.frames}
+    if st.rendering and st.rendering ~= 99 then st.rendering = to end
+  end
+  N["CAM::SET_CAM_ACTIVE"] = function(c, on)
+    if on then
+      st.active, g.interp = c, nil
+      if st.rendering and st.rendering ~= 99 then st.rendering, st.cuts = c, (st.cuts or 0) + 1 end
+    end
+  end
+  N["CAM::IS_CAM_INTERPOLATING"] = function(c)
+    local i = g.interp
+    return i ~= nil and (c == i.to or c == i.from) and g.T < i.t0 + i.dur
+  end
+  N["CAM::GET_FINAL_RENDERED_CAM_COORD"] = function() return g.last or {x = 0, y = 0, z = 0} end
+  N["ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND"] = function() return st.ride or 0.45 end
+  N["ENTITY::GET_ENTITY_ROTATION"] = function() return {x = st.pitch, y = st.roll, z = 0} end
+
+  -- One game frame: DRIVE(g, seconds) moves the car (car.pos, st.fwd, st.speed, st.travel, st.pitch, st.roll), the
+  -- mod runs, then the game draws.
+  function g.frame(drive, throttle)
+    local ft = g.ft * (1 + (rnd() * 2 - 1) * g.jitter) * (1 + (opts.wander or 0) * math.sin(g.T / 700))
+    if rnd() < g.skip then ft = ft * 2 end
+    g.T, g.lastFt, g.frames = g.T + ft, ft, g.frames + 1
+    if drive then drive(g, ft / 1000) end
+    fake.game_time = math.floor(g.T)
+    local now = g.quantum > 0 and math.floor(math.floor(g.T / g.quantum) * g.quantum) or math.floor(g.T + 0.5)
+    fake.frame_ms = math.max(0, now - fake.now)
+    local pad = fake.pad_state or {}
+    pad.rt, pad.lt = throttle or 0.6, 0
+    fake.pad_state = pad
+    fake.frame(1)
+    local at, aimZ = shown()
+    if at and st.rendering and st.rendering ~= 99 then
+      local dx, dy = car.pos.x - at.x, car.pos.y - at.y
+      local d = math.sqrt(dx * dx + dy * dy)
+      g.seen[#g.seen + 1] = {t = g.T, yaw = math.deg(math.atan(dy, dx)), h = at.z - car.pos.z, d = d,
+        tilt = math.deg(math.atan(at.z - car.pos.z - aimZ, d)), frame = g.frames}
+      g.last = at
+    end
+  end
+
+  -- How uneven the view's turning is over the frames FROM..TO (of g.seen): each frame's turn against the middle of
+  -- the seven round it, as a share of that; counted only where the view turns at least MIN degrees a frame.
+  -- Returns the worst, the 95th percentile, how many frames counted, and the mean turn a frame.
+  function g.uneven(from, to, min)
+    local s, out, sum = g.seen, {}, 0
+    from, to, min = math.max(from or 5, 5), math.min(to or #s - 4, #s - 4), min or 0.3
+    local function turn(k) return wrapDeg(s[k].yaw - s[k - 1].yaw) / math.max(1, s[k].frame - s[k - 1].frame) end
+    for k = from, to do
+      local near = {}
+      for j = k - 3, k + 3 do near[#near + 1] = turn(j) end
+      table.sort(near)
+      local mid = near[4]
+      if math.abs(mid) >= min then
+        out[#out + 1] = math.abs(turn(k) - mid) / math.abs(mid)
+        sum = sum + math.abs(mid)
+      end
+    end
+    table.sort(out)
+    if #out == 0 then return 0, 0, 0, 0 end
+    return out[#out], out[math.max(1, math.floor(#out * 0.95))], #out, sum / #out
+  end
+
+  -- How much the view's height above the car and its tilt shake over FROM..TO: the rms of each less its average
+  -- over the nine frames round it (metres, degrees).
+  function g.shake(from, to)
+    local s = g.seen
+    from, to = math.max(from or 5, 5), math.min(to or #s - 4, #s - 4)
+    local zh, zt, n = 0, 0, 0
+    for k = from, to do
+      local mh, mt = 0, 0
+      for j = k - 4, k + 4 do mh, mt = mh + s[j].h / 9, mt + s[j].tilt / 9 end
+      zh, zt, n = zh + (s[k].h - mh) ^ 2, zt + (s[k].tilt - mt) ^ 2, n + 1
+    end
+    if n == 0 then return 0, 0 end
+    return math.sqrt(zh / n), math.sqrt(zt / n)
+  end
+  return g
+end
+
+-- Drives: each returns a function(g, dt) for g.frame.
+
+-- Round a circle of RADIUS at SPEED (m/s), the nose turned SLIDE degrees into the turn (a donut, a long drift).
+function C.circle(radius, speed, slide)
+  local a = 0
+  return function(g, dt)
+    local st, car = g.st, g.car
+    a = a + speed / radius * dt
+    local tx, ty = -math.sin(a), math.cos(a)  -- the travel direction, turning left
+    car.pos.x, car.pos.y = radius * math.cos(a), radius * math.sin(a)
+    local n = math.atan(ty, tx) + math.rad(slide or 0)
+    st.fwd, st.travel = {x = math.cos(n), y = math.sin(n)}, {x = tx, y = ty}
+    st.speed, st.lateral = speed, 0
+  end
+end
+
+-- Along a gently weaving road at SPEED, the tail swinging SLIDE degrees left then right every PERIOD seconds.
+function C.weave(speed, slide, period)
+  local t, heading = 0, math.pi / 2
+  return function(g, dt)
+    local st, car = g.st, g.car
+    t = t + dt
+    heading = heading + math.rad(6) * math.cos(t * 2 * math.pi / (period * 2.3)) * dt
+    local tx, ty = math.cos(heading), math.sin(heading)
+    car.pos.x, car.pos.y = car.pos.x + tx * speed * dt, car.pos.y + ty * speed * dt
+    local n = heading + math.rad(slide) * math.sin(t * 2 * math.pi / period)
+    st.fwd, st.travel = {x = math.cos(n), y = math.sin(n)}, {x = tx, y = ty}
+    st.speed, st.lateral = speed, 0
+  end
+end
+
+-- Through S-bends at SPEED: the road swings BEND degrees left then right every PERIOD seconds, the car's nose
+-- SLIDE degrees further into each bend.
+function C.bends(speed, bend, period, slide)
+  local t = 0
+  return function(g, dt)
+    local st, car = g.st, g.car
+    t = t + dt
+    local heading = math.pi / 2 + math.rad(bend) * math.sin(t * 2 * math.pi / period)
+    local tx, ty = math.cos(heading), math.sin(heading)
+    car.pos.x, car.pos.y = car.pos.x + tx * speed * dt, car.pos.y + ty * speed * dt
+    local n = heading + math.rad(slide or 0) * math.cos(t * 2 * math.pi / period)
+    st.fwd, st.travel = {x = math.cos(n), y = math.sin(n)}, {x = tx, y = ty}
+    st.speed, st.lateral = speed, 0
+  end
+end
+
+-- The body's pitch and roll on top of a drive: a slow lean of LEAN degrees and a quick shake of SHAKE degrees (a
+-- stiff, low car shakes more).
+function C.body(drive, lean, shake)
+  local t = 0
+  return function(g, dt)
+    drive(g, dt)
+    t = t + dt
+    g.st.pitch = math.rad(lean) * math.sin(t * 2.1) + math.rad(shake) * (g.rnd() * 2 - 1)
+    g.st.roll = math.rad(lean) * math.cos(t * 1.3) + math.rad(shake) * (g.rnd() * 2 - 1)
+  end
+end
+
+return C
