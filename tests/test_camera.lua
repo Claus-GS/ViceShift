@@ -257,12 +257,12 @@ test("the right stick's resting noise doesn't move the camera", function()
   eq(w.st.interps or 0, interps, "no blend from stick noise")
 end)
 
-test("cam_debug writes ten seconds of the camera's place to camdebug.csv", function()
+test("cam_debug writes thirty seconds of the camera and the car to camdebug-<car>.csv", function()
   local w = H.sim({config = H.with({drift_cam = true, cam_debug = true})})
   fake.enter(w.car)
   w.step(60 * 14, 1)
-  ok(w.logged("camdebug.csv written"), "logged")
-  local csv = fake.files["camdebug.csv"] or ""
+  ok(w.logged("camdebug-banshee.csv written"), "logged")
+  local csv = fake.files["camdebug-banshee.csv"] or ""
   ok(csv:find("^ms,dt_ms,speed"), "header")
   local n = select(2, csv:gsub("\n", "")) - 1
   ok(n > 500, "rows: " .. n)
@@ -427,7 +427,7 @@ test("a spin past sideways turns the camera's aim smoothly, without a jump", fun
     w.step(1, 0)
   end
   for _ = 1, 60 * 6 do w.st.speed = 15 w.step(1, 0) end
-  local csv = fake.files["camdebug.csv"]
+  local csv = fake.files["camdebug-banshee.csv"]
   ok(csv, "recorded")
   local prev, worst, n = nil, 0, 0
   for line in csv:gmatch("[^\n]+") do
@@ -462,9 +462,9 @@ test("R3 held looks behind from in front of the car, with a cut there and back, 
   eq(w.st.cuts, 2, "a cut back")
 end)
 
-test("through a steady slow turn the camera turns with the car: once it follows, the game carries it, no blends",
+test("with cam_turn_with_car, through a steady slow turn the camera turns with the car: no blends once it follows",
   function()
-  local w = H.sim({config = CAM})
+  local w = H.sim({config = H.with({drift_cam = true, cam_turn_with_car = true})})
   fake.enter(w.car)
   w.step(30, 0)
   local nose, blends = 90, 0
@@ -602,4 +602,27 @@ test("into a slide the swing builds up softly: no sudden kick at its start, no j
   ok(rates[1] < peak * 0.6, string.format("it starts at %.0f deg/s, not at once at its fastest (%.0f)", rates[1], peak))
   ok(kick < peak * 0.6, string.format("its speed changes by at most %.0f deg/s from one blend to the next (of %.0f)",
     kick, peak))
+end)
+
+test("the camera keeps the same height above the road on a low car, and doesn't turn with the car when slow", function()
+  local function height(ride)
+    local w = H.sim({config = CAM})
+    fake.natives["ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND"] = function() return ride end
+    fake.enter(w.car)
+    w.step(60 * 2, 1)
+    w.st.speed = 10
+    for i = 1, 90 do  -- a slide, so the camera blends to a new place with the ride height known
+      local n = math.rad(90 + math.min(i, 30))
+      w.st.travel = {x = 0, y = 1}
+      w.st.fwd = {x = math.cos(n), y = math.sin(n)}
+      w.step(1, 1)
+    end
+    return w.st.camOffs[w.st.active].z + ride, w
+  end
+  local low, w = height(0.29)
+  local usual = height(0.45)
+  ok(math.abs(low - usual) < 0.01, string.format("above the road: %.2f on the low car, %.2f on the usual", low, usual))
+  ok(math.abs(usual - (1.6 + 0.45)) < 0.01, "cam_height from the middle of a usual car: " .. usual)
+  ok(w.logged("sits 0.29 m up"), "the ride height is logged")
+  for c, rel in pairs(w.st.camRel) do ok(rel == false, "steady in the world, not in the car's axes: cam " .. c) end
 end)

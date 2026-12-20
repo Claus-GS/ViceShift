@@ -43,7 +43,10 @@ local DEFAULTS = {
   skip_models = {},          -- { "mule", "bus" }: these stay automatic
   unknown_models = true,     -- vehicles ViceHook's spawn lists don't name get gears too
   spacing = 0.75,            -- gear spread: lower = shorter, punchier low gears
-  top_speed_scale = 1.0,     -- scales the game's own top-speed estimate the gears are spread over
+  same_gears = true,         -- every car gets the same gear speeds (spread over gear_top_speed), so they all feel
+                             -- alike; false: spread over each car's own top speed (the game's estimate)
+  gear_top_speed = 68.6,     -- m/s (247 km/h, the Elegy's): the top gear's limit when same_gears is on
+  top_speed_scale = 1.0,     -- scales the top speed the gears are spread over
   fallback_top_speed = 50.0, -- m/s, when the game gives no estimate
   lug = true,                -- a gear too high for the speed bogs
   protect_downshift = true,  -- refuse a downshift that would pass the rev limiter
@@ -71,7 +74,10 @@ local DEFAULTS = {
   cam_swing = 0.9,           -- how far the camera follows the slide instead of the car's nose (0 to 1)
   cam_lag = 5.0,             -- how quickly it swings round: lower is lazier
   cam_distance = 5.5,        -- metres behind
-  cam_height = 1.6,          -- metres up
+  cam_height = 1.6,          -- metres up, from the middle of a car that sits at the usual height: on a lower or
+                             -- higher car the camera keeps the same height above the road
+  cam_turn_with_car = false, -- below about 30 km/h, carry the camera turning with the car in slow turns and donuts
+                             -- (fewer blends, but it takes the body's pitch and roll, which differ from car to car)
   cam_fov = 62.0,            -- field of view, degrees
   cam_method = "blend",      -- "blend": two cameras on the car, the game blends between them for the swing;
                              -- "prop": rides on a hidden prop moved round the car; "fixed": no swing
@@ -87,7 +93,7 @@ local DEFAULTS = {
 -- Allowed ranges. The menu's sliders use the same, so opening the menu never changes a value by itself.
 local RANGES = {
   gears = {2, 10}, bike_gears = {2, 10}, spacing = {0.4, 1.2}, top_speed_scale = {0.5, 1.5},
-  fallback_top_speed = {10, 150}, shift_time = {0, 0.5}, power = {1, 5}, engine_braking = {0, 6},
+  fallback_top_speed = {10, 150}, gear_top_speed = {20, 150}, shift_time = {0, 0.5}, power = {1, 5}, engine_braking = {0, 6},
   downshift_braking = {1, 30}, low_gear_torque = {1, 2.5}, cam_swing = {0, 1}, cam_lag = {1, 12},
   cam_distance = {2.5, 12}, cam_height = {0.5, 4}, cam_fov = {40, 100}, clutch_kick = {0, 3},
   hud_x = {0, 0.95}, hud_y = {0, 0.95}, hud_scale = {0.5, 2},
@@ -100,7 +106,7 @@ local MENU_KEYS = {
   lug = true, protect_downshift = true, block_buttons = true, hud = true, units = true,
   hud_scale = true, hud_x = true, hud_y = true, low_gear_torque = true, engine_braking = true, drift_cam = true,
   cam_swing = true, cam_lag = true, cam_distance = true, cam_height = true, cam_fov = true,
-  race = true, clutch = true, clutch_kick = true, limiter_buzz = true,
+  same_gears = true, cam_turn_with_car = true, race = true, clutch = true, clutch_kick = true, limiter_buzz = true,
 }
 
 -- SDL_GamepadButton numbers, for the plugin (which buttons to keep from the game), and winuser.h's VK_GAMEPAD_*
@@ -377,6 +383,24 @@ local function makeProp(pos)
   end)
 end
 
+-- The same camera on every car: its height is kept above the road, not above the car's middle, which sits higher or
+-- lower from car to car (0.29 m above the road on the Cypher, 0.46 m on the Futo). The car's ride height is measured
+-- once, on its wheels, over its first forty ticks, and then held, so the camera never follows the body's bounce.
+local RIDE = 0.45  -- the usual height of a car's middle above the road, that cam_height is from
+local function rideTick()
+  if S.rideDone or not S.car or not S.onWheels or S.speed > 25 then return end
+  local h = try("ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND", S.car, true)
+  if type(h) ~= "number" or h ~= h or h < 0.1 or h > 1.5 then return end
+  S.rideSum, S.rideN = (S.rideSum or 0) + h, (S.rideN or 0) + 1
+  if S.rideN >= 40 then
+    S.ride, S.rideDone = S.rideSum / S.rideN, true
+    vh.log(string.format("%s: %s sits %.2f m up: the camera is %.2f m %s for the same view", TAG, S.name or "this car",
+      S.ride, math.abs(RIDE - S.ride), S.ride < RIDE and "higher on it" or "lower on it"))
+  end
+end
+local function camH() return cfg.cam_height + RIDE - (S.ride or RIDE) end
+local function aimAt() return {x = 0, y = 0, z = 0.7 + RIDE - (S.ride or RIDE)} end
+
 local function newCam(car, at, on)
   local cam = try("CAM::CREATE_CAMERA_WITH_PARAMS", vh.joaat("DEFAULT_SCRIPTED_CAMERA"), at, {x = 0, y = 0, z = 0},
     cfg.cam_fov, true, 2)
@@ -386,9 +410,9 @@ local function newCam(car, at, on)
     vh.log(TAG .. ": CREATE_CAMERA_WITH_PARAMS gave " .. tostring(cam) .. ": the drift camera is off")
     return nil
   end
-  try("CAM::ATTACH_CAM_TO_ENTITY", cam, on, on == car and {x = 0, y = -cfg.cam_distance, z = cfg.cam_height} or
+  try("CAM::ATTACH_CAM_TO_ENTITY", cam, on, on == car and {x = 0, y = -cfg.cam_distance, z = camH()} or
     {x = 0, y = 0, z = 0}, true)
-  try("CAM::POINT_CAM_AT_ENTITY", cam, car, {x = 0, y = 0, z = 0.7}, true)
+  try("CAM::POINT_CAM_AT_ENTITY", cam, car, aimAt(), true)
   try("CAM::RENDER_SCRIPT_CAMS", true, false, 0, true, false, 0)
   S.cam, S.camFov, S.camCheckAt = cam, cfg.cam_fov, vh.ticks() + 1500
   return cam
@@ -438,7 +462,7 @@ end
 -- turning with the car, or the game reads every offset that way: R.carAxes), the same place in the axes of a car
 -- whose nose points along NOSE. The second value is that REL, for ATTACH_CAM_TO_ENTITY's isRelative.
 local function ringOffset(yaw, nose, rel)
-  local d, h = cfg.cam_distance, cfg.cam_height
+  local d, h = cfg.cam_distance, camH()
   if rel or (S.ring and S.ring.carAxes) then
     local phi = wrap(yaw - nose)
     return {x = d * math.sin(phi), y = -d * math.cos(phi), z = h}, true
@@ -451,7 +475,7 @@ local function ringCam(car, off, rel, active)
     {x = 0, y = 0, z = 0}, cfg.cam_fov, active, 2)
   if type(cam) ~= "number" or cam < 0 then return nil end
   try("CAM::ATTACH_CAM_TO_ENTITY", cam, car, off, rel)
-  try("CAM::POINT_CAM_AT_ENTITY", cam, car, {x = 0, y = 0, z = 0.7}, true)
+  try("CAM::POINT_CAM_AT_ENTITY", cam, car, aimAt(), true)
   return cam
 end
 
@@ -487,14 +511,14 @@ local function blendTick(car, yaw, nose, noseEnd, now, rest, frameMs, rigid, cut
     end
     try("CAM::RENDER_SCRIPT_CAMS", true, false, 0, true, false, 0)
     S.ring = {cams = {c1, c2}, yaw = {yaw, yaw}, phi = {wrap(yaw - nose), wrap(yaw - nose)}, rel = {rel, rel},
-      active = 1, busyUntil = 0, d = cfg.cam_distance, h = cfg.cam_height, carAxes = false, checks = 0}
+      active = 1, busyUntil = 0, d = cfg.cam_distance, h = camH(), carAxes = false, checks = 0}
     S.cam, S.camFov, S.camCheckAt = c1, cfg.cam_fov, now + 1500
     vh.log(TAG .. ": drift camera on")
     return false
   end
   if not cut and now < R.busyUntil - frameMs then return false end  -- the next blend starts a frame before this ends
   local a = R.active
-  local changed = R.d ~= cfg.cam_distance or R.h ~= cfg.cam_height
+  local changed = R.d ~= cfg.cam_distance or R.h ~= camH()
   local off, rel = ringOffset(yaw, noseEnd, rigid)
   local apart
   if rel ~= R.rel[a] then
@@ -507,13 +531,14 @@ local function blendTick(car, yaw, nose, noseEnd, now, rest, frameMs, rigid, cut
   if rest and math.abs(apart) < (rel and REST_CAR or REST) and not changed and not cut then return false end
   local b = 3 - a
   try("CAM::ATTACH_CAM_TO_ENTITY", R.cams[b], car, off, rel)
+  if changed then try("CAM::POINT_CAM_AT_ENTITY", R.cams[b], car, aimAt(), true) end
   if cut then
     try("CAM::SET_CAM_ACTIVE", R.cams[b], true)
   else
     try("CAM::SET_CAM_ACTIVE_WITH_INTERP", R.cams[b], R.cams[a], BLEND_MS, 0, 0)
   end
   R.yaw[b], R.phi[b], R.rel[b], R.active = yaw, wrap(yaw - noseEnd), rel, b
-  R.busyUntil, R.d, R.h = cut and now or now + BLEND_MS, cfg.cam_distance, cfg.cam_height
+  R.busyUntil, R.d, R.h = cut and now or now + BLEND_MS, cfg.cam_distance, camH()
   S.cam = R.cams[b]
   return true
 end
@@ -658,7 +683,7 @@ local function camTick(car, pos, fv, dt, pad, now)
   local look = S.camYaw + rx * 2.2
   local dx, dy = math.cos(look), math.sin(look)
   local back = cfg.cam_distance
-  local W = {x = -dx * back, y = -dy * back, z = cfg.cam_height}  -- where the camera sits from the car, world axes
+  local W = {x = -dx * back, y = -dy * back, z = camH()}  -- where the camera sits from the car, world axes
   local L = {x = W.x * fy - W.y * fx, y = W.x * fx + W.y * fy, z = W.z}  -- in the car's axes (x right, y ahead)
   local at = {x = pos.x + W.x, y = pos.y + W.y, z = pos.z + W.z}
   if cfg.cam_method == "blend" then
@@ -725,7 +750,7 @@ local function camTick(car, pos, fv, dt, pad, now)
     elseif rr < wr * 0.8 - 0.15 and tv < 8 then
       S.carFrame = true
     end
-    local rigid = behind or S.carFrame == true
+    local rigid = behind or (cfg.cam_turn_with_car and S.carFrame == true)
     -- the blend aims where the spring will be when it ends, kept within reach of the nose (the nose then, where the
     -- camera turns with the car)
     local noseEnd = wrap(nose + (S.noseRate or 0) * BLEND_MS / 1000)
@@ -781,7 +806,7 @@ local function camTick(car, pos, fv, dt, pad, now)
     local ft = try("MISC::GET_FRAME_TIME")
     local tau = type(ft) == "number" and ft == ft and clamp(ft, 0.005, 0.05) or 0.024
     local px, py = pos.x + S.vx * tau, pos.y + S.vy * tau
-    local wantZ = pos.z + cfg.cam_height
+    local wantZ = pos.z + camH()
     S.camZ = S.camZ and clamp(S.camZ + (wantZ - S.camZ) * (1 - math.exp(-dt * 6)), wantZ - 1.5, wantZ + 1.5) or wantZ
     at = {x = px + W.x, y = py + W.y, z = S.camZ}
     local local_ = try("ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS", car, at)
@@ -807,11 +832,11 @@ local function camTick(car, pos, fv, dt, pad, now)
     if S.prop then propGone(S.prop) S.prop, S.propL = nil, nil end
     if not S.cam then
       if not newCam(car, at, car) then return end
-      S.camFixed = {d = cfg.cam_distance, h = cfg.cam_height}
+      S.camFixed = {d = cfg.cam_distance, h = camH()}
       vh.log(TAG .. ": drift camera on (fixed behind the car, no swing)")
-    elseif S.camFixed and (S.camFixed.d ~= cfg.cam_distance or S.camFixed.h ~= cfg.cam_height) then
-      try("CAM::ATTACH_CAM_TO_ENTITY", S.cam, car, {x = 0, y = -cfg.cam_distance, z = cfg.cam_height}, true)
-      S.camFixed = {d = cfg.cam_distance, h = cfg.cam_height}  -- changed in the menu: once
+    elseif S.camFixed and (S.camFixed.d ~= cfg.cam_distance or S.camFixed.h ~= camH()) then
+      try("CAM::ATTACH_CAM_TO_ENTITY", S.cam, car, {x = 0, y = -cfg.cam_distance, z = camH()}, true)
+      S.camFixed = {d = cfg.cam_distance, h = camH()}  -- changed in the menu: once
     end
   end
   if S.camFov ~= cfg.cam_fov then  -- changed in the menu: once
@@ -911,7 +936,7 @@ local function setUp(car, me)
   local own = name and type(cfg.gears_by_model) == "table" and cfg.gears_by_model[name]
   local n = type(own) == "number" and own == own and math.floor(own) or (S.bike and cfg.bike_gears or cfg.gears)
   S.n = clamp(n, 1, 10)
-  local v = try("VEHICLE::GET_VEHICLE_ESTIMATED_MAX_SPEED", car)
+  local v = cfg.same_gears and cfg.gear_top_speed or try("VEHICLE::GET_VEHICLE_ESTIMATED_MAX_SPEED", car)
   if type(v) ~= "number" or v ~= v or v < 5 or v > 200 then v = cfg.fallback_top_speed end
   S.vmax = v * cfg.top_speed_scale
   S.tops = gearTops(S.vmax, S.n)
@@ -920,6 +945,7 @@ local function setUp(car, me)
   S.tvx, S.tvy, S.prevNose, S.noseRate, S.autoBack, S.backSince, S.stillSince, S.stopped =
     0, 0, nil, 0, false, nil, nil, nil
   S.carFrame, S.easedAim = nil, nil
+  S.ride, S.rideDone, S.rideSum, S.rideN = nil, false, 0, 0
   S.clutchIn, S.kickUntil = false, 0
   S.wantUp, S.wantDown, S.wantBest = false, false, true  -- start in the gear that fits the speed
   S.ready = true
@@ -1318,6 +1344,7 @@ local function tick(now, dt)
   if S.faded then
     if S.cam or S.prop then camOff() end
   else
+    rideTick()
     camTick(car, pos, fv, dt, pad, now)
   end
 
@@ -1405,6 +1432,7 @@ local function menu()
     end
     vh.ui.separator()
     checkbox("race", "Race mode (no drift torque)")
+    regear = checkbox("same_gears", "Same gears on every car") or regear
     regear = slider("gears", "Gears, cars") or regear
     regear = slider("spacing", "Gear spread") or regear
     regear = slider("top_speed_scale", "Gear length") or regear
@@ -1430,6 +1458,7 @@ local function menu()
         slider("cam_distance", "Distance")
         slider("cam_height", "Height")
         slider("cam_fov", "Field of view")
+        checkbox("cam_turn_with_car", "Turn with the car when slow")
       end
     end
     vh.ui.separator()

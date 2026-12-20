@@ -18,6 +18,8 @@ local function readFile(p)
   return t
 end
 H.CONFIG = assert(readFile("mod/config.lua"), "run the tests from the repository's root")
+-- the gearbox tests spread the gears over each test car's own top speed; "same gears on every car" has its own
+H.CONFIG = H.CONFIG:gsub("(\n%s*same_gears = )true", "%1false")
 H.DT = 1 / 60
 local KEY, PROP = 0xB1, 0xABC
 
