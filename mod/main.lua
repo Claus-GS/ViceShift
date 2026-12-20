@@ -1,5 +1,5 @@
 -- Vice Shift: a sequential manual gearbox and a drift camera for GTA VI story mode.
--- https://github.com/Claus-GS/ManualGearsGTA6 (MIT licence)
+-- https://github.com/Claus-GS/ViceShift (MIT licence)
 --
 -- A ViceHook Lua mod (it runs under ViceLua or ViceMenu), with a small native plugin beside it, ViceShift.asi.
 -- Circle shifts up and Square shifts down (Xbox: B and X), like Forza's manual. F12 opens the in-game menu.

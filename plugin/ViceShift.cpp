@@ -1,5 +1,5 @@
 // ViceShift.asi: the native half of the Vice Shift mod for GTA VI, for ViceHook 0.24.0 or newer.
-// https://github.com/Claus-GS/ManualGearsGTA6 (MIT licence)
+// https://github.com/Claus-GS/ViceShift (MIT licence)
 //
 // The Lua mod (scripts\vice-shift\main.lua) decides everything. This plugin does the two things a Lua mod can't:
 //   1. A real rev limiter. It sets the car's own physics speed cap (vehicleHandlingSet with VH_HANDLING_SPEED_CAP),

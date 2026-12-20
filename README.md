@@ -149,8 +149,8 @@ one to the other for each step of the swing.
   camera keeps it off screen. So keep the police out of it, or turn the drift camera off (or switch to race mode)
   before trouble starts.
 - **The drift camera doesn't avoid walls**, so it can clip through them in tight spots.
-- **In fast spins (donuts) the drift camera can move in visible steps**: it swings by blending between two cameras,
-  and a very fast turn is more than a blend follows smoothly. Being worked on.
+- **In a fast spin at speed the drift camera can move in visible steps**: it swings by blending between two cameras,
+  and a very fast turn is more than a blend follows smoothly. Donuts and ordinary drifts are smooth.
 - **Story mode only.**
 
 ## If something's off
