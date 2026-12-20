@@ -81,6 +81,7 @@ local DEFAULTS = {
   buzz_strength = 3.0,       -- how strong ("Shift rumble" in the menu): 3 is the whole of buzz_peak
   buzz_peak = 180,           -- config only: the game's rumble number at full strength (180 is the pad's strong side)
   drift_cam = false,         -- the drift chase camera
+  put_gun_away = true,       -- config only: with the drift camera on, a weapon left out while driving is put away
   cam_swing = 0.9,           -- how far the camera follows the slide instead of the car's nose (0 to 1)
   cam_lag = 5.0,             -- how quickly it swings round: lower is lazier
   cam_distance = 5.5,        -- metres behind
@@ -2228,6 +2229,42 @@ end
 local RESPAWN_FAR = 6                  -- m, further than this beyond what the car's speed explains
 local RESPAWN_TURN = math.rad(50)      -- or turned this far in one tick, standing
 local RESPAWN_SETTLE_MS = 400
+-- With the drift camera on, a weapon left out at the wheel is put away (put_gun_away): once it hasn't been aimed or
+-- fired for HAND.GUN_MS, so never in the middle of a shot. Taken out again, it is put away again. A weapon the game
+-- won't put away is asked for three times, then left alone until it is put away or the car changes.
+-- (Here, not a local function: the file is at Lua's limit of 200 locals.)
+HAND.GUN_MS = 1500
+function HAND.gun(me, now)
+  if not (cfg.put_gun_away and cfg.drift_cam and not cfg.race and S.camOk) or S.phoneAside then
+    S.gunAt = nil
+    return
+  end
+  if now - (S.gunLook or -10000) < 200 then return end
+  S.gunLook = now
+  if S.gunCar ~= S.car then S.gunCar, S.gunAt, S.gunTries = S.car, nil, 0 end
+  local bare = try("WEAPON::_GET_DEFAULT_UNARMED_WEAPON_HASH", me)
+  local held = bare and try("WEAPON::_GET_PED_CURRENT_HELD_WEAPON", me)
+  if bare == 0 then bare = vh.joaat("WEAPON_UNARMED") end
+  if not held or held == 0 or held == bare then
+    if S.gunAt and S.gunTries > 0 then vh.log(TAG .. ": the weapon left out is put away") end
+    S.gunAt, S.gunTries = nil, 0
+    return
+  end
+  if S.gunTries >= 3 then return end
+  local player = try("PLAYER::GET_PLAYER_INDEX")
+  if not S.gunAt or try("PED::IS_PED_SHOOTING", me) == true or
+     (player and try("PLAYER::IS_PLAYER_FREE_AIMING", player) == true) then
+    S.gunAt = now
+    return
+  end
+  if now - S.gunAt < HAND.GUN_MS then return end
+  try("WEAPON::SET_CURRENT_PED_WEAPON", me, bare, true, 0, false, false, 0)
+  S.gunAt, S.gunTries = now, S.gunTries + 1
+  if S.gunTries == 3 then
+    vh.log(string.format("%s: the game keeps the weapon out (%08X): it is left alone", TAG, held))
+  end
+end
+
 local function tick(now, dt)
   if S.leftovers then S.leftovers = false cleanLeftovers() end
   local paused = pausedNow(now)
@@ -2348,6 +2385,7 @@ local function tick(now, dt)
   else
     rideTick()
     camTick(car, pos, fv, dt, pad, now)
+    HAND.gun(me, now)
   end
 
   if S.skip or not S.on then
