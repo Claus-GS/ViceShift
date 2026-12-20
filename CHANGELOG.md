@@ -2,8 +2,9 @@
 
 ## 1.4.0 (2026-12-20)
 
-- **Race mode** (menu, or `race = true`): for grip driving. No extra pull in low gears, and wheelspin that reaches
-  the limiter gains no more speed (without braking the car).
+- **Race mode** (menu, or `race = true`): for grip driving. No extra pull in low gears, wheelspin that reaches the
+  limiter gains no more speed (without braking the car), and the game's own camera: the drift camera is for drift
+  mode only.
 - **In drift mode a slide no longer pulls the limiter down.** The revs still run ahead of the road speed in a slide,
   so the limiter shows and buzzes sooner, but its cap stays at the gear's top speed, so the rear wheels keep spinning
   instead of the drift dying on the limiter.

@@ -15,7 +15,8 @@
 --     which does work above 1), so you can hold 2nd or 3rd and keep the rear wheels spinning through a drift. In a
 --     slide the revs run ahead of the road speed: the limiter sounds sooner, but its cap stays at the gear's top
 --     speed, so the wheels keep spinning.
---   * race mode is for grip driving: no extra pull, and wheelspin that reaches the limiter gains no more speed.
+--   * race mode is for grip driving: no extra pull, wheelspin that reaches the limiter gains no more speed, and the
+--     game's own camera (no drift camera).
 --   * the clutch, when turned on, is on L1 like Forza's. Held, the engine is out of gear: no drive, the revs follow
 --     the throttle, and a shift is instant. Let out with the revs up, it kicks: a moment of extra power.
 --   * on the limiter the pad buzzes, so you feel when to shift.
@@ -50,7 +51,7 @@ local DEFAULTS = {
   downshift_braking = 7.0,   -- m/s per second the cap comes down at after a downshift past it
   engine_braking = 0.0,      -- m/s per second of slowing off the throttle in first, less in higher gears; 0 = off
   low_gear_torque = 1.4,     -- most extra pull a low gear gives over the game's automatic (1.0 = none)
-  race = false,              -- race mode: no extra pull, and wheelspin meets the limiter (grip driving)
+  race = false,              -- race mode: no extra pull, wheelspin meets the limiter, no drift camera (grip driving)
   power = 1.0,               -- engine power on top (1.0 = the game's own; only above 1 does anything)
   hard_limiter = false,      -- without the plugin only: hold the car's speed at the limit (fights the physics)
   pad_up = "b",              -- vh.pad() button names: b = Circle, x = Square, y = Triangle, a = Cross, lb, rb, ...
@@ -545,7 +546,7 @@ local function camAllowed(now)
 end
 
 local function camTick(car, pos, fv, dt, pad, now)
-  if not (cfg.drift_cam and S.camOk and pos and fv) then
+  if not (cfg.drift_cam and not cfg.race and S.camOk and pos and fv) then  -- race mode keeps the game's camera
     if S.cam or S.prop then camOff() end
     return
   end
@@ -1276,16 +1277,20 @@ local function menu()
     if cfg.clutch then slider("clutch_kick", "Clutch kick") end
     checkbox("limiter_buzz", "Limiter buzz")
     vh.ui.separator()
-    if checkbox("drift_cam", "Drift camera") then
-      S.camWait, S.yielded = nil, false
-      if not cfg.drift_cam then camOff() end
-    end
-    if cfg.drift_cam then
-      slider("cam_swing", "Swing")
-      slider("cam_lag", "Swing speed")
-      slider("cam_distance", "Distance")
-      slider("cam_height", "Height")
-      slider("cam_fov", "Field of view")
+    if cfg.race then
+      vh.ui.label("Drift camera: drift mode only", DIM)
+    else
+      if checkbox("drift_cam", "Drift camera") then
+        S.camWait, S.yielded = nil, false
+        if not cfg.drift_cam then camOff() end
+      end
+      if cfg.drift_cam then
+        slider("cam_swing", "Swing")
+        slider("cam_lag", "Swing speed")
+        slider("cam_distance", "Distance")
+        slider("cam_height", "Height")
+        slider("cam_fov", "Field of view")
+      end
     end
     vh.ui.separator()
     checkbox("hud", "Gear panel")

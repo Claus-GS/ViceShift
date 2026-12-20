@@ -14,8 +14,8 @@ A sequential manual gearbox and a drift camera for GTA VI story mode. Needs Vice
 - Each gear has a real rev limiter: on it the car gains no more speed, its physics otherwise untouched. It buzzes
   the pad.
 - A downshift that would over-rev is refused (the gear flashes red). Too high a gear bogs. Each shift has a short gap.
-- Drift mode: short gears pull harder than the game's automatic, and the wheels keep spinning on the limiter in a
-  slide. Race mode: the game's own grip, and wheelspin is held at the limiter.
+- Drift mode: short gears pull harder than the game's automatic, the wheels keep spinning on the limiter in a slide,
+  and the drift camera can be on. Race mode: the game's own grip and camera, and wheelspin is held at the limiter.
 - The clutch (optional): hold it to rev with no drive and shift without a gap; let it out with the revs up to kick.
 - While manual is on, Circle and Square (and L1 with the clutch on) are kept from the game, so they don't work the
   headlights or the door. A DualSense under VODKA needs Controls, Controller, PlayStation controller input: SDL.

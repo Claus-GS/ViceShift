@@ -12,8 +12,8 @@ the slide, like the chase cams in Assetto Corsa or Forza.
 - Real rev limiter through the car's own physics speed cap. Nothing ever sets the car's speed.
 - Refuses a downshift that would over-rev (the gear flashes red), or lets it engine-brake you down to the limit.
 - Too high a gear bogs; each shift has a short gap in drive, as a real one does.
-- Drift mode or race mode: extra pull in low gears and wheels that keep spinning on the limiter in a slide, or the
-  game's own grip with wheelspin held at the limiter.
+- Drift mode or race mode: extra pull in low gears, wheels that keep spinning on the limiter in a slide and the drift
+  camera, or the game's own grip and camera with wheelspin held at the limiter.
 - An optional clutch on L1, as in Forza: hold it to rev with no drive and shift without a gap, let it out with the
   revs up for a clutch kick.
 - The limiter buzzes the pad, so you feel when to shift.
@@ -89,7 +89,7 @@ It's one column on one page:
 - manual on/off, whether the plugin's limiter and button hiding are working, and this car's gears;
 - race mode, gears, gear spread (lower = shorter, punchier low gears), gear length, drift torque, shift time, engine
   braking, the bog, over-rev protection, the clutch and its kick, the limiter's buzz;
-- the drift camera (swing, swing speed, distance, height, field of view), and the gear panel.
+- the drift camera (swing, swing speed, distance, height, field of view; drift mode only), and the gear panel.
 
 The bikes' gears, mph, the panel's size and position, and hiding the buttons are set in `config.lua`.
 

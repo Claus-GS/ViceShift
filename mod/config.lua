@@ -18,8 +18,9 @@ return {
   top_speed_scale = 1.0,     -- 0.9 makes every gear a bit shorter, 1.1 a bit longer (0.5 to 1.5)
 
   -- Feel
-  race = false,              -- race mode, for grip driving: no extra pull below, and wheelspin that reaches the
-                             -- limiter gains no more speed. Off (drift): in a slide the limiter only comes sooner
+  race = false,              -- race mode, for grip driving: no extra pull below, wheelspin that reaches the
+                             -- limiter gains no more speed, and the game's own camera (the drift camera is for
+                             -- drift mode). Off (drift): in a slide the limiter only comes sooner
   low_gear_torque = 1.4,     -- extra pull of a short gear over the game's automatic, for holding revs in a drift
                              -- (1.0 = none, up to 2.5; drift mode only)
   lug = true,                -- too high a gear for the speed bogs

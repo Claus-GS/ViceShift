@@ -111,6 +111,9 @@ speed), blended with the nose by `cam_swing` and smoothed by `cam_lag`. The game
 step after the car, so a camera on a prop trails the car by about 24 ms, and with uneven frames the car shakes in the
 picture; that is why "blend" is the default.
 
+**Race mode** has no drift camera: the game's own camera shows, and the drift camera comes back with drift mode if it
+was on.
+
 **The phone.** While `vh.phone.is_open()` says the phone is open (its map and camera too), the drift camera is
 removed and the game's own camera shows; it comes back 0.4 s after the phone closes.
 
