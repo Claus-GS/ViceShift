@@ -558,12 +558,15 @@ local function armed(config)
   return w, gun
 end
 
-test("with the drift camera on, a weapon left out while driving is put away, once", function()
+test("with the drift camera on, a weapon taken out while driving is put away, once", function()
   local w, gun = armed(H.with({drift_cam = true}))
-  w.step(40, 1)
+  gun.held = gun.bare
+  w.step(60 * 2, 1)
+  gun.held = 0x1234
+  w.step(15, 1)
   eq(gun.sets, 0, "not at once (it may be on its way out, or about to be used)")
   w.step(60 * 3, 1)
-  eq(gun.sets, 1, "put away after a second and a half")
+  eq(gun.sets, 1, "put away after half a second")
   eq(gun.held, gun.bare, "bare hands")
   ok(w.logged("the weapon left out is put away"), "logged")
   w.step(60 * 3, 1)
@@ -601,9 +604,46 @@ test("where choosing bare hands does nothing, the weapons are hidden instead", f
     gun.held = gun.bare
   end
   w.step(60 * 6, 1)
-  eq(gun.sets, 1, "bare hands asked for once")
-  eq(hidden, 1, "then the weapons hidden")
+  eq(gun.sets, 2, "bare hands asked for, and again with the weapons hidden")
+  eq(hidden, 1, "the weapons hidden on the third try")
+  ok(w.logged("tapped L1 for the player"), "an L1 tap in between")
   eq(gun.held, gun.bare, "bare hands")
   ok(w.logged("at the wheel: weapon in the hand 00001234"), "what the game said is in the log")
   ok(w.logged("the weapon left out is put away"), "logged")
+end)
+
+test("a weapon the game calls holstered while it is in the hand is put away all the same", function()
+  -- (recorded Dec 20: at the wheel, a pistol held out in plain view: its name, "holstered" true, an object in the hand)
+  local w, gun = armed(H.with({drift_cam = true}))
+  fake.natives["WEAPON::_IS_PED_CURRENT_WEAPON_HOLSTERED"] = function() return gun.held ~= gun.bare end
+  fake.natives["WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX"] = function()
+    return gun.held ~= gun.bare and w.car or nil
+  end
+  w.step(60 * 2, 1)
+  eq(gun.sets, 1, "put away")
+  eq(gun.held, gun.bare, "bare hands")
+end)
+
+test("getting in with a weapon out: it is put away first, and the drift camera starts after", function()
+  local w, gun = armed(H.with({drift_cam = true}))
+  fake.natives["WEAPON::SET_CURRENT_PED_WEAPON"] = function(_, hash)
+    gun.sets = gun.sets + 1
+    if gun.sets >= 1 and w.st.rendering == nil then gun.before = true end
+    gun.held = hash
+  end
+  w.step(60, 1)
+  eq(gun.sets, 1, "put away at once")
+  eq(gun.before, true, "before the drift camera showed")
+  ok(w.logged("the drift camera waits until it is put away"), "logged")
+  w.step(60, 1)
+  ok(w.st.rendering ~= nil, "then the drift camera shows")
+end)
+
+test("a weapon the game keeps out holds the drift camera back for two and a half seconds at most", function()
+  local w, gun = armed(H.with({drift_cam = true}))
+  fake.natives["WEAPON::SET_CURRENT_PED_WEAPON"] = function() gun.sets = gun.sets + 1 end  -- (the game ignores it)
+  w.step(60, 1)
+  eq(w.st.rendering, nil, "after a second: still waiting")
+  w.step(60 * 3, 1)
+  ok(w.st.rendering ~= nil, "then the drift camera shows all the same")
 end)

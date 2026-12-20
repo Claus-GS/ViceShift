@@ -142,7 +142,7 @@ test("cam_third (config only): a third camera stands where the view is, so no ha
   local g, rms, p95 = drive({config = H.with({drift_cam = true, cam_third = true}), jitter = 0.1, wander = 0.15},
     C.circle(4, 7, 40))
   eq(#g.st.cams, 4, "three cameras, and the spare one for the changes of kind")
-  ok(rms < 0.03 and p95 < 0.04, string.format("rms %.3f, p95 %.3f", rms, p95))
+  ok(rms < 0.05 and p95 < 0.04, string.format("rms %.3f, p95 %.3f", rms, p95))
   eq(g.st.touchedShowing, 0, "the camera that shows is never moved by the mod")
 end)
 
@@ -151,7 +151,9 @@ test("slow S-bends, where the camera changes between riding with the car and ste
   for name, how in pairs({crawl = C.bends(4, 40, 4, 10), slow = C.bends(7, 30, 3, 15)}) do
     local g, rms, p95, n = drive({miss = 0.05}, how)
     ok(n > 400, name .. ": the view turns: " .. n)
-    ok(rms < 0.3 and p95 < 0.45, string.format("%s: rms %.3f, p95 %.3f", name, rms, p95))
+    -- (a change of kind is a blend of three frames, which bows by a quarter of what the nose turns meanwhile: a
+    -- change in one frame had no bow, but the game drew it as a camera cut)
+    ok(rms < 0.45 and p95 < 0.45, string.format("%s: rms %.3f, p95 %.3f", name, rms, p95))
     local short, changes = 0, 0
     for i = 2, #g.st.blends do
       local b = g.st.blends[i]
@@ -234,7 +236,7 @@ test("a change between riding with the car and steady in the world leaves no ste
     for i = 2, #g.st.blends do
       if g.st.blends[i].rel ~= g.st.blends[i - 1].rel then changes = changes + 1 end
     end
-    ok(changes >= 6, name .. ": it changes over: " .. changes)
+    ok(changes >= (name == "slow" and 2 or 6), name .. ": it changes over: " .. changes)
     local worst = worstStep(g, 130)
     ok(worst < o[3], string.format("%s: the view's turning never steps by more than %d deg/s in a frame: %.1f",
       name, o[3], worst))
@@ -257,7 +259,7 @@ test("at such a change no camera shows in full sooner than three frames after it
       end
       if b[i].fresh and b[i].dur < 2.5 * 23.4 and b[i].at > 3000 then short = short + 1 end  -- (once it runs)
     end
-    ok(over >= 6, name .. ": it changes over: " .. over)
+    ok(over >= (name == "slow" and 2 or 6), name .. ": it changes over: " .. over)
     eq(fresh, 0, name .. ": changes that showed a camera in full within three frames of attaching it")
     eq(short, 0, name .. ": blends under three frames to a camera attached that same frame")
     eq(#g.st.cams, 3, name .. ": the two cameras and the spare")
@@ -320,4 +322,34 @@ test("where the game won't say how the car stands, the camera still changes over
   end
   ok(changes >= 6, "it changes over: " .. changes)
   eq(g.st.touchedShowing, 0, "the camera that shows is never moved by the mod")
+end)
+
+test("a change of camera kind is never shorter than three frames: the game draws a shorter one as a camera cut",
+function()
+  -- (his clip of Dec 20, 2:30 PM: at each change made in one frame the picture was razor sharp for a frame, without
+  -- motion blur, and held for two or three frames)
+  local drives = {crawl = C.bends(4, 40, 4, 10), slow = C.bends(7, 30, 3, 15), kick = C.kick(true),
+    donut = C.circle(4, 7, 40)}
+  for name, how in pairs(drives) do
+    local g = drive({miss = 0.1}, how, 1200)
+    local b, short = g.st.blends, 0
+    for i = 2, #b do
+      if b[i].rel ~= b[i - 1].rel and b[i].at > 3000 and b[i].dur < 2.5 * 23.4 then short = short + 1 end
+    end
+    eq(short, 0, name .. ": changes of kind shorter than three frames")
+    eq(g.st.touchedShowing, 0, name .. ": the camera that shows is never moved by the mod")
+  end
+end)
+
+test("weaving at low speed the camera stays steady in the world: it doesn't change kind with every swing", function()
+  -- (the rule asked for the camera carried with the car and for the world's axes by turns, 0.4 s each: eight changes
+  -- in 3.6 s in his log, each a cut in the picture. Now it must ask for the car's for 0.6 s on end)
+  for name, how in pairs({quick = C.bends(5, 8, 0.85, 12), slower = C.bends(6, 12, 1.0, 15)}) do
+    local g = drive({miss = 0.05}, how)
+    local b, changes = g.st.blends, 0
+    for i = 2, #b do
+      if b[i].rel ~= b[i - 1].rel and b[i].at > 3000 then changes = changes + 1 end
+    end
+    eq(changes, 0, name .. ": changes of kind")
+  end
 end)

@@ -160,6 +160,17 @@ left alone for three frames (`R.overAt`, `HAND.REST`), and the next blend goes t
 blend before. With `cam_debug` on, the five ticks after each change of kind go to the log (`HAND.spy`: where the
 game's final camera is from the car, which cameras render and blend), for the next report of grain.
 
+His clip of 2:30 PM settled it (measured frame by frame: sharpness, and the change from frame to frame). At the
+times the log has a going over, one frame is far sharper than those round it (no motion blur, no softening from the
+frames before: two to three times the fine detail) and the picture is held for two or three frames: the game draws
+a change of camera made in one frame as a camera cut, however long the camera has stood. So the going over takes
+three frames now (`HAND.FRAMES`), the shortest ordinary blend, to the spare placed where the view will be when it
+ends. Such a blend bows by a quarter of what the nose turns meanwhile (0.5 degrees at 30 degrees a second): the
+price of no cut. The log also showed eight changes in 3.6 s while weaving at 10 to 30 km/h (to the world's axes as
+the nose reversed, back to the car's 0.4 s later): the rule must now ask for the camera carried with the car for
+0.6 s on end (`HAND.ENTER_MS`) before it is given; weaving, the camera stays steady in the world. The log lines of
+`HAND.spy` are kept and written once the car stands, not while driving.
+
 In the stand-in (a slow corner, a straight, a kick into a drift, the drift's end; six runs each) the view's
 turning steps from frame to frame by 1.7, 3.2 and 5.0 degrees a second (rms) with 0, 10 and 25 % of frames
 missed (10.2, 10.8 and 12.6 before), the biggest step 19, 34 and 42 (167 to 184 before). With the slide started in

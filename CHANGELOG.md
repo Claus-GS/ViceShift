@@ -86,11 +86,15 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   After the view has gone over to the spare camera, the camera it left isn't moved for three frames (the next
   blend goes to the camera that was already out of the picture): a little grain and a blink of the lighting were
   still seen as a swing began.
-- **With the drift camera on, a weapon left out while driving is put away** after a second and a half, not while it
-  is aimed or fired (`put_gun_away = false` in config.lua leaves it out). It asks for bare hands, and if the game
-  ignores that, hides the weapons; what the game says about the weapon goes to the log. Not yet confirmed in the
-  game.
-- The menu is still one column on one page: it starts a little higher and has lost the line under its head.
+  The change itself takes three frames, never one: a clip showed the game drawing a change made in one frame as a
+  camera cut (a frame razor sharp without motion blur, the picture held for two or three frames: the "grain").
+  And weaving at low speed no longer changes the camera with every swing (it changed eight times in 3.6 s): the
+  camera is carried with the car only once that has been right for 0.6 s.
+- **With the drift camera on, a weapon left out is put away** (`put_gun_away = false` in config.lua leaves it out).
+  Getting in with a weapon out, it is put away first and the drift camera starts after (it waits 2.5 s at most);
+  taken out while driving, it goes after half a second, or a second and a half after it was last aimed or fired.
+  The mod asks for bare hands, then taps L1 for you, then hides the weapons. While a weapon is out the game gets
+  L1 even where L1 is the clutch. Not yet confirmed in the game.
 - **Working the menu with a pad no longer reaches the game.** While the F12 menu is open the d-pad and the face
   buttons steer it but are kept from the game, so the d-pad doesn't open the phone and Circle doesn't work the lights
   (with a runner that reads the pad through SDL; the sticks and triggers stay the game's).

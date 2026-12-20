@@ -400,7 +400,10 @@ end
 -- for hand-overs too.
 local HAND = {
   PREP = 3,    -- frames: the last blend of the kind that shows
-  FRAMES = 1,  -- frames: the going over itself takes this long
+  FRAMES = 3,  -- frames: the going over itself takes this long. (It took one frame: his clip of Dec 20, 2:30 PM,
+               -- shows the game drawing that as a camera cut: one frame razor sharp, without motion blur, and the
+               -- picture held for two or three frames, at the times the log has a going over. Three frames is the
+               -- shortest ordinary blend, which the game never took for a cut.)
   EARLY = 2,   -- ticks before the blend's end from which the spare is got ready (each tick again, the last counts:
                -- the mod isn't run on every frame)
   FRESH = 2,   -- but not later than this many ticks before it: the spare has stood that long when it shows (attached
@@ -413,7 +416,10 @@ local HAND = {
   STRAIGHT_MS = 250,    -- straight
   EASE_MS = 400,        -- over this long what the view is off the swing at a change of kind is taken up
   EASE_RATE = 1.5,      -- rad/s: and the most its turning speed is taken to be off the swing's
-  REST = 3,    -- frames after a going over for which the camera the view left isn't touched
+  REST = 6,    -- frames after a going over starts for which the camera the view left isn't touched
+  ENTER_MS = 600,       -- the rule must ask for the camera carried with the car this long before it is given (in a
+                        -- weave at low speed it asked for it and for the world's axes by turns, 0.4 s each: eight
+                        -- changes in 3.6 s in his log)
   LATE = 0.5,  -- frames after the blend's end: later than this (a frame the mod wasn't run on), the spare isn't
                -- where the view is any more
 }
@@ -441,9 +447,13 @@ end
 -- With cam_debug on, what the game shows on the ticks after each change of camera kind goes to the log (the first
 -- sixty changes after a load): where its final camera is from the car, and whether the cameras still blend. For
 -- finding out what the game does at a change when the picture grains there.
-function HAND.spy(pos)
+function HAND.spy(pos, tv)
   local R = S.ring
   if not (cfg.cam_debug and R and pos) then return end
+  if S.spyLines and tv < 0.5 and not S.spyAt then  -- (written once the car stands: never while driving)
+    for _, l in ipairs(S.spyLines) do vh.log(l) end
+    S.spyLines = nil
+  end
   local was = S.spyPos or pos  -- (the game's final camera is the last frame's: against where the car was then)
   S.spyPos = {x = pos.x, y = pos.y, z = pos.z}
   local kind = R.rel[R.active]
@@ -461,7 +471,10 @@ function HAND.spy(pos)
     local dx, dy = was.x - at.x, was.y - at.y
     yaw, d, h = math.deg(math.atan(dy, dx)), math.sqrt(dx * dx + dy * dy), at.z - was.z
   end
-  vh.log(string.format("%s: cam change %d (%s, to %s) +%d ms: view %.2f deg, %.2f m off, %.2f m up; " ..
+  S.spyLines = S.spyLines or {}
+  if #S.spyLines >= 360 then return end
+  S.spyLines[#S.spyLines + 1] = (string.format("%s: cam change %d (%s, to %s) +%d ms: view %.2f deg, %.2f m off, " ..
+    "%.2f m up; " ..
     "now/from rendering %s/%s blending %s/%s; nose turns %.0f deg/s, frame %.1f ms", TAG, S.spyN,
     S.spyOver and "over" or "blend", kind and "car" or "world", math.floor(S.clock - S.spyAt + 0.5), yaw, d, h,
     flag("CAM::IS_CAM_RENDERING", a), flag("CAM::IS_CAM_RENDERING", f),
@@ -1229,7 +1242,10 @@ local function camTick(car, pos, fv, dt, pad, now)
         S.carFrame, S.straightAt = false, nil
       end
     elseif rr < wr * 0.8 - HAND.ENTER and tv < 8 then
-      S.carFrame, S.straightAt = true, nil
+      S.enterAt = S.enterAt or S.clock
+      if S.clock - S.enterAt >= HAND.ENTER_MS then S.carFrame, S.straightAt, S.enterAt = true, nil, nil end
+    else
+      S.enterAt = nil
     end
     local rigid = behind or S.carFrame == true
     -- The other kind of camera than the one that shows is wanted. A blend between the two kinds bows by the nose's
@@ -1324,7 +1340,7 @@ local function camTick(car, pos, fv, dt, pad, now)
       rigid, cut, ms, pos, hand)
     ringAxesCheck(pos, nose)
     if not S.ring then return end
-    HAND.spy(pos)
+    HAND.spy(pos, tv)
     if S.camFov ~= cfg.cam_fov then  -- changed in the menu: once, on both
       for _, c in ipairs(HAND.cams()) do try("CAM::SET_CAM_FOV", c, cfg.cam_fov) end
       S.camFov = cfg.cam_fov
@@ -2173,6 +2189,7 @@ local function gearbox(now, dt, car, pad, speed)
   -- standing still for a second with the throttle out, the game gets the shift buttons too (the mod still shifts by
   -- them): whatever the mod can tell of where the car is, a shop's or a garage's menu gets its Circle
   if S.stoodSince and now - S.stoodSince >= 1000 and throttle < 0.1 and not clutch then hide = 0 end
+  if S.gunOut then hide = hide & ~(1 << SDL_BUTTON.lb) end  -- (L1 puts it away: HAND.gun)
   if S.menuOpen then hide = MENU_HIDE end
   sendState(now, cap, hide)
   S.sentThisFrame = true
@@ -2330,19 +2347,51 @@ end
 local RESPAWN_FAR = 6                  -- m, further than this beyond what the car's speed explains
 local RESPAWN_TURN = math.rad(50)      -- or turned this far in one tick, standing
 local RESPAWN_SETTLE_MS = 400
--- With the drift camera on, a weapon left out at the wheel is put away (put_gun_away): once it hasn't been aimed or
--- fired for HAND.GUN_MS, so never in the middle of a shot. Taken out again, it is put away again. A weapon the game
--- won't put away is asked for three times, then left alone until it is put away or the car changes.
+-- With the drift camera on, a weapon left out at the wheel is put away (put_gun_away): after HAND.GUN_MS, or
+-- HAND.GUN_USED_MS from when it was last aimed or fired, so never in the middle of a shot. Taken out again, it is put
+-- away again. Where the drift camera isn't showing yet, it goes first and the camera waits for it (S.gunHold, at most
+-- HAND.GUN_HOLD_MS). And while a weapon is out, the game gets L1 even where that is the clutch (S.gunOut): L1 is how
+-- the player puts it away, and the clutch kept it from the game. A weapon the game won't put away is asked for three
+-- times, then left alone until it is put away or the car changes.
 -- (Here, not a local function: the file is at Lua's limit of 200 locals.)
-HAND.GUN_MS = 1500
-function HAND.gun(me, now)
+HAND.GUN_MS, HAND.GUN_USED_MS, HAND.GUN_HOLD_MS = 500, 1500, 2500
+HAND.HOLSTER = "INPUT_TOGGLE_HOLSTER"  -- the control pressed for an L1 tap
+HAND.L1_NAMES = {"INPUT_TOGGLE_HOLSTER", "INPUT_OPEN_WHEEL_MENU", "INPUT_SELECT_WEAPON", "INPUT_VEH_AIM",
+  "INPUT_VEH_ATTACK", "INPUT_VEH_PASSENGER_AIM", "INPUT_VEH_SELECT_NEXT_WEAPON", "INPUT_VEH_SELECT_PREV_WEAPON"}
+-- Every tick: the simulated tap (S.gunTap ticks of it left), and, for the log, which controls the game says are
+-- pressed while the player holds L1 with a weapon out.
+function HAND.gunKeys(pad)
+  if (S.gunTap or 0) > 0 then
+    S.gunTap = S.gunTap - 1
+    local ok = try("PAD::SET_CONTROL_VALUE_NEXT_FRAME", 0, vh.joaat(HAND.HOLSTER), 1.0)
+    if S.gunTap == 0 then
+      vh.log(string.format("%s: tapped L1 for the player (the game took it: %s)", TAG, tostring(ok)))
+    end
+  end
+  if not cfg.cam_debug then return end
+  if S.gunOut and pad and pad.lb == true then
+    S.l1Seen = S.l1Seen or {}
+    for _, n in ipairs(HAND.L1_NAMES) do
+      if try("PAD::IS_CONTROL_PRESSED", 0, vh.joaat(n)) == true then S.l1Seen[n] = true end
+    end
+  elseif S.l1Seen then
+    local t = {}
+    for _, n in ipairs(HAND.L1_NAMES) do if S.l1Seen[n] then t[#t + 1] = n end end
+    S.l1Seen = nil
+    vh.log(TAG .. ": L1 with a weapon out was, to the game: " ..
+      (#t > 0 and table.concat(t, ", ") or "none of the known controls"))
+  end
+end
+function HAND.gun(me, now, pad)
   if not (cfg.put_gun_away and cfg.drift_cam and not cfg.race and S.camOk) or S.phoneAside then
-    S.gunAt = nil
+    S.gunAt, S.gunOut, S.gunHold, S.gunHeldAt, S.gunTap = nil, nil, nil, nil, nil
     return
   end
+  HAND.gunKeys(pad)
+  if S.gunCar ~= S.car then S.gunLook = nil end  -- (a car just got into: looked at before the camera starts)
   if now - (S.gunLook or -10000) < 200 then return end
   S.gunLook = now
-  if S.gunCar ~= S.car then S.gunCar, S.gunAt, S.gunTries, S.gunSaid = S.car, nil, 0, nil end
+  if S.gunCar ~= S.car then S.gunCar, S.gunAt, S.gunTries, S.gunSaid, S.gunHeldAt = S.car, nil, 0, nil, nil end
   local function hash(h) return math.type(h) == "integer" and h & 0xFFFFFFFF or 0 end
   local bare = hash(try("WEAPON::_GET_DEFAULT_UNARMED_WEAPON_HASH", me))
   if bare == 0 then bare = hash(vh.joaat("WEAPON_UNARMED")) end
@@ -2352,7 +2401,10 @@ function HAND.gun(me, now)
   local holstered = try("WEAPON::_IS_PED_CURRENT_WEAPON_HOLSTERED", me)
   local thing = try("WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX", me, 0)
   thing = thing ~= nil and thing ~= 0 and thing ~= false
-  local out = (held ~= 0 and held ~= bare and holstered ~= true and held) or (thing and holstered == false and 1) or nil
+  -- (a weapon object in the hand is a weapon out, whatever "holstered" says: at the wheel the game says "holstered"
+  -- of a pistol held out in plain view, recorded Dec 20)
+  local named = held ~= 0 and held ~= bare
+  local out = (named and (thing or holstered ~= true) and held) or (thing and holstered == false and 1) or nil
   local said = string.format("%08X %s %s", held, tostring(holstered), tostring(thing))
   if said ~= S.gunSaid then  -- (what the game says, in each car and each time it changes: for the log)
     S.gunSaid = said
@@ -2361,22 +2413,37 @@ function HAND.gun(me, now)
   end
   if not out then
     if S.gunAt and S.gunTries > 0 then vh.log(TAG .. ": the weapon left out is put away") end
-    S.gunAt, S.gunTries = nil, 0
+    S.gunAt, S.gunTries, S.gunOut, S.gunHold, S.gunHeldAt, S.gunTap = nil, 0, nil, nil, nil, nil
     return
   end
+  S.gunOut = true
+  local showing = S.ring or S.cam or S.prop
+  if not showing and not S.gunHeldAt then
+    S.gunHeldAt = now
+    vh.log(TAG .. ": a weapon is out: the drift camera waits until it is put away")
+  end
+  S.gunHold = S.gunHeldAt ~= nil and now - S.gunHeldAt < HAND.GUN_HOLD_MS
   if S.gunTries >= 3 then return end
   local player = try("PLAYER::GET_PLAYER_INDEX")
-  if not S.gunAt or try("PED::IS_PED_SHOOTING", me) == true or
-     (player and try("PLAYER::IS_PLAYER_FREE_AIMING", player) == true) then
-    S.gunAt = now
+  -- (the game may call a weapon merely held at the wheel "aimed": with a pad, it is aimed only with L1 or R1 held)
+  local aimed = player and try("PLAYER::IS_PLAYER_FREE_AIMING", player) == true or false
+  if try("PED::IS_PED_SHOOTING", me) == true or (aimed and (not pad or pad.lb == true or pad.rb == true)) then
+    S.gunAt = now + HAND.GUN_USED_MS - HAND.GUN_MS
     return
   end
-  if now - S.gunAt < HAND.GUN_MS then return end
-  -- two ways to put it away: bare hands chosen, and (if that did nothing) the weapons hidden, as on a horse
-  if S.gunTries ~= 1 then try("WEAPON::SET_CURRENT_PED_WEAPON", me, bare, true, 0, false, false, 0) end
-  if S.gunTries >= 1 then try("WEAPON::_HIDE_PED_WEAPONS", me, 2, true) end
+  if not S.gunAt then S.gunAt = now return end
+  if now - S.gunAt < (S.gunTries == 0 and not showing and 0 or HAND.GUN_MS) then return end
+  -- three ways to put it away, each tried if the one before did nothing: bare hands chosen, an L1 tap, and the weapons
+  -- hidden, as on a horse
+  if S.gunTries == 1 then
+    S.gunTap = 3
+  else
+    try("WEAPON::SET_CURRENT_PED_WEAPON", me, bare, true, 0, false, false, 0)
+    if S.gunTries == 2 then try("WEAPON::_HIDE_PED_WEAPONS", me, 2, true) end
+  end
   S.gunAt, S.gunTries = now, S.gunTries + 1
-  vh.log(string.format("%s: asked the game to put the weapon away (%08X), try %d", TAG, out, S.gunTries))
+  vh.log(string.format("%s: asked the game to put the weapon away (%08X), try %d (aimed, it says: %s)", TAG, out,
+    S.gunTries, tostring(aimed)))
   if S.gunTries == 3 then
     vh.log(string.format("%s: the game keeps the weapon out (%08X): it is left alone", TAG, out))
   end
@@ -2501,8 +2568,8 @@ local function tick(now, dt)
     if S.cam or S.prop then camOff() end
   else
     rideTick()
-    camTick(car, pos, fv, S.camDt or dt, pad, now)
-    HAND.gun(me, now)
+    HAND.gun(me, now, pad)
+    if not S.gunHold or S.ring or S.cam or S.prop then camTick(car, pos, fv, S.camDt or dt, pad, now) end
   end
 
   if S.skip or not S.on then

@@ -163,8 +163,8 @@ one to the other for each step of the swing.
 - **You can't aim or shoot from the car with the drift camera on.** Aiming needs the game's own camera, and the drift
   camera keeps it off screen. So keep the police out of it, or turn the drift camera off (or switch to race mode)
   before trouble starts.
-  A weapon left out while you drive is put away after a second and a half (`put_gun_away = false` in
-  `config.lua` leaves it out). New in 1.4.0 and not yet confirmed in the game.
+  A weapon left out is put away, before the drift camera starts if you get in with it out (`put_gun_away = false`
+  in `config.lua` leaves it out). New in 1.4.0 and not yet confirmed in the game.
 - **The drift camera doesn't avoid walls**, so it can clip through them in tight spots.
 - **In a fast spin at speed the drift camera can move in visible steps**: it swings by blending between two cameras,
   and a very fast turn is more than a blend follows smoothly. Donuts and ordinary drifts are smooth.
