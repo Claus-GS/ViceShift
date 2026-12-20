@@ -21,6 +21,9 @@ A sequential manual gearbox and a drift camera for GTA VI story mode. Needs Vice
   brake go.
 - Drift mode's handbrake assist: with the steering over, the handbrake turns the car in a little more, and letting it
   go with the throttle in gives a short kick.
+- Drift mode's left-foot braking: in a slide with the throttle held, the brake slows the car gently without ending
+  the slide (the panel says LEFT FOOT). Lift the throttle for the full brake. `left_foot_brake` in `config.lua`
+  sets how gently; 0 turns it off.
 - Drift mode's score: a box above the gear panel counts points while the car slides (more angle and speed, more
   points), with a multiplier for changing sides and for long chains. A chain banks a moment after the slide ends; a
   hit, a spin or reversing loses it. Your best is kept.

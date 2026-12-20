@@ -137,15 +137,33 @@ test("the log says what engine braking asked for and what the car did, a few tim
   ok(tonumber(asked) > 0.5 and tonumber(got) > tonumber(asked), "asked " .. asked .. ", got " .. got)
 end)
 
-test("a push that the game takes a hundred times too strongly is found out at once, and pushing stops", function()
-  local w = H.sim({pushGain = 200})
+test("a push that the game takes hundreds of times too strongly is found out on the second, and pushing stops",
+  function()
+  local w = H.sim({pushGain = 300})
   fake.enter(w.car)
   w.step(60 * 4, 1)
   local before = w.st.speed
   w.step(60, 0)
-  ok(w.st.pushes <= 2, "stopped after the first: " .. w.st.pushes)
-  ok(w.logged("engine braking and the downshift jolt are off"), "the log says so")
-  ok(w.st.speed > before - 8, string.format("the car kept most of its speed: %.1f -> %.1f", before, w.st.speed))
+  ok(w.st.pushes <= 3, "stopped after the second: " .. w.st.pushes)
+  ok(w.logged("engine braking, the downshift jolt and left-foot braking are off"), "the log says so")
+  ok(w.st.speed > 2, string.format("the car still rolls: %.1f -> %.1f", before, w.st.speed))
+end)
+
+test("one odd frame (a hitch, a knock the game didn't report) doesn't turn the pushes off; nor two far apart",
+  function()
+  local w = H.sim()
+  fake.enter(w.car)
+  w.step(60 * 4, 1)
+  w.step(10, 0)
+  w.st.speed = w.st.speed - 5  -- nothing hit, as far as the game says
+  w.step(90, 1)
+  w.step(10, 0)
+  w.st.speed = w.st.speed - 5  -- and again, well over a second later
+  w.step(60 * 3, 1)
+  local before = w.st.pushes
+  w.step(30, 0)
+  ok(w.st.pushes > before + 20, "engine braking carries on")
+  ok(not w.logged("are off until the mod is loaded again"), "nothing turned off")
 end)
 
 test("a crash while engine braking isn't taken for a push gone wrong", function()
@@ -383,12 +401,16 @@ test("already deep in a slide, the handbrake adds no more angle", function()
   eq(w.st.twists, 0, "no push")
 end)
 
-test("a turning push followed by a jump in the car's turning, with nothing hit, turns the assist's push off", function()
+test("a turning push followed twice by a jump in the car's turning, with nothing hit, turns the assist's push off",
+  function()
   local w = sliding()
   fake.pad_state.rb, fake.pad_state.lx = true, -1
   w.step(3, 0)
   local a = math.rad(8)  -- the nose swings 8 degrees in one frame: 480 degrees a second
   w.st.fwd = {x = -math.sin(a), y = math.cos(a)}
+  w.step(5, 0)
+  ok(not w.logged("the handbrake assist's push was followed by a jump"), "once could be a knock: nothing yet")
+  w.st.fwd = {x = -math.sin(2 * a), y = math.cos(2 * a)}  -- and again a moment later
   w.step(1, 0)
   local n = w.st.twists
   w.step(20, 0)
@@ -399,6 +421,92 @@ test("a turning push followed by a jump in the car's turning, with nothing hit, 
   local before = w.st.pushes
   w.step(30, 0)
   ok(w.st.pushes > before + 20, "engine braking carries on")
+end)
+
+-- ---- left-foot braking
+
+-- at speed in first, sliding DEG degrees, the throttle in
+local function drifting(config, deg, opts)
+  local w = H.sim(opts or {config = config or H.CONFIG})
+  fake.enter(w.car)
+  w.step(60 * 4, 1)
+  local a = math.rad(deg or 30)
+  w.st.travel = {x = math.sin(a), y = math.cos(a)}
+  w.step(40, 0.6)  -- (the mod's smoothed direction of travel takes a moment)
+  return w
+end
+
+test("left-foot braking: in a slide with the throttle in, the brake is kept from the game and slows the car gently",
+  function()
+  local w = drifting()
+  eq(w.st.brakeOff, 0, "the brake is the game's until it is pressed")
+  ok(not w.label("LEFT FOOT"), "no label yet")
+  w.step(3, 0.6, 1)
+  local off, along, x = w.st.brakeOff, w.st.pushedAlong or 0, w.st.pushedX or 0
+  w.step(60, 0.6, 1)
+  eq(w.st.brakeOff - off, 60, "the game's brake is off on every frame")
+  local got = (w.st.pushedAlong - along)
+  ok(got < -3.2 and got > -3.8, "3.5 m/s in a second against the way it goes: " .. got)
+  ok(math.abs(w.st.pushedX - x) > 1, "not along the nose: the car slides: " .. (w.st.pushedX - x))
+  ok(not w.st.badPush, "impulses in the car's axes, by its mass")
+  ok(w.label("LEFT FOOT"), "the panel says LEFT FOOT")
+  ok(w.st.speed > 10, "the slide keeps its speed: " .. w.st.speed)
+  -- half the pedal, half the push
+  along = w.st.pushedAlong
+  w.step(60, 0.6, 0.5)
+  got = w.st.pushedAlong - along
+  ok(got < -1.6 and got > -1.9, "half the pedal: " .. got)
+  ok(w.logged("left-foot braking asked for 3."), "the log says what it asked for and what the car did")
+end)
+
+test("lifting the throttle gives the game's full brake back", function()
+  local w = drifting()
+  w.step(30, 0.6, 1)
+  ok(w.label("LEFT FOOT"), "active")
+  local off, v = w.st.brakeOff, w.st.speed
+  w.step(30, 0, 1)
+  ok(w.st.brakeOff <= off + 1, "the brake is the game's again")
+  ok(not w.label("LEFT FOOT"), "the label is gone")
+  ok(w.st.speed < v - 4, string.format("and it brakes hard: %.1f -> %.1f", v, w.st.speed))
+end)
+
+test("no left-foot braking in race mode, turned off, going straight, or slowly", function()
+  local function tried(w)
+    local v = w.st.speed
+    w.step(30, 0.6, 1)
+    eq(w.st.brakeOff, 0, "the brake stays the game's")
+    ok(not w.label("LEFT FOOT"), "no label")
+    return v - w.st.speed
+  end
+  ok(tried(drifting(H.with({race = true}))) > 4, "race mode: the game brakes")
+  ok(tried(drifting(H.with({left_foot_brake = 0}))) > 4, "turned off: the game brakes")
+  local w = drifting()
+  w.st.travel = nil  -- straight again
+  w.step(60, 0.6)
+  ok(tried(w) > 4, "going straight: the game brakes")
+  w = drifting()
+  local guard = 0
+  while w.st.speed > 6.5 and guard < 300 do w.step(1, 0, 1) guard = guard + 1 end
+  w.step(1, 0)
+  tried(w)
+end)
+
+test("with the pushes turned off, the brake is the game's again", function()
+  local opts = {pushGain = 300}
+  local w = H.sim(opts)
+  fake.enter(w.car)
+  w.step(60 * 4, 1)
+  w.step(60, 0)
+  ok(w.logged("left-foot braking are off"), "the pushes went off")
+  opts.pushGain = 1
+  w.step(60 * 4, 1)
+  local a = math.rad(30)
+  w.st.travel = {x = math.sin(a), y = math.cos(a)}
+  w.step(40, 0.6)
+  local v = w.st.speed
+  w.step(30, 0.6, 1)
+  eq(w.st.brakeOff, 0, "the brake stays the game's")
+  ok(w.st.speed < v - 4, "and it brakes")
 end)
 
 -- ---- the menu

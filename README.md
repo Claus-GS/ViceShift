@@ -18,6 +18,7 @@ the slide, like the chase cams in Assetto Corsa or Forza.
 - Launch control: standing in first, hold the brake and full throttle, then let the brake go.
 - A handbrake drift assist: with the steering over, the handbrake turns the car in a little more, and letting it go
   with the throttle in gives a short kick.
+- Left-foot braking: in a slide with the throttle held, the brake slows the car gently without ending the slide.
 - A drift score and combo counter above the gear panel: angle and speed score, changing sides and long chains
   multiply, a hit loses the chain.
 - Drift mode or race mode: extra pull in low gears, wheels that keep spinning on the limiter in a slide and the drift
@@ -128,8 +129,8 @@ It's one column on one page:
 - the drift camera (swing, swing speed, distance, height, field of view; drift mode only), the gear panel and the
   drift score.
 
-The bikes' gears, mph, the panel's size and position, hiding the buttons, engine braking and launch control are set
-in `config.lua`.
+The bikes' gears, mph, the panel's size and position, hiding the buttons, engine braking, launch control and
+left-foot braking are set in `config.lua`.
 
 ## Settings file
 
