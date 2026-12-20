@@ -145,6 +145,8 @@ one to the other for each step of the swing.
   keeps shifting under the simulated gearbox, so the engine note doesn't follow your gear, and now and then you can
   feel the game's own shift as a short dip in drive.
 - **The drift camera doesn't avoid walls**, so it can clip through them in tight spots.
+- **In fast spins (donuts) the drift camera can move in visible steps**: it swings by blending between two cameras,
+  and a very fast turn is more than a blend follows smoothly. Being worked on.
 - **Story mode only.**
 
 ## If something's off
