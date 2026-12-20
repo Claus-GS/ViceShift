@@ -97,8 +97,7 @@ function H.sim(opts)
   N["CAM::SET_CAM_ACTIVE_WITH_INTERP"] = function(to, _, dur)
     st.active, st.interps = to, (st.interps or 0) + 1
     st.blends = st.blends or {}
-    local o = st.camOffs[to]
-    st.blends[#st.blends + 1] = {at = fake.now, dur = dur, phi = o and math.deg(math.atan(o.x, -o.y))}
+    st.blends[#st.blends + 1] = {at = fake.now, dur = dur, yaw = st.yawOf(to)}
     if st.rendering and st.rendering ~= 99 then st.rendering = to end
   end
   N["CAM::SET_CAM_ACTIVE"] = function(c, on) if on then st.active = c end end
@@ -118,10 +117,17 @@ function H.sim(opts)
   N["CAM::SET_CAM_COORD"] = function(c) touch(c) st.camMoved = true end
   N["CAM::SET_CAM_ROT"] = function(c) touch(c) end
   N["CAM::POINT_CAM_AT_COORD"] = function(c) touch(c) end
-  N["CAM::ATTACH_CAM_TO_ENTITY"] = function(c, e, off)
+  st.camRel = {}
+  N["CAM::ATTACH_CAM_TO_ENTITY"] = function(c, e, off, rel)
     touch(c)
     st.camAttaches = st.camAttaches + 1
-    if e == car then st.camOff, st.camOnProp, st.camOffs[c] = off, false, off else st.camOnProp = true end
+    if e == car then
+      st.camOff, st.camOnProp, st.camOffs[c] = off, false, off
+      -- the game reads the offset in the car's axes when told to (or always, as opts.carAxesOnly pretends)
+      st.camRel[c] = rel ~= false or opts.carAxesOnly == true
+    else
+      st.camOnProp = true
+    end
   end
   N["ENTITY::ATTACH_ENTITY_TO_ENTITY"] = function(_, _, _, off)
     st.propOff, st.propAttaches = off, st.propAttaches + 1
@@ -129,13 +135,22 @@ function H.sim(opts)
   N["ENTITY::DELETE_ENTITY"] = function() st.propDeleted = st.propDeleted + 1 end
   N["ENTITY::DETACH_ENTITY"] = function() st.propDetached = st.propDetached + 1 end
   -- where the game puts the camera: its offset read in the car's own axes (x right, y ahead)
-  function st.placed()
-    local o = st.camOnProp and st.propOff or (st.rendering and st.camOffs[st.rendering]) or st.camOff
+  function st.placed(cam)
+    cam = cam or st.rendering
+    local o = st.camOnProp and st.propOff or (cam and st.camOffs[cam]) or st.camOff
     if not o then return nil end
+    if not st.camOnProp and cam and st.camRel[cam] == false then  -- world axes: the position follows, not the turn
+      return {x = car.pos.x + o.x, y = car.pos.y + o.y, z = car.pos.z + o.z}
+    end
     local f = st.fwd
     return {x = car.pos.x + o.x * f.y + o.y * f.x, y = car.pos.y - o.x * f.x + o.y * f.y, z = car.pos.z + o.z}
   end
-  N["CAM::GET_CAM_COORD"] = function() return st.placed() or {x = 0, y = 0, z = 0} end
+  -- the way a camera looks at the car, in degrees (90 = up +y)
+  function st.yawOf(cam)
+    local at = st.placed(cam)
+    return at and math.deg(math.atan(car.pos.y - at.y, car.pos.x - at.x))
+  end
+  N["CAM::GET_CAM_COORD"] = function(c) return st.placed(c) or {x = 0, y = 0, z = 0} end
   N["MISC::GET_FRAME_TIME"] = function() return H.DT end
   -- a world point in the car's own axes (x right, y ahead, z up), as the game gives it (here the car is level)
   N["ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS"] = function(e, at)

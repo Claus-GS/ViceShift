@@ -329,11 +329,11 @@ test("blend: a steady swing chains blends back to back, each a small even step",
   fake.enter(w.car)
   w.step(60 * 2, 1)
   w.st.blends = {}
-  -- the slide grows slowly and steadily: the nose turns left 0.1 degrees a frame while the car keeps going straight
+  -- the slide grows steadily: the nose turns left 0.3 degrees a frame while the car keeps going straight
   local nose = 90
   w.st.travel = {x = 0, y = 1}
   for _ = 1, 150 do
-    nose = nose + 0.1
+    nose = nose + 0.3
     w.st.fwd = {x = math.cos(math.rad(nose)), y = math.sin(math.rad(nose))}
     w.step(1, 1)
   end
@@ -341,10 +341,10 @@ test("blend: a steady swing chains blends back to back, each a small even step",
   ok(#b >= 6, "blends: " .. #b)
   for i = 2, #b do
     local gap = b[i].at - (b[i - 1].at + b[i - 1].dur)
-    ok(gap <= 20, "no pause between blends (one frame at most): " .. gap .. " ms")
+    ok(gap <= 0, "the next blend starts before this one ends, so there's no pause: " .. gap .. " ms")
   end
   for i = 3, #b do
-    local step1, step2 = b[i - 1].phi - b[i - 2].phi, b[i].phi - b[i - 1].phi
+    local step1, step2 = b[i - 1].yaw - b[i - 2].yaw, b[i].yaw - b[i - 1].yaw
     ok(math.abs(step2 - step1) < 3, string.format("even steps: %.2f then %.2f degrees", step1, step2))
   end
 end)
@@ -356,15 +356,36 @@ test("blend: the swing never overshoots, even with the stiffest setting and long
   fake.frame_ms = 100  -- a game running at 10 frames a second
   w.st.travel = {x = 0, y = 1}
   w.st.fwd = {x = -math.sqrt(0.5), y = math.sqrt(0.5)}
-  local least = 1e9
+  local most = -1e9
   for _ = 1, 60 do
     w.step(1, 1)
-    local o = w.st.camOffs[w.st.rendering]
-    if o then least = math.min(least, math.deg(math.atan(o.x, -o.y))) end
+    most = math.max(most, w.st.yawOf())
   end
-  -- the target: 45 degrees of slide times the swing of 0.75, to the right of straight behind (negative)
-  ok(least >= -33.75 - 1.5, "never swings past the target: " .. least)
-  local o = w.st.camOffs[w.st.rendering]
-  local final = math.deg(math.atan(o.x, -o.y))
-  ok(math.abs(final + 33.75) < 3, "settles on the swing: " .. final)
+  -- the target: the nose (135) less 45 degrees of slide times the swing of 0.75: looking along 101.25 degrees
+  ok(most <= 101.25 + 1.5, "never swings past the target: " .. most)
+  ok(math.abs(w.st.yawOf() - 101.25) < 3, "settles on the swing: " .. w.st.yawOf())
+end)
+
+test("blend: the view holds steady when the car's nose flicks; it doesn't turn with the body", function()
+  local w = H.sim({config = CAM})
+  fake.enter(w.car)
+  w.step(60 * 2, 1)
+  local before = w.st.yawOf()
+  w.st.travel = {x = 0, y = 1}
+  w.st.fwd = {x = -math.sin(math.rad(30)), y = math.cos(math.rad(30))}  -- the nose snaps 30 degrees left
+  w.step(1, 1)
+  -- (the test world blends at once; the game takes 200 ms, so this is where the camera heads, at most)
+  local turned = math.abs(w.st.yawOf() - before)
+  ok(turned < 5, string.format("the view didn't turn with the body: %.1f degrees, not 30", turned))
+end)
+
+test("blend: where the game reads the offset in the car's axes, the camera goes over to those", function()
+  local w = H.sim({config = CAM, carAxesOnly = true})
+  fake.enter(w.car)
+  w.step(60, 1)
+  w.st.fwd = {x = math.sqrt(0.5), y = math.sqrt(0.5)}  -- the car turns, so the two readings differ
+  w.st.travel = w.st.fwd
+  w.step(60 * 4, 1)
+  ok(w.logged("the game reads the camera's offset in the car's axes"), "found out")
+  ok(math.abs(w.st.yawOf() - 45) < 6, "behind the car all the same: " .. w.st.yawOf())
 end)

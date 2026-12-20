@@ -32,7 +32,7 @@ return {
   -- Drift camera (also in the menu)
   drift_cam = false,
   cam_swing = 0.75,          -- 0 = always behind the nose, 1 = always behind where the car is going
-  cam_lag = 3.5,             -- how quickly it swings round (1 lazy to 12 tight)
+  cam_lag = 5.0,             -- how quickly it swings round (1 lazy to 12 tight)
   cam_distance = 5.5,        -- metres behind (2.5 to 12)
   cam_height = 1.6,          -- metres up (0.5 to 4)
   cam_fov = 62.0,            -- field of view (40 to 100)
