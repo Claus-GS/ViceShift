@@ -1,4 +1,4 @@
-// A stand-in for <windows.h> with just what ManualGears.cpp uses, over POSIX, so its hook code can be tested on
+// A stand-in for <windows.h> with just what ViceShift.cpp uses, over POSIX, so its hook code can be tested on
 // Linux (plugin/test/hook_test.cpp). Memory calls map to mmap; the rest is enough for the tests.
 #pragma once
 #include <stdint.h>

@@ -1,7 +1,7 @@
--- The stand-in world for Manual Gears' offline tests (tests/*.lua load it with dofile).
+-- The stand-in world for Vice Shift' offline tests (tests/*.lua load it with dofile).
 --
 -- A small physics model stands in for the car: throttle times power, minus drag. Power below 1 is ignored, as in
--- GTA VI. A stand-in for ManualGears.asi applies the speed cap the mod asks for one frame later, as the plugin does,
+-- GTA VI. A stand-in for ViceShift.asi applies the speed cap the mod asks for one frame later, as the plugin does,
 -- and keeps the cap on the car's whole speed (sideways too), as the game's physics cap does.
 --
 -- The cameras follow the game's rules as far as the mod relies on them: one script camera renders at a time (the last
@@ -166,13 +166,13 @@ function H.sim(opts)
 
   fake.load("mod")
   local hello = opts.pluginJson or '{"version":2,"build":"1.4.0","hooked":true}'
-  if st.plugin then fake.event("manualgears:plugin", hello) end
+  if st.plugin then fake.event("viceshift:plugin", hello) end
 
   local seen = 0
   local function plugin()  -- what the mod sent since the last frame
     for i = seen + 1, #fake.emitted do
       local e = fake.emitted[i]
-      if e.name == "manualgears:state" and st.plugin then
+      if e.name == "viceshift:state" and st.plugin then
         st.cap = tonumber(e.json:match('"cap":([%d%.e%-]+)')) or 0
         st.hide = tonumber(e.json:match('"hide":(%d+)')) or 0
         st.states = st.states + 1

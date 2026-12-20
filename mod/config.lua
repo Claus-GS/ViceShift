@@ -1,4 +1,4 @@
--- Manual Gears: starting values. The in-game menu (F12) changes most of these too, and what you change there is kept
+-- Vice Shift: starting values. The in-game menu (F12) changes most of these too, and what you change there is kept
 -- on top of this file ("Reset to config.lua" in the menu goes back to it). Save this file while the game runs and the
 -- mod reloads. Leave a line out to get its default. Speeds are in metres per second (km/h divided by 3.6).
 return {
@@ -38,7 +38,7 @@ return {
   key_clutch = "",           -- a keyboard key too, e.g. "C" or "0x10" (Shift); "" for none
 
   limiter_buzz = true,       -- the pad buzzes on the limiter (also in the menu)
-  hard_limiter = false,      -- only if ManualGears.asi is missing: holds the car's speed at the limit by setting
+  hard_limiter = false,      -- only if ViceShift.asi is missing: holds the car's speed at the limit by setting
                              -- it, which fights the physics (kills slides)
 
   -- Drift camera (also in the menu)
@@ -60,7 +60,7 @@ return {
   key_up = "PAGEUP",         -- keyboard shifting, "" for none
   key_down = "PAGEDOWN",
   block_buttons = true,      -- keep the shift buttons (and the clutch's) from the game while in manual (needs
-                             -- ManualGears.asi)
+                             -- ViceShift.asi)
 
   -- Display
   hud = true,

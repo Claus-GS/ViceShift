@@ -2,6 +2,10 @@
 
 ## 1.4.0 (2026-12-20)
 
+**Manual Gears is now Vice Shift.** The plugin is `ViceShift.asi` and the Lua mod lives in `scripts\vice-shift`. From
+an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-gears` first, and copy
+`scripts\manual-gears\store.json` into `scripts\vice-shift` to keep your menu settings.
+
 **Testers and contributors wanted.** Drive it in your cars and say how it feels, or send a pull request: see
 *Help wanted* in the README. The goal is full simulator support (wheels, pedals, shifters, force feedback).
 
@@ -44,7 +48,7 @@
 - The drift camera no longer turns itself off right after it's made (the game says a new camera isn't showing for its
   first few frames).
 - Input claims are given back on unload, so a reload doesn't clash with itself.
-- ManualGears.asi 1.4.0 changes only its version: it still speaks plugin protocol 2, so a 1.3.0 plugin works with this
+- ViceShift.asi 1.4.0 changes only its version: it still speaks plugin protocol 2, so a 1.3.0 plugin works with this
   script (and the menu no longer warns about hidden buttons when the plugin's first hello came before it hooked).
 - `cam_debug = true` writes ten seconds of the drift camera to `camdebug.csv`, for bug reports.
 

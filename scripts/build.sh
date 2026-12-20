@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Builds Manual Gears from source and makes the release zip. Linux, WSL or MSYS2; CI runs the same script.
+# Builds Vice Shift from source and makes the release zip. Linux, WSL or MSYS2; CI runs the same script.
 #
-#   scripts/build.sh            lint, test, build ManualGears.asi, make dist/ManualGears-<version>.zip
+#   scripts/build.sh            lint, test, build ViceShift.asi, make dist/ViceShift-<version>.zip
 #   scripts/build.sh --no-lint  without luacheck
 #
 # Needs: lua5.4 (or lua 5.4 as `lua`), a MinGW-w64 cross compiler (x86_64-w64-mingw32-g++ and -windres), a native
@@ -31,7 +31,7 @@ grep -q "^local VERSION = \"$VERSION\"" mod/main.lua || { echo "mod/main.lua's V
 grep -q "#define MG_VERSION_MAJOR $MAJ$" plugin/version.h && grep -q "#define MG_VERSION_MINOR $MIN$" plugin/version.h &&
   grep -q "#define MG_VERSION_PATCH $PAT$" plugin/version.h || { echo "plugin/version.h isn't $VERSION" >&2; exit 1; }
 grep -q "^## $VERSION" CHANGELOG.md || { echo "CHANGELOG.md has no '## $VERSION' section" >&2; exit 1; }
-echo "== Manual Gears $VERSION"
+echo "== Vice Shift $VERSION"
 
 # ---- lint and test
 if [ "$LINT" = 1 ]; then
@@ -46,40 +46,40 @@ g++ -std=c++17 -O2 -Wall -Wextra -Wno-unused-function -I plugin/test plugin/test
 build/hook_test | tail -n 1
 
 # ---- the plugin
-echo "== ManualGears.asi"
-"$WINDRES" -I plugin plugin/ManualGears.rc -O coff -o build/ManualGears.res.o
+echo "== ViceShift.asi"
+"$WINDRES" -I plugin plugin/ViceShift.rc -O coff -o build/ViceShift.res.o
 "$CXX" -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -shared -static -static-libgcc -static-libstdc++ -s \
-  -o build/ManualGears.asi plugin/ManualGears.cpp build/ManualGears.res.o \
+  -o build/ViceShift.asi plugin/ViceShift.cpp build/ViceShift.res.o \
   -Wl,--no-insert-timestamp,--exclude-all-symbols
-imports=$(x86_64-w64-mingw32-objdump -p build/ManualGears.asi | sed -n 's/^\tDLL Name: //p' | sort | tr '\n' ' ')
+imports=$(x86_64-w64-mingw32-objdump -p build/ViceShift.asi | sed -n 's/^\tDLL Name: //p' | sort | tr '\n' ' ')
 [ "$imports" = "KERNEL32.dll msvcrt.dll " ] || { echo "unexpected imports: $imports" >&2; exit 1; }
 
 # ---- the zip: a ViceHook mod package (docs/PACKAGE.md in ViceHook): `install.bat -Mod <zip>` installs it, and
-# by hand asi/ManualGears.asi and scripts/manual-gears/ go into the mods folder (the one with ViceHook.dll).
+# by hand asi/ViceShift.asi and scripts/vice-shift/ go into the mods folder (the one with ViceHook.dll).
 echo "== zip"
 STAGE=build/stage
-rm -rf "$STAGE" && mkdir -p "$STAGE/asi" "$STAGE/scripts/manual-gears"
+rm -rf "$STAGE" && mkdir -p "$STAGE/asi" "$STAGE/scripts/vice-shift"
 cat > "$STAGE/vicemod.json" <<JSON
 {
-  "id": "manual-gears",
-  "name": "Manual Gears",
+  "id": "vice-shift",
+  "name": "Vice Shift",
   "version": "$VERSION",
   "author": "Claus",
   "game_build": "1.0.2.1",
   "needs": { "vicehook": "0.24.0" }
 }
 JSON
-cp build/ManualGears.asi "$STAGE/asi/"
-cp mod/main.lua mod/config.lua mod/manifest.ini mod/README.md LICENSE NOTICE.md "$STAGE/scripts/manual-gears/"
+cp build/ViceShift.asi "$STAGE/asi/"
+cp mod/main.lua mod/config.lua mod/manifest.ini mod/README.md LICENSE NOTICE.md "$STAGE/scripts/vice-shift/"
 find "$STAGE" -exec touch -h -d "@${SOURCE_DATE_EPOCH:-1797724800}" {} +
 mkdir -p dist
-ZIP="dist/ManualGears-$VERSION.zip"
+ZIP="dist/ViceShift-$VERSION.zip"
 rm -f "$ZIP" "$ZIP.sha256"
 (cd "$STAGE" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | zip -X -q -@ "../../$ZIP")
 # the checks install.bat makes on a package
-bad=$(unzip -Z1 "$ZIP" | grep -Ev '^(vicemod\.json|asi/[^/]+\.(asi|dll)|scripts/manual-gears/.+)$' || true)
+bad=$(unzip -Z1 "$ZIP" | grep -Ev '^(vicemod\.json|asi/[^/]+\.(asi|dll)|scripts/vice-shift/.+)$' || true)
 [ -z "$bad" ] || { echo "not allowed in a package: $bad" >&2; exit 1; }
-unzip -Z1 "$ZIP" | grep -qx 'scripts/manual-gears/main.lua' || { echo "the package has no main.lua" >&2; exit 1; }
-(cd dist && sha256sum "ManualGears-$VERSION.zip" > "ManualGears-$VERSION.zip.sha256")
+unzip -Z1 "$ZIP" | grep -qx 'scripts/vice-shift/main.lua' || { echo "the package has no main.lua" >&2; exit 1; }
+(cd dist && sha256sum "ViceShift-$VERSION.zip" > "ViceShift-$VERSION.zip.sha256")
 unzip -l "$ZIP"
 cat "$ZIP.sha256"

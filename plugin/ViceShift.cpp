@@ -1,7 +1,7 @@
-// ManualGears.asi: the native half of the Manual Gears mod for GTA VI, for ViceHook 0.24.0 or newer.
+// ViceShift.asi: the native half of the Vice Shift mod for GTA VI, for ViceHook 0.24.0 or newer.
 // https://github.com/Claus-GS/ManualGearsGTA6 (MIT licence)
 //
-// The Lua mod (scripts\manual-gears\main.lua) decides everything. This plugin does the two things a Lua mod can't:
+// The Lua mod (scripts\vice-shift\main.lua) decides everything. This plugin does the two things a Lua mod can't:
 //   1. A real rev limiter. It sets the car's own physics speed cap (vehicleHandlingSet with VH_HANDLING_SPEED_CAP),
 //      so a car on the limiter gains no speed while the game's physics run as usual.
 //   2. It keeps the shift buttons (Circle and Square by default) from the game while manual is on, so they don't
@@ -9,12 +9,12 @@
 //      sits after ViceHook's own hook there, so ViceHook (and the Lua mod) still see the buttons.
 //
 // Messages on ViceHook's event bus:
-//   Lua -> plugin  "manualgears:state"  {"cap": m/s or 0, "hide": SDL_GamepadButton bits}, a few times a second and
+//   Lua -> plugin  "viceshift:state"  {"cap": m/s or 0, "hide": SDL_GamepadButton bits}, a few times a second and
 //                                        on every change. When they stop (the game paused, the mod off or failed),
 //                                        the buttons come back after 0.4 s and the cap after 1 s.
-//   Lua -> plugin  "manualgears:hello"  {} : asks for the next message.
-//   plugin -> Lua  "manualgears:plugin" {"version": 2, "build": "1.3.0", "hooked": bool}
-//   plugin -> Lua  "manualgears:cap_refused" {} : ViceHook couldn't set this car's speed cap.
+//   Lua -> plugin  "viceshift:hello"  {} : asks for the next message.
+//   plugin -> Lua  "viceshift:plugin" {"version": 2, "build": "1.3.0", "hooked": bool}
+//   plugin -> Lua  "viceshift:cap_refused" {} : ViceHook couldn't set this car's speed cap.
 #include <windows.h>
 
 #include <atomic>
@@ -69,11 +69,11 @@ HookVersionFn pHookVersion;
 
 HMODULE g_module;
 constexpr uint32_t kSpeedCap = 0x03F0E258u;  // VH_HANDLING_SPEED_CAP (ViceHook 0.24.0)
-constexpr int kProtocol = 2;                 // the version in "manualgears:plugin"
+constexpr int kProtocol = 2;                 // the version in "viceshift:plugin"
 
 void log(const char* fmt, ...) {
     if (!pLog) return;
-    char line[512] = "ManualGears.asi: ";
+    char line[512] = "ViceShift.asi: ";
     const size_t n = strlen(line);
     va_list ap;
     va_start(ap, fmt);
@@ -191,7 +191,7 @@ void reportReads(ULONGLONG now) {
             if (mask & (1u << b)) r += reads[b], k += kept[b];
         char json[64];
         snprintf(json, sizeof(json), "{\"reads\":%u,\"kept\":%u}", r, k);
-        pEmit("manualgears:buttons", json);
+        pEmit("viceshift:buttons", json);
     }
     if (total && !saidReads) {
         saidReads = true;
@@ -316,7 +316,7 @@ void sayHello() {
     char json[128];
     snprintf(json, sizeof(json), "{\"version\":%d,\"build\":\"%s\",\"hooked\":%s}", kProtocol, MG_VERSION_STR,
              g_hooked.load() ? "true" : "false");
-    if (pEmit) pEmit("manualgears:plugin", json);
+    if (pEmit) pEmit("viceshift:plugin", json);
 }
 
 double field(const char* json, const char* key, double fallback) {
@@ -355,8 +355,8 @@ void onUnload() {
 
 void scriptMain() {
     if (pSubscribe) {
-        pSubscribe(g_module, "manualgears:state", onState, nullptr);
-        pSubscribe(g_module, "manualgears:hello", onHello, nullptr);
+        pSubscribe(g_module, "viceshift:state", onState, nullptr);
+        pSubscribe(g_module, "viceshift:hello", onHello, nullptr);
     }
     if (pUnloadHandlerRegister) pUnloadHandlerRegister(g_module, onUnload);
     const uint32_t hv = pHookVersion ? pHookVersion() : 0;
@@ -404,7 +404,7 @@ void scriptMain() {
             } else {
                 refused = car;  // ViceHook.log says why; not again for this car
                 log("this car's speed cap can't be set: the limiter can't hold it");
-                if (pEmit) pEmit("manualgears:cap_refused", "{}");
+                if (pEmit) pEmit("viceshift:cap_refused", "{}");
             }
         }
         pWait(0);

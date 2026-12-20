@@ -1,7 +1,7 @@
-# Manual Gears 1.4.0
+# Vice Shift 1.4.0
 
 A sequential manual gearbox and a drift camera for GTA VI story mode. Needs ViceHook 0.24.0 or newer and
-`ManualGears.asi` in the mods folder beside `ViceHook.dll`. https://github.com/Claus-GS/ManualGearsGTA6
+`ViceShift.asi` in the mods folder beside `ViceHook.dll`. https://github.com/Claus-GS/ManualGearsGTA6
 
 | Pad | Keyboard | |
 |---|---|---|
@@ -26,6 +26,6 @@ A sequential manual gearbox and a drift camera for GTA VI story mode. Needs Vice
 The menu's changes are kept, also through updates. `config.lua` has the starting values and what the menu doesn't:
 gears per model, models to leave automatic, other buttons and keys. Save it while the game runs and the mod reloads.
 
-If something's off, `ViceHook.log` in the mods folder has a line from `Manual Gears` or `ManualGears.asi` saying why.
+If something's off, `ViceHook.log` in the mods folder has a line from `Vice Shift` or `ViceShift.asi` saying why.
 
 MIT licence (LICENSE). A fan-made mod, not affiliated with Rockstar Games or Take-Two Interactive.

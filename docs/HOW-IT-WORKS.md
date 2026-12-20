@@ -1,4 +1,4 @@
-# How Manual Gears works
+# How Vice Shift works
 
 Notes for anyone reading the code or building something like it. What's here was found on GTA VI build 1.0.2.1 under
 VODKA and larp with ViceHook 0.24.0.
@@ -11,7 +11,7 @@ VODKA and larp with ViceHook 0.24.0.
   headlights. `IS_CONTROL_PRESSED` still reads them correctly.
 - **Power can only go up.** `SET_VEHICLE_CHEAT_POWER_INCREASE` below 1 is ignored; above 1 it works.
 - **Setting the speed fights the physics.** `SET_VEHICLE_FORWARD_SPEED` every frame holds a limit, but it overwrites
-  the car's velocity along its nose, which kills slides. Manual Gears 1.0 did this. Don't.
+  the car's velocity along its nose, which kills slides. Vice Shift 1.0 did this. Don't.
 - **The car's own speed cap works.** ViceHook 0.24.0's `vehicleHandlingSet(car, VH_HANDLING_SPEED_CAP, m/s)` sets the
   cap the physics applies to the car's whole speed, every frame. A car at its cap simply stops gaining speed, its
   grip, slides and suspension untouched. That's the whole limiter.
@@ -53,14 +53,14 @@ for GTA VI yet.
 
 ## The plugin and its messages
 
-`plugin/ManualGears.cpp`. The Lua mod and the plugin talk over ViceHook's event bus:
+`plugin/ViceShift.cpp`. The Lua mod and the plugin talk over ViceHook's event bus:
 
 | Event | From | Value |
 |---|---|---|
-| `manualgears:state` | Lua, on every change and at least every 200 ms | `{"cap": m/s or 0, "hide": SDL button bits}` |
-| `manualgears:hello` | Lua, every 2 s until answered (30 s) | `{}` |
-| `manualgears:plugin` | plugin, at start, when hooked, and on hello | `{"version": 2, "build": "1.4.0", "hooked": bool}` |
-| `manualgears:cap_refused` | plugin | `{}` |
+| `viceshift:state` | Lua, on every change and at least every 200 ms | `{"cap": m/s or 0, "hide": SDL button bits}` |
+| `viceshift:hello` | Lua, every 2 s until answered (30 s) | `{}` |
+| `viceshift:plugin` | plugin, at start, when hooked, and on hello | `{"version": 2, "build": "1.4.0", "hooked": bool}` |
+| `viceshift:cap_refused` | plugin | `{}` |
 
 The plugin applies the cap to the player's car while the player drives it and the last state is under 1 s old, and
 resets it otherwise. Hidden buttons come back 0.4 s after the last state. So when the Lua mod stops (an error, a

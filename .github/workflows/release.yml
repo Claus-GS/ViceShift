@@ -33,8 +33,8 @@ jobs:
           awk -v v="$v" '$0 ~ "^## " v {on=1; next} /^## / {on=0} on' CHANGELOG.md > build/notes.md
           {
             echo
-            echo "**Install:** close the game, then \`install.bat -Mod ManualGears-$v.zip\` from ViceHook's folder."
-            echo "Or by hand: \`asi\\ManualGears.asi\` and \`scripts\\manual-gears\` into the mods folder beside"
+            echo "**Install:** close the game, then \`install.bat -Mod ViceShift-$v.zip\` from ViceHook's folder."
+            echo "Or by hand: \`asi\\ViceShift.asi\` and \`scripts\\vice-shift\` into the mods folder beside"
             echo "\`ViceHook.dll\`. Needs ViceHook 0.24.0 or newer."
           } >> build/notes.md
       - name: Publish
@@ -42,5 +42,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           v=${{ steps.version.outputs.v }}
-          gh release create "v$v" "dist/ManualGears-$v.zip" "dist/ManualGears-$v.zip.sha256" \
-            --target "$GITHUB_SHA" --title "Manual Gears $v" --notes-file build/notes.md
+          gh release create "v$v" "dist/ViceShift-$v.zip" "dist/ViceShift-$v.zip.sha256" \
+            --target "$GITHUB_SHA" --title "Vice Shift $v" --notes-file build/notes.md

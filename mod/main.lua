@@ -1,7 +1,7 @@
--- Manual Gears: a sequential manual gearbox and a drift camera for GTA VI story mode.
+-- Vice Shift: a sequential manual gearbox and a drift camera for GTA VI story mode.
 -- https://github.com/Claus-GS/ManualGearsGTA6 (MIT licence)
 --
--- A ViceHook Lua mod (it runs under ViceLua or ViceMenu), with a small native plugin beside it, ManualGears.asi.
+-- A ViceHook Lua mod (it runs under ViceLua or ViceMenu), with a small native plugin beside it, ViceShift.asi.
 -- Circle shifts up and Square shifts down (Xbox: B and X), like Forza's manual. F12 opens the in-game menu.
 --
 -- How it drives. GTA VI has no known native for its gearbox, so this gearbox is simulated on top of the game's own
@@ -28,10 +28,10 @@
 -- than where it points, like the chase cams of Assetto Corsa or Forza. It stands aside while the phone is open.
 
 local VERSION = "1.4.0"
-local TAG = "Manual Gears"
-local MENU = "Manual Gears " .. VERSION     -- the in-game window's title
-local OWNER = "manual-gears drift camera"  -- the tag on the camera's hidden prop (vh.entity_owner)
-local PLUGIN_PROTOCOL = 2                  -- what ManualGears.asi should say in "manualgears:plugin"
+local TAG = "Vice Shift"
+local MENU = "Vice Shift " .. VERSION     -- the in-game window's title
+local OWNER = "vice-shift drift camera"  -- the tag on the camera's hidden prop (vh.entity_owner)
+local PLUGIN_PROTOCOL = 2                  -- what ViceShift.asi should say in "viceshift:plugin"
 
 -- ---- settings ------------------------------------------------------------------------------------------------------
 
@@ -264,7 +264,7 @@ local function unitName() return cfg.units == "mph" and "mph" or "km/h" end
 local function sendState(now, cap, hide, force)
   cap = cap or 0
   if force or math.abs(cap - S.sentCap) > 0.01 or hide ~= S.sentHide or now - S.sentAt >= 200 then
-    vh.emit("manualgears:state", {cap = cap + 0.0, hide = hide})
+    vh.emit("viceshift:state", {cap = cap + 0.0, hide = hide})
     S.sentCap, S.sentHide, S.sentAt = cap, hide, now
   end
 end
@@ -1159,10 +1159,10 @@ local function hello(now)
   -- the plugin answers a hello; ask every 2 s for half a minute, as either side may start first
   if S.plugin == true or S.hellos >= 15 or now - S.helloAt <= 2000 then return end
   S.hellos, S.helloAt = S.hellos + 1, now
-  vh.emit("manualgears:hello", {})
+  vh.emit("viceshift:hello", {})
   if S.hellos == 15 then
     S.plugin = false
-    vh.log(TAG .. ": ManualGears.asi didn't answer: no speed-cap limiter and no hidden buttons this run. " ..
+    vh.log(TAG .. ": ViceShift.asi didn't answer: no speed-cap limiter and no hidden buttons this run. " ..
       "Is it in the mods folder next to ViceHook.dll?")
   end
 end
@@ -1306,10 +1306,10 @@ end
 
 -- One line: the worst thing wrong, else that all works.
 local function statusLine()
-  if S.plugin == nil then return {"Waiting for ManualGears.asi...", DIM} end
-  if S.plugin == false then return {"ManualGears.asi missing: no limiter", BAD} end
+  if S.plugin == nil then return {"Waiting for ViceShift.asi...", DIM} end
+  if S.plugin == false then return {"ViceShift.asi missing: no limiter", BAD} end
   if S.pluginInfo and (S.pluginInfo.version or 1) < PLUGIN_PROTOCOL then
-    return {"ManualGears.asi is old: update it", WARN}
+    return {"ViceShift.asi is old: update it", WARN}
   end
   if S.capRefused then return {"Limiter: can't cap this car", BAD} end
   if cfg.block_buttons and (not S.hooked or S.buttonsReach == false) then
@@ -1472,25 +1472,25 @@ claimClutch()
 
 vh.on("menu_opened", function() S.viceMenu = true end)
 vh.on("menu_closed", function() S.viceMenu = false end)
-vh.on("manualgears:plugin", function(_, v)
+vh.on("viceshift:plugin", function(_, v)
   local first, was = S.plugin ~= true, S.hooked
   local info = type(v) == "table" and v or {}
   S.plugin, S.pluginInfo, S.hooked = true, info, info.hooked == true
   if not first and S.hooked and not was then vh.log(TAG .. ": the shift buttons are kept from the game") end
   if first then
     local build = type(info.build) == "string" and " " .. info.build or ""
-    vh.log(TAG .. ": ManualGears.asi" .. build .. " is there" ..
+    vh.log(TAG .. ": ViceShift.asi" .. build .. " is there" ..
       (S.hooked and ", the shift buttons are kept from the game" or ""))
     if (tonumber(info.version) or 1) < PLUGIN_PROTOCOL then
-      vh.log(TAG .. ": ManualGears.asi is older than this script: copy in the one from the same release")
+      vh.log(TAG .. ": ViceShift.asi is older than this script: copy in the one from the same release")
     end
   end
 end)
-vh.on("manualgears:cap_refused", function() S.capRefused = true end)
+vh.on("viceshift:cap_refused", function() S.capRefused = true end)
 -- The plugin's count of the hidden buttons' presses it kept from the game. When the pad shifted a few times while
 -- they were hidden and it kept none, the game reads this pad some other way (a DualSense that the runner reads from
 -- its HID reports): nothing can keep the buttons from it.
-vh.on("manualgears:buttons", function(_, v)
+vh.on("viceshift:buttons", function(_, v)
   if type(v) ~= "table" or type(v.kept) ~= "number" then return end
   -- the plugin counts the game's reads only from its own hook: so it is hooked (whatever its first hello said, which
   -- can come before it hooked and reach this mod after)
@@ -1516,7 +1516,7 @@ vh.on_unload(function()
 end)
 S.leftovers = true
 S.helloAt, S.hellos = vh.ticks(), 0
-vh.emit("manualgears:hello", {})
+vh.emit("viceshift:hello", {})
 
 local clutchSaid = ""
 if cfg.clutch then

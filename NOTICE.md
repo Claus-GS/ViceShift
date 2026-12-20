@@ -1,6 +1,6 @@
 # Third-party material
 
-Manual Gears' own code is MIT (`LICENSE`). The release zip holds only that code.
+Vice Shift' own code is MIT (`LICENSE`). The release zip holds only that code.
 
 The source repository also holds these, for the offline tests (`tools/`), unchanged from ViceHook's Lua template:
 
@@ -11,5 +11,5 @@ The source repository also holds these, for the offline tests (`tools/`), unchan
   licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The licence grants nothing over GTA VI or
   other Rockstar Games / Take-Two material.
 
-Manual Gears is a fan-made mod. It is not made by, endorsed by or affiliated with Rockstar Games or Take-Two
+Vice Shift is a fan-made mod. It is not made by, endorsed by or affiliated with Rockstar Games or Take-Two
 Interactive. Grand Theft Auto and GTA are their trademarks.

@@ -1,4 +1,4 @@
-# Manual Gears
+# Vice Shift
 
 A Forza-style **sequential manual gearbox** and a **drift chase camera** for GTA VI story mode on PC, as a
 [ViceHook](https://github.com/0x000NULL/vicehook) mod.
@@ -28,11 +28,11 @@ the slide, like the chase cams in Assetto Corsa or Forza.
 
 ## Help wanted: test it, improve it
 
-Manual Gears is young, and it's built on a game whose insides are still being mapped. It needs more people driving it
+Vice Shift is young, and it's built on a game whose insides are still being mapped. It needs more people driving it
 in more cars and on more setups, and people making it better. **Testers and contributors are very welcome.**
 
 - **Test it** and say what feels wrong or breaks: [open an issue](../../issues/new/choose) with the car, your runner
-  and pad, and the `Manual Gears` / `ManualGears.asi` lines from `ViceHook.log`. For a camera problem, set
+  and pad, and the `Vice Shift` / `ViceShift.asi` lines from `ViceHook.log`. For a camera problem, set
   `cam_debug = true` in `config.lua`, drive for ten seconds, and attach the `camdebug.csv` it writes.
 - **Improve it**: pull requests of any size are welcome: fixes, tuning, features, docs.
   [CONTRIBUTING.md](CONTRIBUTING.md) says how to build it and run the tests without the game.
@@ -62,30 +62,30 @@ If you can help with any of these, open an issue or a pull request.
 
 Close the game first.
 
-**With ViceHook's installer** (recommended): download `ManualGears-<version>.zip` from
+**With ViceHook's installer** (recommended): download `ViceShift-<version>.zip` from
 [Releases](../../releases), then from a command prompt in ViceHook's folder:
 
 ```
-install.bat -Mod path\to\ManualGears-1.4.0.zip
+install.bat -Mod path\to\ViceShift-1.4.0.zip
 ```
 
-It installs into every mods folder it finds, and `install.bat -RemoveMod manual-gears` takes it out again. An
+It installs into every mods folder it finds, and `install.bat -RemoveMod vice-shift` takes it out again. An
 update keeps what you set in the menu; `config.lua` is replaced, so copy any edits you made to it first.
 
 **By hand:** open the zip and copy
 
-- `asi\ManualGears.asi` into the mods folder, the one with `ViceHook.dll` in it (for VODKA, `mods` next to
+- `asi\ViceShift.asi` into the mods folder, the one with `ViceHook.dll` in it (for VODKA, `mods` next to
   `vodka.exe`);
-- the `scripts\manual-gears` folder into that mods folder's `scripts` folder, so you end up with
-  `mods\scripts\manual-gears\main.lua`.
+- the `scripts\vice-shift` folder into that mods folder's `scripts` folder, so you end up with
+  `mods\scripts\vice-shift\main.lua`.
 
 Start the game. `ViceHook.log` in the mods folder should say, within a few seconds:
 
 ```
-ManualGears.asi: 1.4.0 loaded, under ViceHook 0.24.0
-ManualGears.asi: the shift buttons are kept from the game while manual is on (...)
-Manual Gears 1.4.0 loaded: manual, 6 gears (bikes 5), Circle up / Square down, F12 opens the menu
-Manual Gears: ManualGears.asi 1.4.0 is there, the shift buttons are kept from the game
+ViceShift.asi: 1.4.0 loaded, under ViceHook 0.24.0
+ViceShift.asi: the shift buttons are kept from the game while manual is on (...)
+Vice Shift 1.4.0 loaded: manual, 6 gears (bikes 5), Circle up / Square down, F12 opens the menu
+Vice Shift: ViceShift.asi 1.4.0 is there, the shift buttons are kept from the game
 ```
 
 ## Controls
@@ -119,7 +119,7 @@ The bikes' gears, mph, the panel's size and position, and hiding the buttons are
 
 ## Settings file
 
-`scripts\manual-gears\config.lua` holds the starting values, with a comment on each. It also has what the menu
+`scripts\vice-shift\config.lua` holds the starting values, with a comment on each. It also has what the menu
 doesn't: gears per model (`gears_by_model = { banshee = 7 }`, by the names ViceHook.log gives as you get in),
 models to leave automatic (`skip_models`), which pad buttons and keys to use, and `power` (more engine on top).
 Save it while the game runs and the mod reloads.
@@ -127,9 +127,9 @@ Save it while the game runs and the mod reloads.
 ## How it works
 
 GTA VI has no native for its gearbox, and its driving ignores a script's control blocks and any engine power below
-normal. So Manual Gears simulates the gearbox on top of the game's automatic and enforces it through the one thing
+normal. So Vice Shift simulates the gearbox on top of the game's automatic and enforces it through the one thing
 the physics does obey: the car's own speed cap, which ViceHook can set per car. Each frame the Lua mod works out
-the cap for the gear, the revs and what you're doing, and the small native plugin `ManualGears.asi` applies it. The
+the cap for the gear, the revs and what you're doing, and the small native plugin `ViceShift.asi` applies it. The
 plugin also filters Circle and Square out of what the game reads from the pad, after ViceHook's own hook, so ViceHook
 and the mod still see them.
 
@@ -151,16 +151,16 @@ one to the other for each step of the swing.
 
 | You see | It means |
 |---|---|
-| The menu says *ManualGears.asi missing: no limiter* | `ManualGears.asi` isn't next to `ViceHook.dll`, or ViceHook is older than 0.24.0. The gears still shift, but nothing limits the speed. |
+| The menu says *ViceShift.asi missing: no limiter* | `ViceShift.asi` isn't next to `ViceHook.dll`, or ViceHook is older than 0.24.0. The gears still shift, but nothing limits the speed. |
 | *Shift buttons not hidden* | ViceHook.log says why. Usually the runner doesn't read the pad through SDL 3. |
 | *Limiter: can't cap this car* | ViceHook couldn't set that car's speed cap. ViceHook.log says why. |
 | *Limiter on; this pad's buttons can't be hidden* | The game reads the pad some other way. A DualSense under VODKA: set *PlayStation controller input* to *SDL* (see Requirements). |
-| *ManualGears.asi is old* | Copy in the `ManualGears.asi` from the same release as the scripts. |
+| *ViceShift.asi is old* | Copy in the `ViceShift.asi` from the same release as the scripts. |
 | The mod stopped | ViceHook.log has the error. Save `config.lua` (or reload Lua mods) to start it again. |
 | F12 does nothing | Another window has the keyboard (the pad still reaches the game, so it's easy to miss): click into the game. If the runner's own keys (VODKA's F10) don't work either, that's it. |
 | Another mod uses F12 | ViceHook.log names it. Set `key_menu` in `config.lua` to a free key (`PAGEUP`, `F13`...). |
 
-When reporting a problem, please include the `Manual Gears` and `ManualGears.asi` lines from `ViceHook.log`, your
+When reporting a problem, please include the `Vice Shift` and `ViceShift.asi` lines from `ViceHook.log`, your
 ViceHook version and your runner.
 
 ## Building from source
@@ -172,13 +172,13 @@ scripts/build.sh
 ```
 
 It checks the versions agree, lints, runs the offline tests (`lua5.4 tools/test.lua`, no game needed, using
-ViceHook's stand-in game) and the plugin's hook test, builds `ManualGears.asi`, and writes
-`dist/ManualGears-<version>.zip`. GitHub Actions runs the same on every push and pull request; its Release workflow
+ViceHook's stand-in game) and the plugin's hook test, builds `ViceShift.asi`, and writes
+`dist/ViceShift-<version>.zip`. GitHub Actions runs the same on every push and pull request; its Release workflow
 (run from the Actions tab, or for a pushed `v*` tag) publishes the zip. [CONTRIBUTING.md](CONTRIBUTING.md) has more.
 
-The plugin is one file, `plugin/ManualGears.cpp`, with no dependencies beyond Windows. Releases are built with
-MinGW-w64; MSVC is untested but should work with `cl /std:c++17 /O2 /LD /EHsc plugin\ManualGears.cpp
-/Fe:ManualGears.asi`.
+The plugin is one file, `plugin/ViceShift.cpp`, with no dependencies beyond Windows. Releases are built with
+MinGW-w64; MSVC is untested but should work with `cl /std:c++17 /O2 /LD /EHsc plugin\ViceShift.cpp
+/Fe:ViceShift.asi`.
 
 ## Credits
 
@@ -189,4 +189,4 @@ makes the limiter possible.
 
 MIT, see [LICENSE](LICENSE). Third-party material in the repository is listed in [NOTICE.md](NOTICE.md).
 
-Manual Gears is a fan-made mod, not made by, endorsed by or affiliated with Rockstar Games or Take-Two Interactive.
+Vice Shift is a fan-made mod, not made by, endorsed by or affiliated with Rockstar Games or Take-Two Interactive.

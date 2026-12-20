@@ -16,10 +16,10 @@ body:
     id: setup
     attributes:
       label: Your setup
-      placeholder: Manual Gears 1.4.0, ViceHook 0.24.0, VODKA 0.8.1, DualSense (PlayStation controller input SDL)
+      placeholder: Vice Shift 1.4.0, ViceHook 0.24.0, VODKA 0.8.1, DualSense (PlayStation controller input SDL)
   - type: textarea
     id: log
     attributes:
       label: ViceHook.log lines (optional)
-      description: The Manual Gears and ManualGears.asi lines. For the camera, attach camdebug.csv (cam_debug = true).
+      description: The Vice Shift and ViceShift.asi lines. For the camera, attach camdebug.csv (cam_debug = true).
       render: text

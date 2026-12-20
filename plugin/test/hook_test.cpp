@@ -1,9 +1,9 @@
-// Tests ManualGears.cpp's SDL_GetGamepadButton hook on Linux, on real machine code: a stand-in for SDL's function is
+// Tests ViceShift.cpp's SDL_GetGamepadButton hook on Linux, on real machine code: a stand-in for SDL's function is
 // a 5-byte jump (E9 rel32) to a stand-in for ViceHook's detour, as MinHook leaves it, and the test calls through it.
 //   g++ -std=c++17 -I plugin/test plugin/test/hook_test.cpp -o build/hook_test && build/hook_test
 #include <cwchar>
 #include <cstdio>
-#include "../ManualGears.cpp"
+#include "../ViceShift.cpp"
 
 HMODULE g_testSdl;
 void* g_testButtonFn;
@@ -41,7 +41,7 @@ static void jumpTo(uint8_t* at, void* to) {  // E9 rel32, then the rest of a fun
     at[5] = 0xCC, at[6] = 0xCC, at[7] = 0xCC;
 }
 
-static void state(const char* json) { onState("manualgears:state", json, nullptr); }
+static void state(const char* json) { onState("viceshift:state", json, nullptr); }
 
 int main() {
     uint8_t* page = sdlNear(reinterpret_cast<void*>(&viceHookDetour));

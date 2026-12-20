@@ -201,7 +201,7 @@ test("a reload whose clean-up was refused: the next start removes the old camera
   w.step(60 * 2, 1)
   local old = w.st.cams[1]
   local prop = fake.spawned[#fake.spawned]
-  eq(fake.entity_tags[prop], "manual-gears drift camera", "the prop is tagged as ours")
+  eq(fake.entity_tags[prop], "vice-shift drift camera", "the prop is tagged as ours")
   -- the game refuses natives while the mod unloads
   local names, saved = {"CAM::RENDER_SCRIPT_CAMS", "CAM::DESTROY_CAM", "ENTITY::DOES_ENTITY_EXIST"}, {}
   for i, n in ipairs(names) do

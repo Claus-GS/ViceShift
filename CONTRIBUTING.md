@@ -1,4 +1,4 @@
-# Contributing to Manual Gears
+# Contributing to Vice Shift
 
 Thanks for helping. Test reports and pull requests are both welcome, and so are ideas. The goal is full simulator
 support for GTA VI (see the README): wheels, pedals, shifters and force feedback, the game's own gearbox, and more.
@@ -8,9 +8,9 @@ support for GTA VI (see the README): wheels, pedals, shifters and force feedback
 Drive it, in as many cars and situations as you can, and [open an issue](../../issues/new/choose) for anything that
 feels wrong or breaks. Please include:
 
-- the car (ViceHook.log names each car you get in: `Manual Gears: elegy, car, 6 gears, ...`);
+- the car (ViceHook.log names each car you get in: `Vice Shift: elegy, car, 6 gears, ...`);
 - your runner (VODKA, larp, ...) and its version, your ViceHook version, and your pad;
-- the `Manual Gears` and `ManualGears.asi` lines from `ViceHook.log` in the mods folder;
+- the `Vice Shift` and `ViceShift.asi` lines from `ViceHook.log` in the mods folder;
 - for the drift camera, `camdebug.csv`: set `cam_debug = true` in `config.lua`, save, drive for ten seconds, and attach
   the file it writes beside `config.lua`;
 - for performance, `perf_log = true` prints the mod's time per frame to `ViceHook.log` every 30 s of driving.
@@ -20,7 +20,7 @@ feels wrong or breaks. Please include:
 ## Changing the code
 
 - `mod/main.lua` is the Lua mod (gearbox, clutch, drift camera, panel, menu), `mod/config.lua` its settings.
-- `plugin/ManualGears.cpp` is the native plugin: it applies the speed cap and keeps buttons from the game.
+- `plugin/ViceShift.cpp` is the native plugin: it applies the speed cap and keeps buttons from the game.
 - `tests/` holds the offline tests, which run the mod in ViceHook's stand-in game (`tools/fake-game.lua`) with a small
   car model (`tests/support/sim.lua`). No game needed.
 - `docs/HOW-IT-WORKS.md` explains why things are done the way they are. Read its camera part before changing the

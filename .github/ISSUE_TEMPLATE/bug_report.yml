@@ -11,15 +11,15 @@ body:
     id: versions
     attributes:
       label: Versions
-      description: Manual Gears, ViceHook, and your runner (VODKA, larp, ...) with its version
-      placeholder: Manual Gears 1.4.0, ViceHook 0.24.0, VODKA 0.5.5
+      description: Vice Shift, ViceHook, and your runner (VODKA, larp, ...) with its version
+      placeholder: Vice Shift 1.4.0, ViceHook 0.24.0, VODKA 0.5.5
     validations:
       required: true
   - type: textarea
     id: log
     attributes:
       label: ViceHook.log
-      description: The lines with "Manual Gears" or "ManualGears.asi" in them (ViceHook.log is in the mods folder)
+      description: The lines with "Vice Shift" or "ViceShift.asi" in them (ViceHook.log is in the mods folder)
       render: text
   - type: input
     id: car
