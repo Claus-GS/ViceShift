@@ -278,6 +278,14 @@ local function hideMask()
   return m
 end
 
+-- While this mod's menu is open, the buttons that work it (the d-pad, Cross, Circle) and the other face buttons are
+-- kept from the game, so working the menu doesn't open the phone or work the lights. The sticks and triggers stay
+-- the game's.
+local MENU_HIDE = 0
+for _, b in ipairs({"up", "down", "left", "right", "a", "b", "x", "y"}) do
+  MENU_HIDE = MENU_HIDE | (1 << SDL_BUTTON[b])
+end
+
 -- Gives the car and the buttons back to the game.
 local function release(car, now)
   if car and S.powered then
@@ -285,7 +293,8 @@ local function release(car, now)
     if ok and exists then call("VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE", car, 1.0) end
   end
   S.powered, S.limiting, S.limCap, S.clutchIn, S.kickUntil = false, false, nil, false, 0
-  if S.sentCap ~= 0 or S.sentHide ~= 0 then sendState(now or vh.ticks(), 0, 0, true) end
+  local hide = (S.menuOpen and not S.paused) and MENU_HIDE or 0
+  if S.sentCap ~= 0 or S.sentHide ~= hide then sendState(now or vh.ticks(), 0, hide, true) end
 end
 
 -- ---- the drift camera ----------------------------------------------------------------------------------------------
@@ -1028,7 +1037,9 @@ local function gearbox(now, dt, car, pad, speed)
   S.limiting = g < n and x >= 0.995
   if clutch then S.limiting = throttle > 0.3 and S.rpm >= (wasLimiting and 0.9 or 0.95) end
   local hide = (cfg.block_buttons and not busy) and hideMask() or 0
+  if S.menuOpen then hide = MENU_HIDE end
   sendState(now, cap, hide)
+  S.sentThisFrame = true
 
   -- a short gear pulls harder than the game's automatic would here (that one keeps about 65 % of its range); race
   -- mode leaves the game's own pull
@@ -1326,8 +1337,14 @@ vh.on_frame(function()
   local dt = S.lastNow and (now - S.lastNow) / 1000 or 1 / 60
   S.lastNow = now
   dt = clamp(dt, 0.001, 0.1)
+  S.sentThisFrame = false
   local ok, err = pcall(tick, now, dt)
   if ok and S.menuOpen then ok, err = pcall(menu) end
+  -- out of a car (or out of manual) the gearbox doesn't tell the plugin anything: the menu's buttons, then none
+  if ok and not S.sentThisFrame and not S.paused then
+    local hide = S.menuOpen and MENU_HIDE or 0
+    if hide ~= 0 or S.sentHide ~= 0 then ok, err = pcall(sendState, now, 0, hide) end
+  end
   if not ok then
     S.failed = true
     pcall(release, S.car, now)

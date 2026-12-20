@@ -263,7 +263,7 @@ test("Circle and Square are kept from the game while driving in manual, and give
   eq(w.st.hide, 6, "Circle (bit 1) and Square (bit 2)")
   fake.press("F12")
   w.step(2)
-  eq(w.st.hide, 0, "given back while the menu is open")
+  eq(w.st.hide & (1 << 11), 1 << 11, "while the menu is open its own buttons are kept instead (d-pad up)")
   fake.press("F12")
   w.step(2)
   eq(w.st.hide, 6, "kept again")

@@ -13,6 +13,9 @@
   limiter, and a shift is instant. Let out with the revs above the wheels', it kicks: a moment of extra power,
   stronger the bigger the gap (`clutch_kick`). L1 is kept from the game while the clutch is on.
 - **The pad buzzes on the limiter**, in short pulses while you're on it with the throttle in (`limiter_buzz`).
+- **Working the menu with a pad no longer reaches the game.** While the F12 menu is open the d-pad and the face
+  buttons steer it but are kept from the game, so the d-pad doesn't open the phone and Circle doesn't work the lights
+  (with a runner that reads the pad through SDL; the sticks and triggers stay the game's).
 - **The drift camera stands aside while the phone is open** (the phone's map and camera included), and comes back
   when it closes. Its buttons go back to the game then too.
 - **The drift camera swings with the game's own smoothness.** Two cameras on the car, and the game blends from one to

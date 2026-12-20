@@ -81,8 +81,9 @@ All of these can be changed in `config.lua`. The headlights stay on your runner'
 
 ## The menu
 
-F12 opens it; Up/Down and Left/Right (or the d-pad and the mouse) work it; F12, Esc or Circle closes it. What you
-change there is kept and survives updates. **Reset to config.lua** drops it again.
+F12 opens it; Up/Down and Left/Right (or the d-pad and the mouse) work it; F12, Esc or Circle closes it. While it's
+open, the d-pad and face buttons steer it and are kept from the game, so they don't open the phone or work the
+lights. What you change there is kept and survives updates. **Reset to config.lua** drops it again.
 
 It's one column on one page:
 
