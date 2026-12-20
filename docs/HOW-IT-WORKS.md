@@ -18,8 +18,10 @@ VODKA and larp with ViceHook 0.24.0.
 
 ## The gearbox
 
-`mod/main.lua`, `gearbox()`. Each gear's top speed is `vmax * (gear / gears) ^ spacing`, where `vmax` is
-`GET_VEHICLE_ESTIMATED_MAX_SPEED` (times `top_speed_scale`). Each frame the mod works out one number, the cap:
+`mod/main.lua`, `gearbox()`. Each gear's top speed is `vmax * (gear / gears) ^ spacing`, where `vmax` is 68.6 m/s
+(247 km/h) times `top_speed_scale` on every car: 64, 108, 147, 182, 215 and 247 km/h with six gears. The gears don't
+come from the car's own top speed, so every car shifts at the same speeds and feels alike; a faster car simply runs
+on past 247 km/h in its top gear, which has no limiter. Each frame the mod works out one number, the cap:
 
 1. **The limiter**: the gear's top speed. In a slide the revs run ahead of the road speed (`spin`: with the throttle
    in and the car sliding, the driven wheels turn faster than the car moves), so the rev bar and the limiter's buzz
@@ -94,23 +96,53 @@ as a camera cut. DLSS then throws away its history every frame: the picture goes
 attached once and left alone is clean.
 
 **"blend" (the default).** Two cameras are attached to the car and pointed at it, and the one that isn't showing is
-moved to the swing's next place; then `SET_CAM_ACTIVE_WITH_INTERP` has the game blend to it over 200 ms. The next
-blend starts a frame before this one ends, so the swing never pauses. The offsets are in the world's axes
-(`ATTACH_CAM_TO_ENTITY` with `isRelative` false): the cameras follow the car's position but not its turning, so the
-view holds steady while the car swings in it. A check after the first blends compares where the camera is with both
-readings and goes over to the car's axes if the game reads it that way. The look direction follows a critically
-damped spring (stiffness `cam_lag`, solved exactly, so it can't overshoot), aimed at the travel direction; each blend
-aims where the spring will be when the blend ends. The swing (`cam_swing` times the slide, at most 80 degrees) fades
-in between 4 and 12 m/s and out between 80 and 150 degrees of slide, so a spin or backing up turns the aim smoothly
-back behind the nose.
+moved to the swing's next place; then `SET_CAM_ACTIVE_WITH_INTERP` has the game blend to it over about 200 ms. The
+offsets are in the world's axes (`ATTACH_CAM_TO_ENTITY` with `isRelative` false): the cameras follow the car's
+position but not its turning, pitch or roll, so the view holds steady while the car swings in it. A check after the
+first blends compares where the camera is with both readings and goes over to the car's axes if the game reads it
+that way. The look direction follows a critically damped spring (stiffness `cam_lag`, solved exactly, so it can't
+overshoot), aimed at the travel direction; each blend aims where the spring will be when the blend ends. The swing
+(`cam_swing` times the slide, at most 80 degrees) fades in between 4 and 12 m/s and out between 80 and 150 degrees of
+slide, so a spin or backing up turns the aim smoothly back behind the nose.
 
-**Which frame carries it.** Following a turn with 200 ms blends in the world's frame is a string of visible steps,
-worst in a donut, where the aim turns as fast as the car. But there the aim hardly moves against the car. So each
-blend's camera is attached in whichever frame the aim moves least in: the car's (`isRelative`, the game turns it with
-the car every frame it draws) when the spring turns with the nose, as through a steady turn, a donut or at a crawl;
-the world's when the car turns under the aim, as in a flick. With hysteresis: over to the car's frame when the aim's
-turn against the car is under 0.8 times its turn in the world (less 0.15 rad/s), back when it is over 1.25 times (plus
-0.15). The swing is the same spring either way.
+**When one blend hands over to the next.** The game blends in a straight line, from the place of the camera it is
+told to blend from, over the time asked, on its own clock. So a blend asked for before the last one has ended makes
+the view jump to that one's end first, by as much of a frame's turn as it had frames left; asked for late, the view
+stands still meanwhile. Either shows as a twitch a few times a second. So each blend lasts a whole number of the
+game's frames (about 200 ms; fewer while the view turns fast, so that no blend's straight line cuts more than 16
+degrees off the circle round the car), and the next is asked for on the frame nearest its end (`blendDue`).
+
+**The frame clock.** That needs the game's time to a millisecond or two, and `vh.ticks()` moves in steps of Windows'
+clock: 15.6 ms, so by it a 23 ms frame is 15, 16, 31 or 32 ms long. `frameClock` adds up the game's own frame time
+(`GET_FRAME_TIME`) instead, held to within the step `vh.ticks()` can be out by. If the frame time isn't there or
+doesn't agree with `vh.ticks()`, it goes by the game's timer (whole milliseconds), and failing that by `vh.ticks()`
+alone; ViceHook.log says when. The mod's speeds, the spring and the nose's turning rate all run on this clock too.
+
+**The same view on every car.** Three things used to differ from car to car, and no longer do:
+
+- *The height.* An attached camera's offset is from the car's middle, which sits 0.29 m above the road on a low car
+  and 0.46 m on a tall one. The car's ride height is measured (the median of sixty frames on its wheels under 8 m/s,
+  to the nearest 5 cm), and the camera and the point it looks at are both moved by the difference from 0.45 m, so
+  they are the same height above the road on every car. It is remembered for each model (`store.json`, `ride`), so a
+  car known already has its camera in place from the first frame.
+- *The body.* Up to 1.4 the camera was carried in the car's own axes below about 30 km/h (through slow turns and
+  donuts), which also carried the body's pitch and roll into the view: a few millimetres of height at the camera for
+  every twitch of the suspension, twice as much on a stiff low car as on a soft one. The camera now always stays in
+  the world's axes. `cam_ride_with_car = true` (config.lua only) brings the old way back.
+- *The gears* (above).
+
+**What the recordings show.** `cam_debug = true` writes thirty seconds a car to `camdebug-<car>.csv`: the car, the
+camera, the view the game drew, the clock and each blend's start. From six of them (three cars, GTA VI 1.0.2.1 under
+VODKA): the mod runs once a game frame, about 23 ms; the blend is linear; over 219 handovers the view's extra turn
+was 0.65 to 1.0 of a frame's turn for each frame the next blend was asked early, with nothing left over at zero,
+which is the jump described above; and a third of the handovers were half a frame to a frame and a half early.
+`tests/support/camsim.lua` is a stand-in for the game's cameras built on those numbers, and `tests/test_smooth.lua`
+measures on it how evenly the view turns.
+
+**`cam_third` (config.lua only, an experiment).** A third camera is put where the view is at the moment of the
+handover (between the two cameras of the blend under way, as far along as the blend is), and the next blend starts
+from it. Then nothing jumps however early the next blend is asked for, and the frame clock hardly matters. In the
+stand-in it is all but perfect; it is untried in the game, so it is off.
 
 **Looking behind.** R3 held cuts to a camera riding in front of the car, looking back, and cuts back on release (a
 blend between the two would pass through the car). Backing up on purpose does the same until the car drives forwards:

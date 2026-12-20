@@ -21,6 +21,7 @@ A sequential manual gearbox and a drift camera for GTA VI story mode. Needs Vice
 - While manual is on, Circle and Square (and L1 with the clutch on) are kept from the game, so they don't work the
   headlights or the door. A DualSense under VODKA needs Controls, Controller, PlayStation controller input: SDL.
 - The drift camera swings with the slide. It steps aside while the phone is open, and for cutscenes.
+- Every car gets the same gears (6th to 247 km/h) and the same camera, the same height above the road.
 - The engine sound still follows the game's own automatic gearbox.
 
 The menu's changes are kept, also through updates. `config.lua` has the starting values and what the menu doesn't:

@@ -93,7 +93,8 @@ local DEFAULTS = {
 local RANGES = {
   gears = {2, 10}, bike_gears = {2, 10}, spacing = {0.4, 1.2}, top_speed_scale = {0.5, 1.5},
   shift_time = {0, 0.5}, power = {1, 5}, engine_braking = {0, 6}, downshift_braking = {1, 30},
-  low_gear_torque = {1, 2.5}, cam_swing = {0, 1}, cam_lag = {1, 12}, cam_distance = {2.5, 12}, cam_height = {0.5, 4}, cam_fov = {40, 100}, clutch_kick = {0, 3},
+  low_gear_torque = {1, 2.5}, cam_swing = {0, 1}, cam_lag = {1, 12}, cam_distance = {2.5, 12},
+  cam_height = {0.5, 4}, cam_fov = {40, 100}, clutch_kick = {0, 3},
   hud_x = {0, 0.95}, hud_y = {0, 0.95}, hud_scale = {0.5, 2},
 }
 local CHOICES = {units = {kmh = true, mph = true}, cam_method = {blend = true, prop = true, fixed = true}}
@@ -806,11 +807,10 @@ local function camTick(car, pos, fv, dt, pad, now)
     else
       sw.y, sw.v = spring(sw.y, sw.v, tw, k, dt)
     end
-    -- Below about 30 km/h the camera is carried in whichever frame its aim moves least in: turning with the car through
-    -- a slow turn, a donut or at a crawl, where the aim turns with the car (then the game carries it every frame and
-    -- hardly a blend is needed); steady in the world where the car turns under the aim. At drift speeds it stays steady
-    -- in the world, so a transition never carries the car's flick into the view. Only how it's carried between blends
-    -- changes; it always follows the same swing.
+    -- The camera stays steady in the world's axes, so nothing of the car's body (its pitch and roll, which differ
+    -- from car to car) reaches the view. With cam_ride_with_car (config only), below about 30 km/h it is carried in
+    -- whichever frame its aim moves least in, as 1.4 did: turning with the car through a slow turn, a donut or at a
+    -- crawl; steady in the world where the car turns under the aim, and always at drift speeds.
     local wr, rr = math.abs(sw.v), math.abs(sw.v - (S.noseRate or 0))
     if not cfg.cam_ride_with_car then
       S.carFrame = false
@@ -992,7 +992,7 @@ end
 -- The top gear's limit on every car: 68.6 m/s, 247 km/h (the Elegy's own top speed, the car the feel was tuned on)
 local GEAR_TOP = 68.6
 
--- The speed each gear tops out at (its rev limiter): the top gear has the car's own top speed.
+-- The speed each gear tops out at (its rev limiter); the top gear has no limiter, so a faster car runs on past it.
 local function gearTops(vmax, n)
   local t = {}
   for i = 1, n do t[i] = vmax * (i / n) ^ cfg.spacing end

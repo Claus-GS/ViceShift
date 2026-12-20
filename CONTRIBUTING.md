@@ -11,8 +11,8 @@ feels wrong or breaks. Please include:
 - the car (ViceHook.log names each car you get in: `Vice Shift: elegy, car, 6 gears, ...`);
 - your runner (VODKA, larp, ...) and its version, your ViceHook version, and your pad;
 - the `Vice Shift` and `ViceShift.asi` lines from `ViceHook.log` in the mods folder;
-- for the drift camera, `camdebug.csv`: set `cam_debug = true` in `config.lua`, save, drive for ten seconds, and attach
-  the file it writes beside `config.lua`;
+- for the drift camera, `camdebug-<car>.csv`: set `cam_debug = true` in `config.lua`, save, drive for thirty
+  seconds, and attach the file it writes beside `config.lua`;
 - for performance, `perf_log = true` prints the mod's time per frame to `ViceHook.log` every 30 s of driving.
 
 "It feels twitchy at low speed in this car" is a useful report. Feel is the point.

@@ -36,10 +36,18 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   never past its aim; at drift speeds its aim is eased in over an eighth of a second, so a swing into, out of or across
   a slide starts and ends softly. It follows where the car is going more than its nose (`cam_swing` 0.9), so a flick
   from one side to the other turns the car in the view rather than the view itself. The swing fades in with speed and out over a wide band as the car turns past sideways, so a spin
-  never makes it jump. Between blends the camera is carried in whichever frame its aim moves least in: turning with
-  the car through a steady turn, a donut or at a crawl (so the game carries it every frame and hardly a blend is
-  needed) below about 30 km/h, steady in the world at drift speeds, so a transition never carries the car's flick into
-  the view. The right stick has a deadzone, so its noise doesn't shake the view.
+  never makes it jump. Each blend lasts a whole number of the game's frames and the next starts on the frame it ends
+  on, timed by the game's own frame time, so one runs on into the next without a jump or a pause. The right stick has
+  a deadzone, so its noise doesn't shake the view.
+- **Every car feels the same.** Every car gets the same gears (6th to 247 km/h: 64, 108, 147, 182, 215, 247), not
+  gears spread over its own top speed; a faster car runs on in top gear. The drift camera sits the same height above
+  the road on a low car as on a tall one (each model's ride height is measured once and remembered), and it no longer
+  rides with the car's body in slow turns and donuts, which carried each car's own pitch and roll into the view.
+  There are no settings for any of this.
+- **The gear panel**: the rev bar's track is tinted where amber and red begin, so the shift point is in sight before
+  the needle gets there; the gear's number swells for a moment on a shift; the bar no longer blinks in the top gear
+  (there is nothing to shift to); a thin outline. The menu lists each gear's top speed, so the gear sliders show what
+  they do as they move.
 - **R3 looks behind with the drift camera**, from in front of the car, as the game's own camera does (a cut there and
   back, so the camera never passes through the car).
 - **Reversing turns the drift camera round**: backing up on purpose (from a stop, with the brake / reverse held, the car
@@ -57,7 +65,10 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
 - Input claims are given back on unload, so a reload doesn't clash with itself.
 - ViceShift.asi 1.4.0 changes only its version: it still speaks plugin protocol 2, so a 1.3.0 plugin works with this
   script (and the menu no longer warns about hidden buttons when the plugin's first hello came before it hooked).
-- `cam_debug = true` writes ten seconds of the drift camera to `camdebug.csv`, for bug reports.
+- `cam_debug = true` writes thirty seconds of the drift camera for each car to `camdebug-<car>.csv`, for bug
+  reports.
+- `fallback_top_speed` is gone from `config.lua` (the gears no longer come from the car's top speed); a line for it
+  in an old `config.lua` is ignored.
 
 ## 1.3.0 (2026-12-20)
 

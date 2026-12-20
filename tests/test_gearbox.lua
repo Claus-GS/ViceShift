@@ -405,7 +405,9 @@ test("the bar's track is tinted where amber and red begin, and the bar blinks at
   w.step(30, 1)
   local tint = {}
   for _, l in pairs(fake.layers) do
-    for _, d in ipairs(type(l) == "table" and (l.draws or l) or {}) do if d.kind == "rect" then tint[d.color] = d end end
+    for _, d in ipairs(type(l) == "table" and (l.draws or l) or {}) do
+      if d.kind == "rect" then tint[d.color] = d end
+    end
   end
   ok(tint[0xFFB30048] and tint[0xFF3B3058], "amber and red on the track")
   ok(math.abs(tint[0xFFB30048].x + tint[0xFFB30048].w - tint[0xFF3B3058].x) < 1e-9, "red starts where amber ends")

@@ -21,7 +21,9 @@ the slide, like the chase cams in Assetto Corsa or Forza.
 - Circle and Square (and L1 with the clutch on) are kept from the game while you drive in manual, so they don't flash
   the headlights or open the door. Menus, the phone and the pause menu get them back.
 - The drift camera steps aside while the phone is open, turns round by itself when you reverse, and R3 looks behind.
-- Gear panel with a rev bar that blinks at the limiter, in km/h or mph.
+- Every car feels the same: the same gears (6th to 247 km/h) whatever the car's own top speed, and the same drift
+  camera, the same height above the road on a low car as on a tall one.
+- Gear panel with a rev bar that shows where the shift point is and blinks when you reach it, in km/h or mph.
 - In-game menu (F12) for everything, kept between sessions.
 - Cars get 6 gears and motorbikes and quads 5, or set your own per model. Bicycles, boats, aircraft, trains and EVs
   stay automatic.
@@ -34,7 +36,7 @@ in more cars and on more setups, and people making it better. **Testers and cont
 
 - **Test it** and say what feels wrong or breaks: [open an issue](../../issues/new/choose) with the car, your runner
   and pad, and the `Vice Shift` / `ViceShift.asi` lines from `ViceHook.log`. For a camera problem, set
-  `cam_debug = true` in `config.lua`, drive for ten seconds, and attach the `camdebug.csv` it writes.
+  `cam_debug = true` in `config.lua`, drive for thirty seconds, and attach the `camdebug-<car>.csv` it writes.
 - **Improve it**: pull requests of any size are welcome: fixes, tuning, features, docs.
   [CONTRIBUTING.md](CONTRIBUTING.md) says how to build it and run the tests without the game.
 
@@ -111,7 +113,7 @@ lights. What you change there is kept and survives updates. **Reset to config.lu
 
 It's one column on one page:
 
-- manual on/off, whether the plugin's limiter and button hiding are working, and this car's gears;
+- manual on/off, whether the plugin's limiter and button hiding are working, and each gear's top speed;
 - race mode, gears, gear spread (lower = shorter, punchier low gears), gear length, drift torque, shift time, the bog,
   over-rev protection, the clutch and its kick, the limiter's buzz;
 - the drift camera (swing, swing speed, distance, height, field of view; drift mode only), and the gear panel.
