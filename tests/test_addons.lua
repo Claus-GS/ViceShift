@@ -591,3 +591,19 @@ test("put_gun_away = false (config only): the weapon is left out", function()
   w.step(60 * 4, 1)
   eq(gun.sets, 0, "left out")
 end)
+
+test("where choosing bare hands does nothing, the weapons are hidden instead", function()
+  local w, gun = armed(H.with({drift_cam = true}))
+  local hidden = 0
+  fake.natives["WEAPON::SET_CURRENT_PED_WEAPON"] = function() gun.sets = gun.sets + 1 end  -- (the game ignores it)
+  fake.natives["WEAPON::_HIDE_PED_WEAPONS"] = function()
+    hidden = hidden + 1
+    gun.held = gun.bare
+  end
+  w.step(60 * 6, 1)
+  eq(gun.sets, 1, "bare hands asked for once")
+  eq(hidden, 1, "then the weapons hidden")
+  eq(gun.held, gun.bare, "bare hands")
+  ok(w.logged("at the wheel: weapon in the hand 00001234"), "what the game said is in the log")
+  ok(w.logged("the weapon left out is put away"), "logged")
+end)

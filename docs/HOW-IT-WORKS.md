@@ -152,6 +152,14 @@ So now:
 - The swing's own clock takes frames up to a quarter of a second for what they are (it was capped at a tenth: a
   run of frames the mod wasn't run on made a resting camera wobble).
 
+His word on that (2:14 PM): better, the grain subtler, but still there at the very start of a swing, and the
+lighting blinks there, mostly on bridges. Not explained for sure. What the hand-over still did that no ordinary
+blend does: a tick after the view went over to the spare, the next blend moved the camera the view had just left
+(in a frame, on the game's clock, which may not have finished with it). Now that camera becomes the spare and is
+left alone for three frames (`R.overAt`, `HAND.REST`), and the next blend goes to the camera left over from the
+blend before. With `cam_debug` on, the five ticks after each change of kind go to the log (`HAND.spy`: where the
+game's final camera is from the car, which cameras render and blend), for the next report of grain.
+
 In the stand-in (a slow corner, a straight, a kick into a drift, the drift's end; six runs each) the view's
 turning steps from frame to frame by 1.7, 3.2 and 5.0 degrees a second (rms) with 0, 10 and 25 % of frames
 missed (10.2, 10.8 and 12.6 before), the biggest step 19, 34 and 42 (167 to 184 before). With the slide started in

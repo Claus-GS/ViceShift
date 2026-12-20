@@ -261,6 +261,7 @@ test("at such a change no camera shows in full sooner than three frames after it
     eq(fresh, 0, name .. ": changes that showed a camera in full within three frames of attaching it")
     eq(short, 0, name .. ": blends under three frames to a camera attached that same frame")
     eq(#g.st.cams, 3, name .. ": the two cameras and the spare")
+    eq(g.st.touchedLeft or 0, 0, name .. ": the camera the view has just left is let be for two frames")
     eq(g.st.touchedShowing, 0, name .. ": the camera that shows is never moved by the mod")
     fake.enter(nil)
     for _ = 1, 3 do g.frame() end

@@ -78,10 +78,14 @@ function C.world(H, opts)
   local attach = N["CAM::ATTACH_CAM_TO_ENTITY"]
   N["CAM::ATTACH_CAM_TO_ENTITY"] = function(c, ...)
     g.attachedOn[c] = g.frames
+    -- st.touchedLeft: a camera moved within two frames of the view going over from it in a frame (the game may
+    -- still have it in the picture)
+    if g.left and g.left.cam == c and g.frames - g.left.frame <= 2 then st.touchedLeft = (st.touchedLeft or 0) + 1 end
     return attach(c, ...)
   end
   N["CAM::SET_CAM_ACTIVE_WITH_INTERP"] = function(to, from, dur)
     st.active, st.interps = to, (st.interps or 0) + 1
+    if dur < 2.5 * g.ft and g.T > 3000 then g.left = {cam = from, frame = g.frames} end  -- (once it runs)
     g.interp = {to = to, from = from, t0 = g.T, dur = dur}
     st.blends = st.blends or {}
     st.blends[#st.blends + 1] = {at = g.T, dur = dur, frame = g.frames, missed = g.missedNow or 0,

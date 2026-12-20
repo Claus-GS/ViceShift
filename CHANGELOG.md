@@ -83,8 +83,12 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   snap it back. Driving straight, the camera is now steady in the world already, so a slide that starts there
   changes nothing; where the car hardly turns the change of camera is an ordinary soft blend; and every change
   starts from where the view is, at the speed it is turning at. One behaviour, no setting.
+  After the view has gone over to the spare camera, the camera it left isn't moved for three frames (the next
+  blend goes to the camera that was already out of the picture): a little grain and a blink of the lighting were
+  still seen as a swing began.
 - **With the drift camera on, a weapon left out while driving is put away** after a second and a half, not while it
-  is aimed or fired (`put_gun_away = false` in config.lua leaves it out).
+  is aimed or fired (`put_gun_away = false` in config.lua leaves it out). It asks for bare hands, and if the game
+  ignores that, hides the weapons; what the game says about the weapon goes to the log.
 - The menu is still one column on one page: it starts a little higher and has lost the line under its head.
 - **Working the menu with a pad no longer reaches the game.** While the F12 menu is open the d-pad and the face
   buttons steer it but are kept from the game, so the d-pad doesn't open the phone and Circle doesn't work the lights
