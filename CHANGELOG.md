@@ -53,8 +53,10 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   that kind of push stays off until the mod is loaded again, and the log says so.
 - **The mod stands aside in a shop or a garage.** With the car standing still inside a building, or standing after
   the screen faded to black, the drift camera, the gear panel and shifting are off and the shift buttons are the
-  game's again, so Circle backs out of a repair, paint or mod shop's menu. It all comes back when the car drives
-  off. And wherever the car stands still for a second with the throttle out, the game gets the shift buttons too.
+  game's again, so Circle backs out of a repair, paint or mod shop's menu. The car is on the game's own gears
+  meanwhile, and it all comes back when the car drives off, in the gear for its speed. After a fade alone (a
+  respawn in a race puts the car back standing, behind a fade) the throttle brings it back at once, in first. And
+  wherever the car stands still for a second with the throttle out, the game gets the shift buttons too.
 - The menu is still one column on one page: it starts a little higher and has lost the line under its head.
 - **Working the menu with a pad no longer reaches the game.** While the F12 menu is open the d-pad and the face
   buttons steer it but are kept from the game, so the d-pad doesn't open the phone and Circle doesn't work the lights

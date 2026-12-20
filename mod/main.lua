@@ -1893,18 +1893,23 @@ end
 -- In a repair, paint or mod shop the game takes the car, shows its own menu and wants Circle to back out. The mod
 -- can't ask the game "is this a shop", so it goes by what it can see: the car stands still inside a building, or the
 -- screen faded to black and the car hasn't driven off since. Then the mod stands aside: the game's own camera, no
--- gear panel, no shifting, and the shift buttons are the game's again. It comes back when the car drives off.
+-- gear panel, no shifting, and the shift buttons are the game's again; the car drives on the game's own gears
+-- meanwhile. It comes back when the car drives off.
 local ASIDE_STILL_MS = 700  -- standing this long inside a building
 local ASIDE_FADE_MS = 4000  -- or standing within this long of a fade
 local ASIDE_GO = 2.5        -- m/s: driving again (or half that, with the throttle in)
+local AFTER_FADE = "standing after a fade"
 local function standAside(now, car, speed, pad)
   if S.faded then S.fadedAt = now end
   if speed < 0.5 then S.stoodSince = S.stoodSince or now else S.stoodSince = nil end
   local throttle = pad and type(pad.rt) == "number" and pad.rt or 0
   if S.aside then
-    if not S.faded and (speed > ASIDE_GO or (speed > ASIDE_GO / 2 and throttle > 0.3)) then
+    -- Back once the car drives off; after a fade alone (a respawn in a race puts the car back standing, behind a
+    -- fade), as soon as the throttle goes in. In the gear for its speed: first, from a standstill.
+    if not S.faded and (speed > ASIDE_GO or (speed > ASIDE_GO / 2 and throttle > 0.3) or
+                        (S.aside == AFTER_FADE and throttle > 0.3)) then
       vh.log(TAG .. ": driving again: the mod is back")
-      S.aside, S.fadedAt, S.camWait = nil, nil, nil
+      S.aside, S.fadedAt, S.camWait, S.wantBest = nil, nil, nil, true
     end
     return
   end
@@ -1921,7 +1926,7 @@ local function standAside(now, car, speed, pad)
     end
   end
   local why = stood >= ASIDE_STILL_MS and S.inside and "standing inside a building" or
-              (S.fadedAt and now - S.fadedAt <= ASIDE_FADE_MS and stood >= 300 and "standing after a fade")
+              (S.fadedAt and now - S.fadedAt <= ASIDE_FADE_MS and stood >= 300 and AFTER_FADE)
   if why then
     S.aside = why
     vh.log(TAG .. ": " .. why .. " (a shop, a garage): the mod stands aside until the car drives off")
@@ -2018,6 +2023,13 @@ local function tick(now, dt)
     release(car, now)
     S.wantUp, S.wantDown = false, false
     scoreReset()
+    return
+  end
+  if S.aside then
+    -- standing aside, the car is the game's: its own gears, no limit from the mod's (in a high gear the car
+    -- couldn't pull away, and so the mod would never come back)
+    release(car, now)
+    S.wantUp, S.wantDown = false, false
     return
   end
   gearbox(now, dt, car, pad, speed)

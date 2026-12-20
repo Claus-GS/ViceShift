@@ -78,3 +78,24 @@ test("standing outside: the mod stays, but after a second without throttle the g
   eq(w.st.hide, 6, "kept again with the throttle in (a launch)")
   ok(not w.logged("stands aside"), "never aside")
 end)
+
+test("a respawn in a race (a fade, standing in a high gear): the throttle brings the mod back in 1st", function()
+  local w = H.sim({config = CAM})
+  fake.enter(w.car)
+  w.step(60 * 2, 1)
+  for _ = 1, 3 do w.press("b") w.step(20, 1) end
+  eq(w.gear(), "4", "in fourth at speed")
+  fake.natives["CAM::IS_SCREEN_FADED_OUT"] = function() return true end
+  w.st.speed = 0
+  w.step(30, 0)
+  fake.natives["CAM::IS_SCREEN_FADED_OUT"] = function() return false end
+  w.step(30, 0)
+  ok(w.logged("standing after a fade"), "aside after the fade")
+  eq(w.gear(), nil, "no panel while aside")
+  eq(w.st.cap, 0, "and no limit on the car from the mod's gear")
+  w.step(3, 1)
+  eq(w.gear(), "1", "the throttle brings the panel back at once, in first")
+  w.step(60 * 2, 1)
+  ok(w.st.speed > 5, "and the car pulls away: " .. w.kmh())
+  ok(w.st.rendering ~= nil, "the drift camera is back")
+end)
