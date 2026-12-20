@@ -1,4 +1,4 @@
--- The clutch, the limiter's sound and buzz, and the phone.
+-- The clutch, the limiter's buzz, and the phone.
 local H = dofile("tests/support/sim.lua")
 local T = H.T
 local CLUTCH = H.with({clutch = true})
@@ -135,41 +135,7 @@ test("the clutch's button and key are claimed while it's on", function()
   ok(w.logged("Circle up / Square down, clutch on L1, F12 opens the menu"), "the load line says so")
 end)
 
--- ---- the limiter's sound and buzz
-
-test("on the limiter its sound plays as a loop; off the throttle it goes quiet; out of the car it stops", function()
-  local w = H.sim()
-  fake.enter(w.car)
-  w.step(60 * 12, 1)
-  local id, snd = next(fake.sounds)
-  ok(snd, "a sound plays")
-  eq(snd.file, "limiter.wav", "the limiter's")
-  ok(snd.loop, "looped")
-  ok(math.abs(snd.volume - 0.6) < 1e-6, "at its volume: " .. snd.volume)
-  w.step(30, 0)
-  eq(fake.sounds[id].volume, 0, "quiet off the throttle")
-  w.step(60 * 2, 1)
-  ok(fake.sounds[id].volume > 0.5, "back on the limiter")
-  fake.enter(nil)
-  w.step(5)
-  eq(next(fake.sounds), nil, "stopped on getting out")
-end)
-
-test("the limiter's sound can be off, and a sound that can't play is said once and nothing breaks", function()
-  local w = H.sim({config = H.with({limiter_sound = 0.0})})
-  fake.enter(w.car)
-  w.step(60 * 12, 1)
-  eq(next(fake.sounds), nil, "no sound at 0")
-  fake.reset()
-  local m = H.sim()
-  fake.mod_vh.audio.play = function() return nil, "not a sound file Windows can read" end
-  fake.enter(m.car)
-  m.step(60 * 12, 1)
-  m.step(60, 0)
-  m.step(60 * 2, 1)
-  eq(m.count("no limiter sound: not a sound file Windows can read"), 1, "said once")
-  ok(m.label("LIMITER"), "the rest works")
-end)
+-- ---- the limiter's buzz
 
 test("on the limiter the pad buzzes in short pulses; not off it, and not with the buzz off", function()
   local function buzzes(w, frames, throttle)

@@ -22,7 +22,7 @@ VODKA and larp with ViceHook 0.24.0.
 `GET_VEHICLE_ESTIMATED_MAX_SPEED` (times `top_speed_scale`). Each frame the mod works out one number, the cap:
 
 1. **The limiter**: the gear's top speed. In a slide the revs run ahead of the road speed (`spin`: with the throttle
-   in and the car sliding, the driven wheels turn faster than the car moves), so the rev bar, the limiter's sound and
+   in and the car sliding, the driven wheels turn faster than the car moves), so the rev bar and the limiter's buzz
    its buzz come sooner; the cap stays, so the wheels keep spinning. In race mode the cap in a slide is the gear's
    top divided by `spin`, but never below the current speed: wheelspin on the limiter gains nothing, and isn't braked.
 2. **A downshift past the limit** (when over-rev protection is off): the cap comes down from the current speed at
@@ -45,9 +45,7 @@ a kick: the power goes up by `clutch_kick` times that gap and fades out over 0.4
 otherwise feel weak. The mod raises the car's power (`SET_VEHICLE_CHEAT_POWER_INCREASE`) by how much shorter the
 chosen gear is than the one the automatic would use, up to `low_gear_torque`. Race mode leaves the game's own power.
 
-**The limiter's sound and buzz.** On the limiter with the throttle in, `limiter.wav` loops through `vh.audio` (one
-loop, started silent when first wanted and then faded up and down, so it comes in at once) and
-`PAD::SET_CONTROL_SHAKE` pulses the pad every 100 ms. The sound goes through Windows, not the game's mixer.
+**The limiter's buzz.** On the limiter with the throttle in, `PAD::SET_CONTROL_SHAKE` pulses the pad every 100 ms.
 
 **What's left.** The game's automatic still runs underneath. Its shifts are short dips in drive, and the engine sound
 follows its gear, not yours. Fixing that needs the gearbox's fields in the vehicle's memory, which nobody has mapped

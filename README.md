@@ -3,8 +3,8 @@
 A Forza-style **sequential manual gearbox** and a **drift chase camera** for GTA VI story mode on PC, as a
 [ViceHook](https://github.com/0x000NULL/vicehook) mod.
 
-Circle shifts up, Square shifts down, and L1 can be a clutch. Each gear has a real rev limiter, with its own sound:
-on it the car gains no more speed, and the game's own physics are otherwise left alone, so slides and drifts behave
+Circle shifts up, Square shifts down, and L1 can be a clutch. Each gear has a real rev limiter, which buzzes the
+pad: on it the car gains no more speed, and the game's own physics are otherwise left alone, so slides and drifts behave
 as they should. In drift mode short gears pull harder than the game's automatic would, so you can hold 2nd or 3rd and
 keep the rear wheels spinning through a drift; race mode keeps the game's own grip. The drift camera swings out with
 the slide, like the chase cams in Assetto Corsa or Forza.
@@ -16,7 +16,7 @@ the slide, like the chase cams in Assetto Corsa or Forza.
   game's own grip with wheelspin held at the limiter.
 - An optional clutch on L1, as in Forza: hold it to rev with no drive and shift without a gap, let it out with the
   revs up for a clutch kick.
-- The limiter sounds like one (an engine bouncing off it) and buzzes the pad, so you know when to shift.
+- The limiter buzzes the pad, so you feel when to shift.
 - Circle and Square (and L1 with the clutch on) are kept from the game while you drive in manual, so they don't flash
   the headlights or open the door. Menus, the phone and the pause menu get them back.
 - The drift camera steps aside while the phone is open, and comes back after.
@@ -88,7 +88,7 @@ It's one column on one page:
 
 - manual on/off, whether the plugin's limiter and button hiding are working, and this car's gears;
 - race mode, gears, gear spread (lower = shorter, punchier low gears), gear length, drift torque, shift time, engine
-  braking, the bog, over-rev protection, the clutch and its kick, the limiter's sound and buzz;
+  braking, the bog, over-rev protection, the clutch and its kick, the limiter's buzz;
 - the drift camera (swing, swing speed, distance, height, field of view), and the gear panel.
 
 The bikes' gears, mph, the panel's size and position, and hiding the buttons are set in `config.lua`.
@@ -120,8 +120,6 @@ one to the other for each step of the swing.
 - **The engine sound, and the game's own gear changes underneath, are still the game's.** The game's automatic
   keeps shifting under the simulated gearbox, so the engine note doesn't follow your gear, and now and then you can
   feel the game's own shift as a short dip in drive.
-- **The limiter's sound plays through Windows**, not the game's mixer, so the game's volume settings don't change it:
-  set it in the menu.
 - **The drift camera doesn't avoid walls**, so it can clip through them in tight spots.
 - **Story mode only.**
 
@@ -133,7 +131,6 @@ one to the other for each step of the swing.
 | *Shift buttons not hidden* | ViceHook.log says why. Usually the runner doesn't read the pad through SDL 3. |
 | *Limiter: can't cap this car* | ViceHook couldn't set that car's speed cap. ViceHook.log says why. |
 | *Limiter on; this pad's buttons can't be hidden* | The game reads the pad some other way. A DualSense under VODKA: set *PlayStation controller input* to *SDL* (see Requirements). |
-| No limiter sound | ViceHook.log has a `no limiter sound` line saying why (a Windows without sound, or `limiter.wav` missing). |
 | *ManualGears.asi is old* | Copy in the `ManualGears.asi` from the same release as the scripts. |
 | The mod stopped | ViceHook.log has the error. Save `config.lua` (or reload Lua mods) to start it again. |
 | Another mod uses F12 | ViceHook.log names it. Set `key_menu` in `config.lua` to a free key (`PAGEUP`, `F13`...). |

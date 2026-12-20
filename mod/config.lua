@@ -36,9 +36,7 @@ return {
   pad_clutch = "lb",         -- L1, as in Forza; kept from the game while the clutch is on
   key_clutch = "",           -- a keyboard key too, e.g. "C" or "0x10" (Shift); "" for none
 
-  -- The limiter (also in the menu)
-  limiter_sound = 0.6,       -- the limiter's sound, its volume (0 = off, up to 1)
-  limiter_buzz = true,       -- the pad buzzes on the limiter
+  limiter_buzz = true,       -- the pad buzzes on the limiter (also in the menu)
   hard_limiter = false,      -- only if ManualGears.asi is missing: holds the car's speed at the limit by setting
                              -- it, which fights the physics (kills slides)
 

@@ -11,9 +11,7 @@
   a keyboard). Held, the engine is out of gear: no drive (the car coasts), the revs follow the throttle up to the
   limiter, and a shift is instant. Let out with the revs above the wheels', it kicks: a moment of extra power,
   stronger the bigger the gap (`clutch_kick`). L1 is kept from the game while the clutch is on.
-- **The limiter has a sound**: `limiter.wav`, an engine bouncing off its limiter, loops while you're on the limiter
-  with the throttle in (`limiter_sound` is its volume, 0 = off). The pad buzzes in short pulses there too
-  (`limiter_buzz`). The sound is made by `tools/make-limiter-sound.py`.
+- **The pad buzzes on the limiter**, in short pulses while you're on it with the throttle in (`limiter_buzz`).
 - **The drift camera stands aside while the phone is open** (the phone's map and camera included), and comes back
   when it closes. Its buttons go back to the game then too.
 - **The drift camera swings with the game's own smoothness.** Two cameras on the car, and the game blends from one to

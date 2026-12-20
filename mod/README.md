@@ -11,8 +11,8 @@ A sequential manual gearbox and a drift camera for GTA VI story mode. Needs Vice
 | | F12 | Menu: on/off and every setting |
 | Right stick | | Look around (drift camera) |
 
-- Each gear has a real rev limiter: on it the car gains no more speed, its physics otherwise untouched. It has its
-  own sound and buzzes the pad.
+- Each gear has a real rev limiter: on it the car gains no more speed, its physics otherwise untouched. It buzzes
+  the pad.
 - A downshift that would over-rev is refused (the gear flashes red). Too high a gear bogs. Each shift has a short gap.
 - Drift mode: short gears pull harder than the game's automatic, and the wheels keep spinning on the limiter in a
   slide. Race mode: the game's own grip, and wheelspin is held at the limiter.

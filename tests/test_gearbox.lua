@@ -457,3 +457,17 @@ test("a pad whose presses were kept: the menu says the buttons are hidden", func
   w.step(2, 1)
   ok(w.label("Limiter on, shift buttons hidden"), "hidden")
 end)
+
+test("a first hello from before the plugin hooked doesn't leave the menu saying the buttons can't be hidden",
+  function()
+  local w = H.sim()
+  fake.enter(w.car)
+  w.step(5, 1)
+  fake.event("manualgears:plugin", '{"version":2,"build":"1.3.0","hooked":false}')
+  w.step(2, 1)
+  fake.event("manualgears:buttons", '{"reads":9800,"kept":0}')
+  w.step(2, 1)
+  fake.press("F12")
+  w.step(2, 1)
+  ok(w.label("Limiter on, shift buttons hidden"), "the menu says they're hidden")
+end)

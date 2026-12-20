@@ -70,7 +70,7 @@ cat > "$STAGE/vicemod.json" <<JSON
 }
 JSON
 cp build/ManualGears.asi "$STAGE/asi/"
-cp mod/main.lua mod/config.lua mod/manifest.ini mod/README.md mod/limiter.wav LICENSE NOTICE.md "$STAGE/scripts/manual-gears/"
+cp mod/main.lua mod/config.lua mod/manifest.ini mod/README.md LICENSE NOTICE.md "$STAGE/scripts/manual-gears/"
 find "$STAGE" -exec touch -h -d "@${SOURCE_DATE_EPOCH:-1797724800}" {} +
 mkdir -p dist
 ZIP="dist/ManualGears-$VERSION.zip"

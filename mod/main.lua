@@ -18,7 +18,7 @@
 --   * race mode is for grip driving: no extra pull, and wheelspin that reaches the limiter gains no more speed.
 --   * the clutch, when turned on, is on L1 like Forza's. Held, the engine is out of gear: no drive, the revs follow
 --     the throttle, and a shift is instant. Let out with the revs up, it kicks: a moment of extra power.
---   * the limiter has a sound of its own (limiter.wav, made by tools/make-limiter-sound.py), and the pad buzzes.
+--   * on the limiter the pad buzzes, so you feel when to shift.
 --   * the plugin also keeps Circle and Square (and L1, with the clutch on) from the game while manual is on, so they
 --     don't work the headlights or the door. They come back when manual is off, you get out, a menu or the phone is
 --     open, or the game pauses.
@@ -64,7 +64,6 @@ local DEFAULTS = {
   key_menu = "F12",          -- opens and closes the menu
   key_toggle = "",           -- a straight on/off key too, if wanted
   block_buttons = true,      -- keep the shift buttons from the game while in manual (needs the plugin)
-  limiter_sound = 0.6,       -- the limiter's sound: its volume, 0 to 1 (0 = off)
   limiter_buzz = true,       -- the pad buzzes on the limiter
   drift_cam = false,         -- the drift chase camera
   cam_swing = 0.75,          -- how far the camera follows the slide instead of the car's nose (0 to 1)
@@ -88,7 +87,7 @@ local RANGES = {
   gears = {2, 10}, bike_gears = {2, 10}, spacing = {0.4, 1.2}, top_speed_scale = {0.5, 1.5},
   fallback_top_speed = {10, 150}, shift_time = {0, 0.5}, power = {1, 5}, engine_braking = {0, 6},
   downshift_braking = {1, 30}, low_gear_torque = {1, 2.5}, cam_swing = {0, 1}, cam_lag = {1, 12},
-  cam_distance = {2.5, 12}, cam_height = {0.5, 4}, cam_fov = {40, 100}, clutch_kick = {0, 3}, limiter_sound = {0, 1},
+  cam_distance = {2.5, 12}, cam_height = {0.5, 4}, cam_fov = {40, 100}, clutch_kick = {0, 3},
   hud_x = {0, 0.95}, hud_y = {0, 0.95}, hud_scale = {0.5, 2},
 }
 local CHOICES = {units = {kmh = true, mph = true}, cam_method = {blend = true, prop = true, fixed = true}}
@@ -99,7 +98,7 @@ local MENU_KEYS = {
   lug = true, protect_downshift = true, block_buttons = true, hud = true, units = true,
   hud_scale = true, hud_x = true, hud_y = true, low_gear_torque = true, engine_braking = true, drift_cam = true,
   cam_swing = true, cam_lag = true, cam_distance = true, cam_height = true, cam_fov = true,
-  race = true, clutch = true, clutch_kick = true, limiter_sound = true, limiter_buzz = true,
+  race = true, clutch = true, clutch_kick = true, limiter_buzz = true,
 }
 
 -- SDL_GamepadButton numbers, for the plugin (which buttons to keep from the game), and winuser.h's VK_GAMEPAD_*
@@ -240,15 +239,15 @@ local S = {
   gameplayKnown = nil, gameplayBefore = false, camWait = nil, yielded = false,
   buttonsReach = nil,  -- the plugin saw the game read the shift buttons where it can hide them (true), or not (false)
   gameTime = nil, gameTimeAt = 0, gameTimeMoves = 0, paused = false,
-  -- the clutch, the limiter's sound and buzz, the phone
+  -- the clutch, the limiter's buzz, the phone
   clutchIn = false, kickUntil = 0, kickPower = 1, throttle = 0, badClutchKey = false,
-  sound = nil, soundVol = 0, soundFailed = false, soundLost = 0, buzzAt = 0, phoneAside = false, phoneSaid = false,
+  buzzAt = 0, phoneAside = false, phoneSaid = false,
 }
 local HAS = {
   draw = vh.has("draw.rect"), gradient = vh.has("draw.gradient"), layers = vh.has("layer_begin"),
   phone = vh.has("phone.is_open"), pad = vh.has("pad"), screen = vh.has("screen"), ui = vh.has("ui.window"),
   perf = vh.has("perf"), owner = vh.has("entity_owner"), owned = vh.has("entities_owned"),
-  claim = vh.has("input_claim"), game_time = vh.has("game_time"), audio = vh.has("audio.play"),
+  claim = vh.has("input_claim"), game_time = vh.has("game_time"),
   key_down = vh.has("key_down"),
 }
 local IDLE = 0.13
@@ -285,10 +284,6 @@ local function release(car, now)
     if ok and exists then call("VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE", car, 1.0) end
   end
   S.powered, S.limiting, S.limCap, S.clutchIn, S.kickUntil = false, false, nil, false, 0
-  if S.sound then
-    pcall(vh.audio.stop, S.sound)
-    S.sound, S.soundVol = nil, 0
-  end
   if S.sentCap ~= 0 or S.sentHide ~= 0 then sendState(now or vh.ticks(), 0, 0, true) end
 end
 
@@ -1078,39 +1073,10 @@ local function gearbox(now, dt, car, pad, speed)
   S.rpm = S.rpm + (target - S.rpm) * math.min(1, dt * rate)
 end
 
--- ---- the limiter's sound and buzz ----------------------------------------------------------------------------------
+-- ---- the limiter's buzz -------------------------------------------------------------------------------------------
 
-local LIMITER_FILE = "limiter.wav"
-
--- ON: the engine is on its limiter with the throttle in. The sound is one loop, started silent when first wanted and
--- then only turned up and down, so it comes in at once.
-local function limiterCue(now, dt, on)
-  local want = on and cfg.limiter_sound or 0
-  if HAS.audio and not S.soundFailed and (S.sound or want > 0) then
-    if not S.sound then
-      local ok, id, why = pcall(vh.audio.play, LIMITER_FILE, {volume = 0, loop = true})
-      if ok and id then
-        S.sound, S.soundVol = id, 0
-      else
-        S.soundFailed = true
-        vh.log(TAG .. ": no limiter sound: " .. tostring(ok and why or id))
-      end
-    end
-    if S.sound then
-      local v = S.soundVol + clamp(want - S.soundVol, -dt * 12, dt * 12)  -- a quick fade, so it doesn't click
-      if v ~= S.soundVol then
-        if vh.audio.volume(S.sound, v) then
-          S.soundVol = v
-        else  -- it stopped (Windows lost the sound device?): start it again, a few times at most
-          S.sound, S.soundLost = nil, S.soundLost + 1
-          if S.soundLost >= 3 then
-            S.soundFailed = true
-            vh.log(TAG .. ": the limiter sound keeps stopping: off for this run")
-          end
-        end
-      end
-    end
-  end
+-- ON: the engine is on its limiter with the throttle in: short pulses of the pad's rumble.
+local function limiterBuzz(now, on)
   if on and cfg.limiter_buzz and now - S.buzzAt >= 100 then
     S.buzzAt = now
     try("PAD::SET_CONTROL_SHAKE", 0, 50, 120)
@@ -1220,7 +1186,7 @@ local function tick(now, dt)
     return
   end
   gearbox(now, dt, car, pad, speed)
-  limiterCue(now, dt, S.limiting and S.throttle > 0.3)
+  limiterBuzz(now, S.limiting and S.throttle > 0.3)
   if cfg.hud and not S.faded then hud(now) end
 
   if cfg.perf_log and HAS.perf and S.driveMs - S.perfAt >= 30000 then
@@ -1235,7 +1201,7 @@ end
 local STEPS = {
   gears = 1, bike_gears = 1, spacing = 0.05, top_speed_scale = 0.05, low_gear_torque = 0.1, shift_time = 0.02,
   engine_braking = 0.25, cam_swing = 0.05, cam_lag = 0.5, cam_distance = 0.25, cam_height = 0.1, cam_fov = 1,
-  hud_scale = 0.05, hud_x = 0.01, hud_y = 0.01, clutch_kick = 0.1, limiter_sound = 0.05,
+  hud_scale = 0.05, hud_x = 0.01, hud_y = 0.01, clutch_kick = 0.1,
 }
 local DIM, GOOD, WARN, BAD = 0xFFFFFFA0, 0x6CF08AFF, 0xFFB300FF, 0xFF6B5BFF
 local claimClutch  -- (below, with the keys) says the clutch's button and key are this mod's while the clutch is on
@@ -1308,7 +1274,6 @@ local function menu()
     local where = cfg.pad_clutch ~= "" and PAD_NAME[cfg.pad_clutch] or (cfg.key_clutch ~= "" and cfg.key_clutch)
     if checkbox("clutch", "Clutch" .. (where and " on " .. where or ": no button set")) then claimClutch() end
     if cfg.clutch then slider("clutch_kick", "Clutch kick") end
-    slider("limiter_sound", "Limiter sound")
     checkbox("limiter_buzz", "Limiter buzz")
     vh.ui.separator()
     if checkbox("drift_cam", "Drift camera") then
@@ -1426,9 +1391,10 @@ claimClutch()
 vh.on("menu_opened", function() S.viceMenu = true end)
 vh.on("menu_closed", function() S.viceMenu = false end)
 vh.on("manualgears:plugin", function(_, v)
-  local first = S.plugin ~= true
+  local first, was = S.plugin ~= true, S.hooked
   local info = type(v) == "table" and v or {}
   S.plugin, S.pluginInfo, S.hooked = true, info, info.hooked == true
+  if not first and S.hooked and not was then vh.log(TAG .. ": the shift buttons are kept from the game") end
   if first then
     local build = type(info.build) == "string" and " " .. info.build or ""
     vh.log(TAG .. ": ManualGears.asi" .. build .. " is there" ..
@@ -1444,6 +1410,9 @@ vh.on("manualgears:cap_refused", function() S.capRefused = true end)
 -- its HID reports): nothing can keep the buttons from it.
 vh.on("manualgears:buttons", function(_, v)
   if type(v) ~= "table" or type(v.kept) ~= "number" then return end
+  -- the plugin counts the game's reads only from its own hook: so it is hooked (whatever its first hello said, which
+  -- can come before it hooked and reach this mod after)
+  if (tonumber(v.reads) or 0) > 0 then S.hooked = true end
   if v.kept > 0 then
     S.buttonsReach = true
   elseif (S.padShifts or 0) >= 4 and S.buttonsReach == nil then
