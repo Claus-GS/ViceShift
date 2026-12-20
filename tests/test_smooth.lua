@@ -6,11 +6,13 @@ local C = dofile("tests/support/camsim.lua")
 
 -- Drives DRIVE for FRAMES frames. Returns the world and how uneven the view's turning was (the rms and the 95th
 -- percentile of each frame's turn against the frames round it, as shares) and the shake of its height (m).
+local WORLD = H.with({drift_cam = true, cam_ride_with_car = false})
 local function drive(opts, how, frames, warm)
   fake.reset()
   opts.config = opts.config or H.with({drift_cam = true})
   local g = C.world(H, opts)
   fake.enter(g.car)
+  g.st.steady = true
   for _ = 1, frames or 900 do g.frame(how) end
   local _, p95, n, _, rms = g.uneven(warm or 130)
   local shake = g.shake(warm or 130)
@@ -45,21 +47,77 @@ test("each blend lasts a whole number of frames, and fewer while the view turns 
     ok(math.abs((b[i].frame - b[i - 1].frame) - b[i - 1].dur / 23.4) < 0.6, "the next starts as the last ends")
   end
   local slow = b[#b].dur
-  g = drive({skip = 0, jitter = 0}, C.circle(2, 6, 60))
+  g = drive({skip = 0, jitter = 0, config = WORLD}, C.circle(2, 6, 60))  -- (carried with the car it hardly blends)
   b = g.st.blends
   ok(b[#b].dur < slow * 0.6, "a spin's blends are shorter: " .. b[#b].dur .. " against " .. slow)
 end)
 
-test("the car's body never moves the view: a soft car and a stiff low one give the same steady height", function()
-  local _, _, _, _, soft = drive({}, C.body(C.circle(8, 9, 30), 2.0, 0.15))
-  local _, _, _, _, stiff = drive({ride = 0.30}, C.body(C.circle(4, 7, 40), 0.8, 0.5))
-  ok(soft < 0.002 and stiff < 0.002, string.format("height shake: soft %.4f m, stiff %.4f m", soft, stiff))
+test("at drift speeds the car's body never moves the view: the camera is steady in the world's axes", function()
+  local g, _, _, _, soft = drive({}, C.body(C.circle(8, 9, 30), 2.0, 0.15))
+  ok(g.st.camRel[g.st.active] == false, "in the world's axes")
+  ok(soft < 0.002 and g.sway(130) < 0.002, string.format("height: shake %.4f m, sway %.4f m", soft, g.sway(130)))
 end)
 
-test("cam_ride_with_car (config only) carries the camera with the car when slow, body and all", function()
-  local _, _, _, _, shake = drive({config = H.with({drift_cam = true, cam_ride_with_car = true})},
-    C.body(C.circle(4, 7, 40), 0.8, 0.5))
-  ok(shake > 0.01, "the body's shake reaches the view: " .. shake)
+test("a slow turn and a donut are carried with the car, and a leaning body is levelled out of the view", function()
+  for name, how in pairs({donut = function() return C.circle(4, 7, 40) end,
+                          slow = function() return C.circle(15, 5, 0) end}) do
+    local plain = drive({noLevel = true}, C.body(how(), 2.0, 0))  -- (the game doesn't give the offset: as it was)
+    local g = drive({}, C.body(how(), 2.0, 0))
+    ok(g.st.camRel[g.st.active] == true, name .. ": riding with the car")
+    ok(plain.sway(130) > 0.1, name .. ": unlevelled, two degrees of lean move the view: " .. plain.sway(130))
+    ok(g.sway(130) < plain.sway(130) / 5, string.format("%s: levelled, at least five times less: %.4f m against %.4f m",
+      name, g.sway(130), plain.sway(130)))
+    eq(g.st.touchedShowing, 0, name .. ": and the camera that shows is never touched for it")
+  end
+end)
+
+test("what a body shakes quicker than ten times a second still reaches a camera carried with the car", function()
+  -- (the showing camera can't be moved each frame: that grains the picture. The levelling mustn't make it worse)
+  local _, _, _, _, plain = drive({noLevel = true}, C.body(C.circle(4, 7, 40), 0.8, 0.5))
+  local _, _, _, _, level = drive({}, C.body(C.circle(4, 7, 40), 0.8, 0.5))
+  ok(level > 0.01 and level < plain * 1.35, string.format("height shake %.4f m against %.4f m", level, plain))
+end)
+
+test("cam_ride_with_car = false (config only) keeps the camera in the world's axes: no body, slow or fast", function()
+  local g, _, _, _, shake = drive({config = WORLD}, C.body(C.circle(4, 7, 40), 0.8, 0.5))
+  ok(g.st.camRel[g.st.active] == false, "in the world's axes in a donut too")
+  ok(shake < 0.002, "nothing of the body reaches the view: " .. shake)
+end)
+
+-- how many handovers came more than three quarters of a frame after the last blend's end, the frames the mod wasn't
+-- run on just before them not counted (those can't be helped), and how many handovers there were
+local function late(g)
+  local b, n, all = g.st.blends, 0, 0
+  for i = 20, #b do
+    local by = (b[i].at - (b[i - 1].at + b[i - 1].dur)) / g.ft - b[i].missed
+    if by < 3 then  -- (longer: the camera rested)
+      all = all + 1
+      if by > 0.75 then n = n + 1 end
+    end
+  end
+  return n, all
+end
+
+test("frames the mod isn't run on are counted: the clock keeps time and blends aren't handed over late", function()
+  for _, miss in ipairs({0.05, 0.3}) do
+    for _, noTimer in ipairs({false, true}) do
+      local what = string.format("%d %% of frames missed%s", miss * 100, noTimer and ", no game timer" or "")
+      local g, rms = drive({miss = miss, noTimer = noTimer, config = WORLD}, C.circle(8, 9, 30), 1200)
+      ok(g.missedAll > 1200 * miss * 0.6, what .. ": frames were missed: " .. g.missedAll)
+      ok(not g.w.logged("doesn't keep time here"), what .. ": the game's frame time is kept to")
+      local n, all = late(g)
+      ok(all > 100 and n <= all * 0.04, string.format("%s: %d of %d handovers late", what, n, all))
+      if miss < 0.1 then ok(rms < 0.13, what .. ": the view turns evenly: " .. rms) end
+    end
+  end
+end)
+
+test("a donut carried with the car turns evenly however many frames the mod misses", function()
+  local _, world = drive({miss = 0.3, config = WORLD}, C.circle(4, 7, 40), 1200)
+  local g, rms, p95 = drive({miss = 0.3}, C.circle(4, 7, 40), 1200)
+  ok(g.st.camRel[g.st.active] == true, "riding with the car")
+  ok(rms < 0.03 and p95 < 0.05, string.format("rms %.3f, p95 %.3f", rms, p95))
+  ok(world > rms * 5, string.format("in the world's axes it can't be: rms %.3f", world))
 end)
 
 test("without the game's frame time the blends go by the game's timer, and are still even", function()

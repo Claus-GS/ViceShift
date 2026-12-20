@@ -160,6 +160,16 @@ clock: 15.6 ms, so by it a 23 ms frame is 15, 16, 31 or 32 ms long. `frameClock`
 there or is over 8 % out, it goes by the game's timer (whole milliseconds), and failing that by `vh.ticks()` alone;
 ViceHook.log says when. The mod's speeds, the spring and the nose's turning rate all run on this clock too.
 
+*Frames the mod isn't run on.* The game draws frames without running the mod: one in twenty in the recordings, one
+in three in a donut (the frame counter steps by two or three between ticks). The frame time is only the last
+frame's, so counted alone the clock lost each of those frames, the next blend was handed over a frame late and the
+view stood still for a frame. The clock now counts the frames since the last tick (the game's timer against the
+frame time, or without the timer the game's frame counter) and takes the timer's step for a tick that spans more
+than one. In the stand-in, with one frame in twenty missed, the handovers that came late for no reason fell from 29
+in a hundred to 1, and the view's unevenness from 19 % to 8 to 12 %. A handover whose own frame is missed is
+still a frame late: nothing in the world's axes can help that, which is why slow turns and donuts are carried with
+the car (below).
+
 **The same view on every car.** Three things used to differ from car to car, and no longer do:
 
 - *The height.* An attached camera's offset is from the car's middle, which sits 0.29 m above the road on a low car
@@ -167,15 +177,27 @@ ViceHook.log says when. The mod's speeds, the spring and the nose's turning rate
   to the nearest 5 cm), and the camera and the point it looks at are both moved by the difference from 0.45 m, so
   they are the same height above the road on every car. It is remembered for each model (`store.json`, `ride`), so a
   car known already has its camera in place from the first frame.
-- *The body.* At first the camera was carried in the car's own axes below about 30 km/h (through slow turns and
-  donuts), which also carried the body's pitch and roll into the view: about a centimetre of height at the camera for
-  every twitch of the suspension, twice as much on a stiff low car as on a soft one. The camera now always stays in
-  the world's axes. `cam_ride_with_car = true` (config.lua only) brings the old way back.
+- *The body.* Below about 30 km/h the camera is carried in the car's own axes where its aim turns with the car
+  (through slow turns and donuts): the game then carries it every frame it draws, whether the mod ran on that frame
+  or not, which a blend in the world's axes can't match when a donut's blends are three frames long and one frame in
+  three is missed (in the stand-in: 0.2 % uneven carried, 25 % in the world's axes). But the car's axes lean with its
+  body, about a centimetre of height at the camera for every tenth of a degree, and bodies lean differently from car
+  to car. So a camera riding with the car is attached where the same offset would be in a level car turned the same
+  way (`levelOffset`): the mod works that point out in the world and asks the game for it in the car's axes
+  (`GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS`, the game's own reading of the lean), a little ahead of the lean's
+  movement. A camera that shows can't be touched, so this happens as a camera is attached, before the blend to it;
+  a resting camera's lean is looked at ten times a second, and once it has moved the camera 1.5 cm the view is
+  blended over to the other camera, attached afresh. In the stand-in a slow two-degree lean moves the view seven to
+  nine times less than unlevelled. What a body shakes quicker than that still reaches the view, as much as it did
+  (it can't be taken out without moving the showing camera every frame, which grains the picture).
+  `cam_ride_with_car = false` (config.lua only) keeps the camera in the world's axes at every speed, where nothing
+  of the body reaches it.
 - *The gears* (above).
 
 **What the recordings show.** `cam_debug = true` writes thirty seconds a car to `camdebug-<car>.csv`: the car, the
 camera, the view the game drew, the clock and each blend's start. From six of them (three cars, GTA VI 1.0.2.1 under
-VODKA): the mod runs once a game frame, about 23 ms; the blend is linear; over 219 handovers the view's extra turn
+VODKA): the mod runs about once a game frame, about 23 ms (later ones showed the frames it misses); the blend is
+linear; over 219 handovers the view's extra turn
 was 0.65 to 1.0 of a frame's turn for each frame the next blend was asked early, with nothing left over at zero,
 which is the jump described above; and a third of the handovers were half a frame to a frame and a half early.
 `tests/support/camsim.lua` is a stand-in for the game's cameras built on those numbers, and `tests/test_smooth.lua`

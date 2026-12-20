@@ -64,9 +64,15 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   a deadzone, so its noise doesn't shake the view.
 - **Every car feels the same.** Every car gets the same gears (6th to 247 km/h: 64, 108, 147, 182, 215, 247), not
   gears spread over its own top speed; a faster car runs on in top gear. The drift camera sits the same height above
-  the road on a low car as on a tall one (each model's ride height is measured once and remembered), and it no longer
-  rides with the car's body in slow turns and donuts, which carried each car's own pitch and roll into the view.
+  the road on a low car as on a tall one (each model's ride height is measured once and remembered). In slow turns
+  and donuts it is carried turning with the car, as before, but with the body's lean taken out as it is attached, so
+  a soft car and a stiff one give the same view.
   There are no settings for any of this.
+- **The drift camera keeps time through frames the mod isn't run on.** The game draws about one frame in twenty
+  without running the mod (one in three in a donut). The camera's clock lost those frames, so the next swing was
+  handed over a frame late and the view stood still for a frame: a twitch, most at low speed where swings are
+  short. The clock now counts them. Slow turns and donuts are carried by the game itself, every frame, so they are
+  smooth however many frames the mod misses.
 - **The gear panel**: the rev bar's track is tinted where amber and red begin, so the shift point is in sight before
   the needle gets there; the gear's number swells for a moment on a shift; the bar no longer blinks in the top gear
   (there is nothing to shift to); a thin outline. The menu lists each gear's top speed, so the gear sliders show what

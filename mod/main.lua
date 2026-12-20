@@ -85,9 +85,10 @@ local DEFAULTS = {
                              -- "prop": rides on a hidden prop moved round the car; "fixed": no swing
   cam_third = false,         -- config only, an experiment: a third camera, so that one blend can hand over to the
                              -- next at any moment without the view jumping (untried in the game)
-  cam_ride_with_car = false, -- config only: below about 30 km/h, carry the camera in the car's own axes through slow
-                             -- turns and donuts (as at first). It then takes the body's pitch and roll, which differ
-                             -- from car to car, so it is off
+  cam_ride_with_car = true,  -- config only: below about 30 km/h the camera is carried turning with the car through
+                             -- slow turns and donuts (the game carries it every frame, so it is smooth whatever the
+                             -- mod's frames do), the body's lean taken out so every car gives the same view. false:
+                             -- always steady in the world's axes
   hud = true,
   units = "kmh",             -- "kmh" or "mph"
   hud_x = 0.80,              -- the panel's top left corner, 0 to 1 of the screen
@@ -545,12 +546,37 @@ end
 -- cam_third (config only, an experiment): a third camera is put where the view is at that moment (between the two
 -- of the blend under way, as far along as the blend is), and the next blend starts from it: then nothing jumps
 -- however early the blend is asked for, and each is asked for a frame before its end.
+--
+-- A camera riding with the car (its offset in the car's own axes) is carried by the game every frame it draws,
+-- whether the mod ran on that frame or not: a donut or a slow turn stays smooth through frames the mod misses, where
+-- blends in the world's axes (three frames long at a donut's turning) can't be handed over in time. But the car's
+-- axes lean with its body, and bodies lean differently from car to car. So such a camera is attached where the
+-- same offset would be in a level car turned the same way: the mod works out that point in the world and asks the
+-- game for it in the car's axes (GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS: the game's own reading of the body's
+-- lean, no guess about its angles). A camera that shows is never touched (that grains the picture), so the lean is
+-- taken out when a camera is attached, before it is blended to; while the camera rests, the lean is looked at ten
+-- times a second, and once it has moved the camera LEVEL_EPS the view is blended over to the other camera, attached
+-- afresh. What the body does quicker than that still reaches the view.
+local LEVEL_EPS = 0.015  -- metres
+local LEVEL_MS = 100     -- how often a resting camera's lean is looked at, and about how long that blend takes
+local LEVEL_AHEAD = 50   -- ms: the camera is attached for where the lean will be this much later
+local function levelOffset(car, pos, nose, off)
+  if not pos then return off end
+  local sn, cn = math.sin(nose), math.cos(nose)
+  local o = try("ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS", car,
+    {x = pos.x + off.x * sn + off.y * cn, y = pos.y - off.x * cn + off.y * sn, z = pos.z + off.z})
+  if type(o) ~= "table" or type(o.x) ~= "number" or type(o.y) ~= "number" or type(o.z) ~= "number" then return off end
+  local far = math.sqrt((o.x - off.x) ^ 2 + (o.y - off.y) ^ 2 + (o.z - off.z) ^ 2)
+  if far ~= far or far > 1.5 then return off end  -- (15 degrees of lean at 5.5 m) on its side or its roof: as it is
+  return o
+end
+
 local function blendDue()
   local R = S.ring
   return not R or S.clock >= R.endAt - S.frameMs * (R.cams[3] and 1.25 or 0.5)
 end
 
-local function blendTick(car, yaw, nose, noseEnd, now, rest, rigid, cut, ms)
+local function blendTick(car, yaw, nose, noseEnd, now, rest, rigid, cut, ms, pos)
   local R = S.ring
   if not R then
     local off, rel = ringOffset(yaw, nose, rigid)
@@ -567,7 +593,8 @@ local function blendTick(car, yaw, nose, noseEnd, now, rest, rigid, cut, ms)
     try("CAM::RENDER_SCRIPT_CAMS", true, false, 0, true, false, 0)
     local phi, z = wrap(yaw - nose), aimAt().z
     S.ring = {cams = {c1, c2, c3}, yaw = {yaw, yaw, yaw}, phi = {phi, phi, phi}, rel = {rel, rel, rel},
-      off = {off, off, off}, aimZ = {z, z, z}, active = 1, from = 2, endAt = 0, startAt = 0, dur = 1,
+      off = {off, off, off}, att = {off, off, off}, aimZ = {z, z, z}, active = 1, from = 2, endAt = 0, startAt = 0,
+      dur = 1,
       d = cfg.cam_distance, h = camH(), carAxes = false, checks = 0}
     S.cam, S.camFov, S.camCheckAt = c1, cfg.cam_fov, now + 1500
     vh.log(TAG .. ": drift camera on")
@@ -585,7 +612,30 @@ local function blendTick(car, yaw, nose, noseEnd, now, rest, rigid, cut, ms)
   else
     apart = wrap(yaw - R.yaw[a])
   end
-  if rest and math.abs(apart) < (rel and REST_CAR or REST) and not changed and not cut then return false end
+  local resting = rest and math.abs(apart) < (rel and REST_CAR or REST) and not changed and not cut
+  -- where it is attached: the offset itself, or riding with the car, the same place with the body's lean taken out
+  local att = off
+  if rel and (not resting or S.clock - (R.levelAt or 0) >= LEVEL_MS) then
+    att = levelOffset(car, pos, nose, off)
+    -- the lean goes on while the blend runs: the camera is attached for where the lean will be a little later (as
+    -- fast as it moved since the last look, if that was just now)
+    local cx, cy, cz, was = att.x - off.x, att.y - off.y, att.z - off.z, R.lean
+    R.lean = {x = cx, y = cy, z = cz, at = S.clock}
+    if was and att ~= off and S.clock - was.at > 30 and S.clock - was.at < 400 then
+      local k = LEVEL_AHEAD / (S.clock - was.at)
+      att = {x = att.x + (cx - was.x) * k, y = att.y + (cy - was.y) * k, z = att.z + (cz - was.z) * k}
+    end
+    R.levelAt = S.clock
+    if resting then  -- has the lean moved the resting camera? (what was taken out then, against what would be now)
+      local o, t = R.off[a], R.att[a]
+      local dx, dy, dz = (att.x - off.x) - (t.x - o.x), (att.y - off.y) - (t.y - o.y), (att.z - off.z) - (t.z - o.z)
+      if dx * dx + dy * dy + dz * dz > LEVEL_EPS * LEVEL_EPS then
+        resting = false
+        ms = math.floor(clamp(math.floor(LEVEL_MS / S.frameMs + 0.5), 3, 24) * S.frameMs + 0.5)
+      end
+    end
+  end
+  if resting then return false end
   local aimed = aimAt()
   local function aim(i, z)  -- each camera is re-aimed as it's next used (the ride height came in): then all match
     if R.aimZ[i] ~= z then
@@ -602,19 +652,22 @@ local function blendTick(car, yaw, nose, noseEnd, now, rest, rigid, cut, ms)
     local s, o1, o2 = 6 - a - f, R.off[f], R.off[a]
     p = math.max(p, 0)
     local at = {x = o1.x + (o2.x - o1.x) * p, y = o1.y + (o2.y - o1.y) * p, z = o1.z + (o2.z - o1.z) * p}
-    try("CAM::ATTACH_CAM_TO_ENTITY", R.cams[s], car, at, R.rel[a])
+    local t1, t2 = R.att[f], R.att[a]
+    local atAtt = {x = t1.x + (t2.x - t1.x) * p, y = t1.y + (t2.y - t1.y) * p, z = t1.z + (t2.z - t1.z) * p}
+    try("CAM::ATTACH_CAM_TO_ENTITY", R.cams[s], car, atAtt, R.rel[a])
     aim(s, R.aimZ[f] + (R.aimZ[a] - R.aimZ[f]) * p)
-    R.off[s], R.rel[s], R.yaw[s], R.phi[s] = at, R.rel[a], R.yaw[a], R.phi[a]
+    R.off[s], R.att[s], R.rel[s], R.yaw[s], R.phi[s] = at, atAtt, R.rel[a], R.yaw[a], R.phi[a]
     from = s
   end
-  try("CAM::ATTACH_CAM_TO_ENTITY", R.cams[b], car, off, rel)
+  try("CAM::ATTACH_CAM_TO_ENTITY", R.cams[b], car, att, rel)
   aim(b, aimed.z)
   if cut then
     try("CAM::SET_CAM_ACTIVE", R.cams[b], true)
   else
     try("CAM::SET_CAM_ACTIVE_WITH_INTERP", R.cams[b], R.cams[from], ms, 0, 0)
   end
-  R.yaw[b], R.phi[b], R.rel[b], R.off[b], R.active, R.from = yaw, wrap(yaw - noseEnd), rel, off, b, from
+  R.yaw[b], R.phi[b], R.rel[b], R.off[b], R.att[b] = yaw, wrap(yaw - noseEnd), rel, off, att
+  R.active, R.from = b, from
   R.startAt, R.dur, R.endAt = S.clock, math.max(ms, 1), cut and S.clock or S.clock + ms
   R.d, R.h = cfg.cam_distance, camH()
   S.cam = R.cams[b]
@@ -825,10 +878,11 @@ local function camTick(car, pos, fv, dt, pad, now)
     else
       sw.y, sw.v = spring(sw.y, sw.v, tw, k, dt)
     end
-    -- The camera stays steady in the world's axes, so nothing of the car's body (its pitch and roll, which differ
-    -- from car to car) reaches the view. With cam_ride_with_car (config only), below about 30 km/h it is carried in
-    -- whichever frame its aim moves least in, as at first: turning with the car through a slow turn, a donut or at a
-    -- crawl; steady in the world where the car turns under the aim, and always at drift speeds.
+    -- Below about 30 km/h the camera is carried in whichever frame its aim moves least in: turning with the car
+    -- through a slow turn, a donut or at a crawl (the game carries it every frame it draws, whether the mod ran on
+    -- that frame or not; the body's lean is taken out as it is attached: levelOffset); steady in the world where the
+    -- car turns under the aim, and always at drift speeds. cam_ride_with_car = false (config only) keeps it steady
+    -- in the world throughout.
     local wr, rr = math.abs(sw.v), math.abs(sw.v - (S.noseRate or 0))
     if not cfg.cam_ride_with_car then
       S.carFrame = false
@@ -859,7 +913,7 @@ local function camTick(car, pos, fv, dt, pad, now)
       aim = wrap(around + clamp(wrap(aim - around), -reach, reach))
     end
     local blended = blendTick(car, aim, nose, noseEnd, now, rigid and rr < REST_SPEED * 3 or wr < REST_SPEED,
-      rigid, cut, ms)
+      rigid, cut, ms, pos)
     ringAxesCheck(pos, nose)
     if not S.ring then return end
     if S.camFov ~= cfg.cam_fov then  -- changed in the menu: once, on both
@@ -1980,11 +2034,17 @@ end
 -- 32 ms long: too rough to time a camera's blends by, or to work out a turning speed. The game's own frame time is
 -- exact, and it is the time the game's blends run on, so the clock (S.clock, ms) is the sum of those. Only spans of
 -- it are used, so it needn't agree with vh.ticks() to the millisecond: it is checked against it over every 240
--- frames instead. A source that isn't there, or is over 8 % out over those frames, isn't used for the next 240:
--- then the game's timer (whole ms) is, and failing that vh.ticks() alone: rougher, never wrong. A frame that
--- vh.ticks() says took far longer or shorter than the source does (a frame the mod didn't see, a hitch) is taken
--- from vh.ticks(). Returns the frame's length in seconds; S.frameMs is the usual frame's length (frames far from it
--- count for little: one long frame isn't a trend).
+-- ticks instead. A source that isn't there, or is over 8 % out over those ticks, isn't used for the next 240:
+-- then the game's timer (whole ms) is, and failing that vh.ticks() alone: rougher, never wrong.
+--
+-- The game draws frames the mod isn't run on (recorded: one in twenty, one in three in a donut), and the frame time
+-- is only the last frame's: counted alone, the clock lost each of those frames, the next blend was handed over a
+-- frame late and the view stood still for a frame. So the frames since the last tick are counted: by the game's
+-- timer against the frame time, or without the timer by the game's frame counter. A tick that spans more than one
+-- frame takes the timer's step (or the frame time, times the frames); one that spans more than six (a pause, a
+-- loading hitch) takes vh.ticks()'s and isn't judged by. A frame that vh.ticks() says took far longer or shorter
+-- than the source does is taken from vh.ticks() too. Returns the tick's length in seconds; S.frameMs is the usual
+-- single frame's length (frames far from it count for little: one long frame isn't a trend).
 local CLOCK_BY = {"the game's frame time", "the game's timer", "ViceHook's clock"}
 local function frameClock(now)
   local step = S.lastNow and now - S.lastNow or 1000 / 60
@@ -1995,15 +2055,28 @@ local function frameClock(now)
   local gms = type(gt) == "number" and type(S.lastGt) == "number" and gt - S.lastGt or nil
   S.lastGt, S.frameTime, S.gameMs = gt, ft, gms
   if ft and (ft <= 2 or ft >= 250) then ft = nil end
-  if gms ~= 0 then  -- (the game's timer stands still in the pause menu: nothing to judge by)
-    if gms and (gms <= 2 or gms >= 250) then gms = nil end
+  local paused = gms == 0  -- (the game's timer stands still in the pause menu: nothing to judge by)
+  if gms and (gms <= 2 or gms >= 250) then gms = nil end
+  -- the frames the game drew since the last tick
+  local frames = 1
+  if ft and gms then
+    frames = math.max(1, math.floor(gms / ft + 0.5))
+  elseif ft and type(gt) ~= "number" then
+    local fc = try("MISC::GET_FRAME_COUNT")
+    if type(fc) == "number" and type(S.lastFc) == "number" and fc > S.lastFc then frames = fc - S.lastFc end
+    S.lastFc = fc
+  end
+  local gap = frames > 6
+  -- what the frame time makes of this tick
+  local byFt = ft and (frames == 1 and ft or (gms and math.abs(gms - step) <= 24 and gms) or ft * frames)
+  if not paused and not gap then
     local w = S.clockSums
     w.n, w.ticks = w.n + 1, w.ticks + step
-    if ft then w.ft, w.ftN = w.ft + ft, w.ftN + 1 end
-    if gms then w.gm, w.gmN = w.gm + gms, w.gmN + 1 end
+    if ft then w.ft, w.ftN, w.ftT = w.ft + ft * frames, w.ftN + 1, (w.ftT or 0) + step end
+    if gms then w.gm, w.gmN, w.gmT = w.gm + gms, w.gmN + 1, (w.gmT or 0) + step end
     if w.n >= 240 then
-      local function keepsTime(sum, n) return n >= w.n * 0.9 and math.abs(sum - w.ticks) < w.ticks * 0.08 end
-      local by = keepsTime(w.ft, w.ftN) and 1 or (keepsTime(w.gm, w.gmN) and 2 or 3)
+      local function keepsTime(sum, n, ticks) return n >= w.n * 0.9 and math.abs(sum - ticks) < ticks * 0.08 end
+      local by = keepsTime(w.ft, w.ftN, w.ftT or 0) and 1 or (keepsTime(w.gm, w.gmN, w.gmT or 0) and 2 or 3)
       if by ~= S.clockBy and S.clockSaid < 4 then
         S.clockSaid = S.clockSaid + 1
         vh.log(TAG .. ": " .. CLOCK_BY[S.clockBy] .. (by > S.clockBy and " doesn't keep time here" or
@@ -2013,12 +2086,16 @@ local function frameClock(now)
       S.clockSums = {n = 0, ticks = 0, ft = 0, ftN = 0, gm = 0, gmN = 0}
     end
   end
-  local ms = S.clockBy == 1 and ft or (S.clockBy == 2 and gms) or step
+  local ms = not gap and (S.clockBy == 1 and byFt or (S.clockBy == 2 and gms)) or step
   if math.abs(ms - step) > 24 then ms = step end
-  ms = clamp(ms, 1, 100)
+  ms = clamp(ms, 1, 250)
   S.clock = (S.clock or now) + ms
-  S.frameMs = clamp(S.frameMs + (clamp(ms, S.frameMs * 0.85, S.frameMs * 1.15) - S.frameMs) * 0.2, 5, 60)
-  return ms / 1000
+  if not gap then
+    local one = ms / frames
+    S.frameMs = clamp(S.frameMs + (clamp(one, S.frameMs * 0.85, S.frameMs * 1.15) - S.frameMs) * 0.2, 5, 60)
+  end
+  S.tickFrames = frames
+  return math.min(ms, 100) / 1000
 end
 
 vh.on_frame(function()

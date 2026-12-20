@@ -15,7 +15,9 @@ local function wrapDeg(a) return (a + 180) % 360 - 180 end
 -- H: tests/support/sim.lua. opts: the sim's, and frame (ms, 23.4), jitter (0.04: each frame up to 4 % off),
 -- quantum (ms the mod's clock steps in, 15.625; 0: exact), skip (the chance a frame takes twice as long, 0.01),
 -- wander (0: the frame time drifts up and down by this share every 4.4 s), noFrameTime (GET_FRAME_TIME gives 0),
--- frameTimeScale (1: GET_FRAME_TIME is this many times the truth).
+-- frameTimeScale (1: GET_FRAME_TIME is this many times the truth), miss (0: the chance that the game draws a frame
+-- without running the mod: its frame counter and timer go on, a blend goes on, and GET_FRAME_TIME on the next tick
+-- is only the last frame's), noTimer (vh.game_time isn't there).
 function C.world(H, opts)
   opts = opts or {}
   local w = H.sim(opts)
@@ -46,6 +48,16 @@ function C.world(H, opts)
     return {x = car.pos.x + x1 * f.y + y2 * f.x, y = car.pos.y - x1 * f.x + y2 * f.y, z = car.pos.z + z2}
   end
   g.place = place
+  -- a world point in the car's own axes, pitch and roll included (the other way round from place); opts.noLevel:
+  -- the game doesn't give it
+  N["ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS"] = function(_, at)
+    if opts.noLevel then return nil end
+    local f, p, r = st.fwd, st.pitch, st.roll
+    local dx, dy, z2 = at.x - car.pos.x, at.y - car.pos.y, at.z - car.pos.z
+    local x1, y2 = dx * f.y - dy * f.x, dx * f.x + dy * f.y
+    local oy, z1 = y2 * math.cos(p) + z2 * math.sin(p), -y2 * math.sin(p) + z2 * math.cos(p)
+    return {x = x1 * math.cos(r) - z1 * math.sin(r), y = oy, z = x1 * math.sin(r) + z1 * math.cos(r)}
+  end
   local function shown()  -- where the view is this frame
     local i = g.interp
     if i then
@@ -64,7 +76,7 @@ function C.world(H, opts)
     st.active, st.interps = to, (st.interps or 0) + 1
     g.interp = {to = to, from = from, t0 = g.T, dur = dur}
     st.blends = st.blends or {}
-    st.blends[#st.blends + 1] = {at = g.T, dur = dur, frame = g.frames}
+    st.blends[#st.blends + 1] = {at = g.T, dur = dur, frame = g.frames, missed = g.missedNow or 0}
     if st.rendering and st.rendering ~= 99 then st.rendering = to end
   end
   N["CAM::SET_CAM_ACTIVE"] = function(c, on)
@@ -89,13 +101,18 @@ function C.world(H, opts)
     if rnd() < g.skip then ft = ft * 2 end
     g.T, g.lastFt, g.frames = g.T + ft, ft, g.frames + 1
     if drive then drive(g, ft / 1000) end
-    fake.game_time = math.floor(g.T)
-    local now = g.quantum > 0 and math.floor(math.floor(g.T / g.quantum) * g.quantum) or math.floor(g.T + 0.5)
-    fake.frame_ms = math.max(0, now - fake.now)
-    local pad = fake.pad_state or {}
-    pad.rt, pad.lt = throttle or 0.6, 0
-    fake.pad_state = pad
-    fake.frame(1)
+    fake.game_time = not opts.noTimer and math.floor(g.T) or nil
+    if (opts.miss or 0) > 0 and rnd() < opts.miss then
+      g.missed, g.missedAll = (g.missed or 0) + 1, (g.missedAll or 0) + 1  -- drawn without the mod being run
+    else
+      local now = g.quantum > 0 and math.floor(math.floor(g.T / g.quantum) * g.quantum) or math.floor(g.T + 0.5)
+      fake.frame_ms = math.max(0, now - fake.now)
+      local pad = fake.pad_state or {}
+      pad.rt, pad.lt = throttle or 0.6, 0
+      fake.pad_state = pad
+      g.missedNow, g.missed = g.missed or 0, 0
+      fake.frame(1)
+    end
     local at, aimZ = shown()
     if at and st.rendering and st.rendering ~= 99 then
       local dx, dy = car.pos.x - at.x, car.pos.y - at.y
@@ -143,6 +160,15 @@ function C.world(H, opts)
     end
     if n == 0 then return 0, 0 end
     return math.sqrt(zh / n), math.sqrt(zt / n)
+  end
+  -- How far the view's height above the car wanders over FROM..TO, slow leaning included: its standard deviation (m).
+  function g.sway(from, to)
+    local s = g.seen
+    from, to = math.max(from or 5, 5), math.min(to or #s, #s)
+    local m, v = 0, 0
+    for k = from, to do m = m + s[k].h / (to - from + 1) end
+    for k = from, to do v = v + (s[k].h - m) ^ 2 / (to - from + 1) end
+    return math.sqrt(v)
   end
   return g
 end
@@ -195,14 +221,19 @@ function C.bends(speed, bend, period, slide)
 end
 
 -- The body's pitch and roll on top of a drive: a slow lean of LEAN degrees and a quick shake of SHAKE degrees (a
--- stiff, low car shakes more).
+-- stiff, low car shakes more). The shake is drawn from its own numbers, so that two runs lean and shake alike
+-- whatever else they do.
 function C.body(drive, lean, shake)
-  local t = 0
+  local t, seed = 0, 4711
+  local function rnd()
+    seed = (seed * 1103515245 + 12345) % 2147483648
+    return seed / 2147483648
+  end
   return function(g, dt)
     drive(g, dt)
     t = t + dt
-    g.st.pitch = math.rad(lean) * math.sin(t * 2.1) + math.rad(shake) * (g.rnd() * 2 - 1)
-    g.st.roll = math.rad(lean) * math.cos(t * 1.3) + math.rad(shake) * (g.rnd() * 2 - 1)
+    g.st.pitch = math.rad(lean) * math.sin(t * 2.1) + math.rad(shake) * (rnd() * 2 - 1)
+    g.st.roll = math.rad(lean) * math.cos(t * 1.3) + math.rad(shake) * (rnd() * 2 - 1)
   end
 end
 
