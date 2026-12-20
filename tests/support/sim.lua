@@ -85,13 +85,25 @@ function H.sim(opts)
 
   -- cameras
   local nextCam = 7
-  N["CAM::CREATE_CAMERA_WITH_PARAMS"] = function(_, at, _, fov)
+  N["CAM::CREATE_CAMERA_WITH_PARAMS"] = function(_, at, _, fov, active)
     local id = nextCam
     nextCam = nextCam + 1
     st.cams[#st.cams + 1] = id
-    st.alive[id], st.camAt, st.fov, st.active = true, at, fov, id
+    st.alive[id], st.camAt, st.fov = true, at, fov
+    if active then st.active = id end
     return id
   end
+  -- the game blends from one camera to the other; here it is there at once
+  N["CAM::SET_CAM_ACTIVE_WITH_INTERP"] = function(to)
+    st.active, st.interps = to, (st.interps or 0) + 1
+    if st.rendering and st.rendering ~= 99 then st.rendering = to end
+  end
+  N["CAM::SET_CAM_ACTIVE"] = function(c, on) if on then st.active = c end end
+  N["CAM::IS_CAM_INTERPOLATING"] = function() return false end
+  st.camOffs = {}
+  -- what a script did to the camera that shows (that makes the game take each frame for a cut: DLSS grain)
+  st.touchedShowing = 0
+  local function touch(c) if st.steady and c == st.rendering then st.touchedShowing = st.touchedShowing + 1 end end
   N["CAM::DOES_CAM_EXIST"] = function(c) return st.alive[c] == true end
   N["CAM::RENDER_SCRIPT_CAMS"] = function(on)
     if on then st.rendering = st.active else st.rendering, st.renderOffs = nil, st.renderOffs + 1 end
@@ -99,11 +111,14 @@ function H.sim(opts)
   N["CAM::IS_CAM_RENDERING"] = function(c) return st.rendering == c end
   N["CAM::IS_GAMEPLAY_CAM_RENDERING"] = function() return st.rendering == nil end
   N["CAM::DESTROY_CAM"] = function(c) st.alive[c], st.destroyed = nil, st.destroyed + 1 end
-  N["CAM::SET_CAM_FOV"] = function(_, f) st.fov, st.fovSets = f, st.fovSets + 1 end
-  N["CAM::SET_CAM_COORD"] = function() st.camMoved = true end
-  N["CAM::ATTACH_CAM_TO_ENTITY"] = function(_, e, off)
+  N["CAM::SET_CAM_FOV"] = function(c, f) touch(c) st.fov, st.fovSets = f, st.fovSets + 1 end
+  N["CAM::SET_CAM_COORD"] = function(c) touch(c) st.camMoved = true end
+  N["CAM::SET_CAM_ROT"] = function(c) touch(c) end
+  N["CAM::POINT_CAM_AT_COORD"] = function(c) touch(c) end
+  N["CAM::ATTACH_CAM_TO_ENTITY"] = function(c, e, off)
+    touch(c)
     st.camAttaches = st.camAttaches + 1
-    if e == car then st.camOff, st.camOnProp = off, false else st.camOnProp = true end
+    if e == car then st.camOff, st.camOnProp, st.camOffs[c] = off, false, off else st.camOnProp = true end
   end
   N["ENTITY::ATTACH_ENTITY_TO_ENTITY"] = function(_, _, _, off)
     st.propOff, st.propAttaches = off, st.propAttaches + 1
@@ -112,7 +127,7 @@ function H.sim(opts)
   N["ENTITY::DETACH_ENTITY"] = function() st.propDetached = st.propDetached + 1 end
   -- where the game puts the camera: its offset read in the car's own axes (x right, y ahead)
   function st.placed()
-    local o = st.camOnProp and st.propOff or st.camOff
+    local o = st.camOnProp and st.propOff or (st.rendering and st.camOffs[st.rendering]) or st.camOff
     if not o then return nil end
     local f = st.fwd
     return {x = car.pos.x + o.x * f.y + o.y * f.x, y = car.pos.y - o.x * f.x + o.y * f.y, z = car.pos.z + o.z}
@@ -194,6 +209,12 @@ function H.sim(opts)
   function w.has(s) return w.text(function(d) return type(d.text) == "string" and d.text:find(s, 1, true) end) end
   function w.gear() local d = w.text(function(d) return d.font == 2 and d.align == 0 end) return d and d.text end
   function w.kmh() return st.speed * 3.6 end
+  function w.count(pattern)
+    local n = 0
+    for _, l in ipairs(fake.logs) do if tostring(l):find(pattern, 1, true) then n = n + 1 end end
+    return n
+  end
+  function w.starts() return w.count("drift camera on") end
   function w.logged(pattern)
     for _, l in ipairs(fake.logs) do if tostring(l):find(pattern, 1, true) then return true end end
     return false

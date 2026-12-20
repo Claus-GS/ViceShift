@@ -58,7 +58,8 @@ local DEFAULTS = {
   cam_distance = 5.5,        -- metres behind
   cam_height = 1.6,          -- metres up
   cam_fov = 62.0,            -- field of view, degrees
-  cam_method = "prop",       -- "prop": rides on a hidden prop the mod moves round the car (swings); "fixed": no swing
+  cam_method = "blend",      -- "blend": two cameras on the car, the game blends between them for the swing;
+                             -- "prop": rides on a hidden prop moved round the car; "fixed": no swing
   hud = true,
   units = "kmh",             -- "kmh" or "mph"
   hud_x = 0.80,              -- the panel's top left corner, 0 to 1 of the screen
@@ -76,7 +77,7 @@ local RANGES = {
   cam_distance = {2.5, 12}, cam_height = {0.5, 4}, cam_fov = {40, 100},
   hud_x = {0, 0.95}, hud_y = {0, 0.95}, hud_scale = {0.5, 2},
 }
-local CHOICES = {units = {kmh = true, mph = true}, cam_method = {prop = true, fixed = true}}
+local CHOICES = {units = {kmh = true, mph = true}, cam_method = {blend = true, prop = true, fixed = true}}
 
 -- What the menu changes, kept with vh.store on top of config.lua's values
 local MENU_KEYS = {
@@ -301,20 +302,24 @@ end
 -- Returns false when a native was refused (as can happen while the mod reloads).
 local function camOff(leaveRender)
   local clean = true
-  if S.cam then
-    local showing = true
-    if S.renderKnown then
-      local ok, r = call("CAM::IS_CAM_RENDERING", S.cam)
-      showing = not ok or r ~= false
+  local cams = S.ring and S.ring.cams or {S.cam}
+  if #cams > 0 then
+    local showing = not S.renderKnown
+    for _, c in ipairs(cams) do
+      if S.renderKnown then
+        local ok, r = call("CAM::IS_CAM_RENDERING", c)
+        local iok, i = call("CAM::IS_CAM_INTERPOLATING", c)
+        showing = showing or not ok or r ~= false or (iok and i == true)
+      end
     end
     if showing and not leaveRender then
       clean = call("CAM::RENDER_SCRIPT_CAMS", false, false, 0, true, false, 0) and clean
     end
-    clean = call("CAM::DESTROY_CAM", S.cam, false) and clean
+    for _, c in ipairs(cams) do clean = call("CAM::DESTROY_CAM", c, false) and clean end
   end
   if S.prop then clean = propGone(S.prop) and clean end
   S.cam, S.prop, S.propL, S.camYaw, S.camFov, S.camCheckAt, S.camFixed = nil, nil, nil, nil, nil, nil, false
-  S.camZ = nil
+  S.camZ, S.ring = nil, nil
   return clean
 end
 
@@ -356,6 +361,74 @@ local function newCam(car, at, on)
   return cam
 end
 
+-- ---- the blend camera (the default) ----
+-- Two cameras, both attached straight to the car, so the game carries them with it every frame it draws, with no lag
+-- and nothing moved by the mod while it shows. For the swing, the mod attaches the camera that isn't showing at the
+-- new angle round the car, and asks the game to blend to it over BLEND_MS (SET_CAM_ACTIVE_WITH_INTERP): the game
+-- moves the picture smoothly between the two, every frame.
+local BLEND_MS = 110
+local BLEND_STEP = math.rad(0.8)  -- the smallest change of angle worth a blend
+
+-- Where a camera sits for angle PHI round the car (radians, + is to the left of straight behind), in the car's axes.
+local function ringL(phi)
+  return {x = cfg.cam_distance * math.sin(phi), y = -cfg.cam_distance * math.cos(phi), z = cfg.cam_height}
+end
+
+local function ringCam(car, phi, active)
+  local cam = try("CAM::CREATE_CAMERA_WITH_PARAMS", vh.joaat("DEFAULT_SCRIPTED_CAMERA"), {x = 0, y = 0, z = 0},
+    {x = 0, y = 0, z = 0}, cfg.cam_fov, active, 2)
+  if type(cam) ~= "number" or cam < 0 then return nil end
+  try("CAM::ATTACH_CAM_TO_ENTITY", cam, car, ringL(phi), true)
+  try("CAM::POINT_CAM_AT_ENTITY", cam, car, {x = 0, y = 0, z = 0.7}, true)
+  return cam
+end
+
+-- Is one of the ring's cameras showing (or blending in)? nil when the game won't say.
+local function ringShowing()
+  local any, known = false, false
+  for _, c in ipairs(S.ring.cams) do
+    local ok, r = call("CAM::IS_CAM_RENDERING", c)
+    local iok, i = call("CAM::IS_CAM_INTERPOLATING", c)
+    if ok then known = true end
+    any = any or (ok and r == true) or (iok and i == true)
+  end
+  if not known then return nil end
+  return any
+end
+
+-- Returns true when a blend started this tick.
+local function blendTick(car, phi, now)
+  local R = S.ring
+  if not R then
+    local c1 = ringCam(car, phi, true)
+    local c2 = c1 and ringCam(car, phi, false)
+    if not c2 then
+      if c1 then call("CAM::DESTROY_CAM", c1, false) end
+      cfg.drift_cam = false
+      vh.notify(TAG .. ": the drift camera couldn't be made")
+      vh.log(TAG .. ": CREATE_CAMERA_WITH_PARAMS failed: the drift camera is off")
+      return false
+    end
+    try("CAM::RENDER_SCRIPT_CAMS", true, false, 0, true, false, 0)
+    S.ring = {cams = {c1, c2}, phi = {phi, phi}, active = 1, busyUntil = 0, d = cfg.cam_distance, h = cfg.cam_height}
+    S.cam, S.camFov, S.camCheckAt = c1, cfg.cam_fov, now + 1500
+    vh.log(TAG .. ": drift camera on")
+    return false
+  end
+  if now < R.busyUntil then return false end
+  local a = R.active
+  local iok, still = call("CAM::IS_CAM_INTERPOLATING", R.cams[a])
+  if iok and still == true and now < R.busyUntil + 500 then return false end  -- the game's blend isn't done
+  local changed = R.d ~= cfg.cam_distance or R.h ~= cfg.cam_height
+  if math.abs(wrap(phi - R.phi[a])) < BLEND_STEP and not changed then return false end
+  local b = 3 - a
+  try("CAM::ATTACH_CAM_TO_ENTITY", R.cams[b], car, ringL(phi), true)
+  try("CAM::SET_CAM_ACTIVE_WITH_INTERP", R.cams[b], R.cams[a], BLEND_MS, 0, 0)
+  R.phi[b], R.active, R.busyUntil, R.d, R.h = phi, b, now + BLEND_MS, cfg.cam_distance, cfg.cam_height
+  S.cam = R.cams[b]
+  return true
+end
+
 -- cam_debug: ten seconds of where the camera, the prop and the car are each tick, to camdebug.csv in the mod's
 -- folder, once the car moves at over 5 m/s. For finding where a judder comes from.
 local REC = nil
@@ -371,7 +444,8 @@ local function camRecord(now, dt, pos, fx, fy, L, moved, rx)
   local slide = math.deg(wrap(math.atan(S.vy, S.vx) - math.atan(fy, fx)))
   REC.lines[#REC.lines + 1] = string.format("%d,%.1f,%.2f,%.1f,%.2f,%.3f,%.3f,%d,%s,%s,%s", now - REC.from, dt * 1000,
     S.speed, slide, rx, L.x, L.y, moved and 1 or 0, rel(try("CAM::GET_CAM_COORD", S.cam)),
-    rel(try("CAM::GET_FINAL_RENDERED_CAM_COORD")), rel(try("ENTITY::GET_ENTITY_COORDS", S.prop, true)))
+    rel(try("CAM::GET_FINAL_RENDERED_CAM_COORD")),
+    S.prop and rel(try("ENTITY::GET_ENTITY_COORDS", S.prop, true)) or ",")
   if now - REC.from > 10000 then
     vh.write_file("camdebug.csv", table.concat(REC.lines, "\n") .. "\n")
     vh.log(TAG .. ": camdebug.csv written (" .. (#REC.lines - 1) .. " ticks)")
@@ -421,6 +495,38 @@ local function camTick(car, pos, fv, dt, pad, now)
   local W = {x = -dx * back, y = -dy * back, z = cfg.cam_height}  -- where the camera sits from the car, world axes
   local L = {x = W.x * fy - W.y * fx, y = W.x * fx + W.y * fy, z = W.z}  -- in the car's axes (x right, y ahead)
   local at = {x = pos.x + W.x, y = pos.y + W.y, z = pos.z + W.z}
+  if cfg.cam_method == "blend" then
+    if not S.ring and not camAllowed(now) then return end
+    local phi = clamp(wrap(look - nose), -1.2, 1.2)
+    local blended = blendTick(car, phi, now)
+    if not S.ring then return end
+    if S.camFov ~= cfg.cam_fov then  -- changed in the menu: once, on both
+      for _, c in ipairs(S.ring.cams) do try("CAM::SET_CAM_FOV", c, cfg.cam_fov) end
+      S.camFov = cfg.cam_fov
+    end
+    if cfg.cam_debug then camRecord(now, dt, pos, fx, fy, ringL(S.ring.phi[S.ring.active]), blended, rx) end
+    if S.camCheckAt and now > S.camCheckAt then
+      S.camCheckAt = nil  -- once: does the game say when this camera shows, and when its own does?
+      S.renderKnown, S.renderAt = ringShowing() == true, now
+      if S.gameplayKnown == nil and S.gameplayBefore then
+        local gok, g = call("CAM::IS_GAMEPLAY_CAM_RENDERING")
+        S.gameplayKnown = S.renderKnown and gok and g == false or false
+      end
+      vh.log(TAG .. ": drift camera showing; " .. (S.gameplayKnown and "cutscenes and other cameras are left alone"
+        or "the game doesn't say when its own camera shows, so the camera can't stand aside for cutscenes"))
+    elseif not S.camCheckAt and S.renderKnown and now - S.renderAt >= 500 then
+      S.renderAt = now
+      S.notShowing = ringShowing() == false and (S.notShowing or 0) + 1 or 0
+      if S.notShowing >= 2 then  -- another camera took over (a cutscene, the phone's camera): stand aside
+        S.notShowing = 0
+        camOff(true)
+        S.yielded, S.camWait = true, now + 1000
+        vh.log(TAG .. ": another camera took over: the drift camera stands aside" ..
+          (S.gameplayKnown and " until the game's own camera is back" or " until you next get in a car"))
+      end
+    end
+    return
+  end
   local swing = cfg.cam_method == "prop" and not S.propFailed
   if swing and S.prop then
     -- Stabilised: the camera's place is worked out in the world, level and with its height smoothed, so it doesn't
@@ -506,12 +612,19 @@ end
 local function cleanLeftovers()
   local lo = vh.kept("leftovers")
   if lo then vh.keep("leftovers", false) end
-  if type(lo) == "table" and type(lo.cam) == "number" then
-    local ok, exists = call("CAM::DOES_CAM_EXIST", lo.cam)
-    if ok and exists then
-      local rok, showing = call("CAM::IS_CAM_RENDERING", lo.cam)
-      if not rok or showing ~= false then call("CAM::RENDER_SCRIPT_CAMS", false, false, 0, true, false, 0) end
-      call("CAM::DESTROY_CAM", lo.cam, false)
+  local cams = type(lo) == "table" and (type(lo.cam) == "table" and lo.cam or {lo.cam}) or {}
+  local stopped = false
+  for _, c in ipairs(cams) do
+    if type(c) == "number" then
+      local ok, exists = call("CAM::DOES_CAM_EXIST", c)
+      if ok and exists then
+        local rok, showing = call("CAM::IS_CAM_RENDERING", c)
+        if not stopped and (not rok or showing ~= false) then
+          call("CAM::RENDER_SCRIPT_CAMS", false, false, 0, true, false, 0)
+          stopped = true
+        end
+        call("CAM::DESTROY_CAM", c, false)
+      end
     end
   end
   if HAS.owned then
@@ -1107,7 +1220,7 @@ vh.on("manualgears:buttons", function(_, v)
   end
 end)
 vh.on_unload(function()
-  local cam = S.cam
+  local cam = S.ring and S.ring.cams or S.cam
   local ok, clean = pcall(camOff)
   -- a reload can refuse natives here: what's left goes at the next start
   if not (ok and clean) then vh.keep("leftovers", {cam = cam or false}) end

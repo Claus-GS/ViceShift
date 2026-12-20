@@ -36,7 +36,8 @@ return {
   cam_distance = 5.5,        -- metres behind (2.5 to 12)
   cam_height = 1.6,          -- metres up (0.5 to 4)
   cam_fov = 62.0,            -- field of view (40 to 100)
-  cam_method = "prop",       -- "prop" (swings with the slide) or "fixed" (always straight behind)
+  cam_method = "blend",      -- "blend" (swings with the slide; the smoothest), "prop" (swings, on a hidden prop)
+                             -- or "fixed" (always straight behind)
 
   -- Keys and buttons (pad: b = Circle, x = Square, y = Triangle, a = Cross, lb = L1, rb = R1, ls = L3, rs = R3,
   -- up / down / left / right = the d-pad; "" for none)
