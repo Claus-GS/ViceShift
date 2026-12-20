@@ -21,20 +21,33 @@ VODKA and larp with ViceHook 0.24.0.
 `mod/main.lua`, `gearbox()`. Each gear's top speed is `vmax * (gear / gears) ^ spacing`, where `vmax` is
 `GET_VEHICLE_ESTIMATED_MAX_SPEED` (times `top_speed_scale`). Each frame the mod works out one number, the cap:
 
-1. **The limiter**: the gear's top speed, divided by how far the revs run ahead of the road speed in a slide
-   (`spin`: with the throttle in and the car sliding, the driven wheels turn faster than the car moves).
+1. **The limiter**: the gear's top speed. In a slide the revs run ahead of the road speed (`spin`: with the throttle
+   in and the car sliding, the driven wheels turn faster than the car moves), so the rev bar, the limiter's sound and
+   its buzz come sooner; the cap stays, so the wheels keep spinning. In race mode the cap in a slide is the gear's
+   top divided by `spin`, but never below the current speed: wheelspin on the limiter gains nothing, and isn't braked.
 2. **A downshift past the limit** (when over-rev protection is off): the cap comes down from the current speed at
    `downshift_braking` m/s per second, never all at once.
 3. **The bog**: in too high a gear the cap sits just above the current speed and lets it rise only as fast as the
    gear would pull, a share of how quickly this car speeds up in a good gear (measured as you drive).
 4. **The shift gap**: for `shift_time` after a shift the cap holds the speed.
 5. **Engine braking** (off by default): off the throttle the cap sits just below the current speed.
+6. **The clutch** (when on and held) overrides the rest: the cap comes down from where it was as a coasting car slows,
+   so the game's own drive, still pushing while the throttle is in, gains nothing.
 
-The smallest wins and goes to the plugin. Reversing and standing still on the brake have no cap.
+The smallest wins and goes to the plugin. Reversing and standing still on the brake have no cap (unless the clutch is
+held).
+
+**The clutch.** While it's held the rev bar follows the throttle alone, up to the limiter, and a shift has no gap of
+its own. When it's let out, the gap between the engine's revs and the wheels' (the road speed over the gear's top) sets
+a kick: the power goes up by `clutch_kick` times that gap and fades out over 0.4 s.
 
 **Low-gear torque.** The game's automatic would be in a higher gear at most speeds, so holding a short gear would
 otherwise feel weak. The mod raises the car's power (`SET_VEHICLE_CHEAT_POWER_INCREASE`) by how much shorter the
-chosen gear is than the one the automatic would use, up to `low_gear_torque`.
+chosen gear is than the one the automatic would use, up to `low_gear_torque`. Race mode leaves the game's own power.
+
+**The limiter's sound and buzz.** On the limiter with the throttle in, `limiter.wav` loops through `vh.audio` (one
+loop, started silent when first wanted and then faded up and down, so it comes in at once) and
+`PAD::SET_CONTROL_SHAKE` pulses the pad every 100 ms. The sound goes through Windows, not the game's mixer.
 
 **What's left.** The game's automatic still runs underneath. Its shifts are short dips in drive, and the engine sound
 follows its gear, not yours. Fixing that needs the gearbox's fields in the vehicle's memory, which nobody has mapped
@@ -79,7 +92,16 @@ A script camera that is moved, re-attached or has its field of view set every fr
 as a camera cut. DLSS then throws away its history every frame: the picture goes grainy and stutters. A camera that is
 attached once and left alone is clean.
 
-So the camera is made once, attached to a small prop (`prop_am_bag_clutch_01a`, made invisible and without
+**"blend" (the default).** Two cameras are attached to the car and pointed at it, and the one that isn't showing is
+moved to the swing's next place; then `SET_CAM_ACTIVE_WITH_INTERP` has the game blend to it over 200 ms. The next
+blend starts a frame before this one ends, so the swing never pauses. The offsets are in the world's axes
+(`ATTACH_CAM_TO_ENTITY` with `isRelative` false): the cameras follow the car's position but not its turning, so the
+view holds steady while the car swings in it. A check after the first blends compares where the camera is with both
+readings and goes over to the car's axes if the game reads it that way. The look direction follows a critically
+damped spring (stiffness `cam_lag`, solved exactly, so it can't overshoot), aimed at the travel direction; each blend
+aims where the spring will be when the blend ends.
+
+**"prop".** The camera is made once, attached to a small prop (`prop_am_bag_clutch_01a`, made invisible and without
 collision), and pointed at the car with `POINT_CAM_AT_ENTITY`. To swing it, the mod attaches the prop to the car at a
 new offset (in the car's own axes) when it has moved more than 2 cm. Re-attaching the prop doesn't count as a camera
 cut, and the game carries both with the car on every frame it draws, between the mod's ticks too. Field of view,
@@ -87,7 +109,12 @@ distance and height changes from the menu are applied once.
 
 The swing aims the camera along where the car is going rather than where it points: the travel direction comes from
 how the car's position moved between ticks (ticks come unevenly, so only the direction is used, at the game's own
-speed), blended with the nose by `cam_swing` and smoothed by `cam_lag`.
+speed), blended with the nose by `cam_swing` and smoothed by `cam_lag`. The game moves an attached prop one physics
+step after the car, so a camera on a prop trails the car by about 24 ms, and with uneven frames the car shakes in the
+picture; that is why "blend" is the default.
+
+**The phone.** While `vh.phone.is_open()` says the phone is open (its map and camera too), the drift camera is
+removed and the game's own camera shows; it comes back 0.4 s after the phone closes.
 
 **Other cameras.** 1.5 s after it starts, the mod checks that `IS_CAM_RENDERING` says its camera is showing and that
 `IS_GAMEPLAY_CAM_RENDERING` said the game's camera was showing before and isn't now. If both hold, the mod can trust

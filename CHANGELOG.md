@@ -1,5 +1,37 @@
 # Changelog
 
+## Unreleased
+
+- **Race mode** (menu, or `race = true`): for grip driving. No extra pull in low gears, and wheelspin that reaches
+  the limiter gains no more speed (without braking the car).
+- **In drift mode a slide no longer pulls the limiter down.** The revs still run ahead of the road speed in a slide,
+  so the limiter shows and sounds sooner, but its cap stays at the gear's top speed, so the rear wheels keep spinning
+  instead of the drift dying on the limiter.
+- **A clutch**, off unless turned on (menu, or `clutch = true`), on L1 like Forza's (`pad_clutch`; `key_clutch` for
+  a keyboard). Held, the engine is out of gear: no drive (the car coasts), the revs follow the throttle up to the
+  limiter, and a shift is instant. Let out with the revs above the wheels', it kicks: a moment of extra power,
+  stronger the bigger the gap (`clutch_kick`). L1 is kept from the game while the clutch is on.
+- **The limiter has a sound**: `limiter.wav`, an engine bouncing off its limiter, loops while you're on the limiter
+  with the throttle in (`limiter_sound` is its volume, 0 = off). The pad buzzes in short pulses there too
+  (`limiter_buzz`). The sound is made by `tools/make-limiter-sound.py`.
+- **The drift camera stands aside while the phone is open** (the phone's map and camera included), and comes back
+  when it closes. Its buttons go back to the game then too.
+- **The drift camera swings with the game's own smoothness.** Two cameras on the car, and the game blends from one to
+  the other for each step of the swing (`cam_method = "blend"`, the new default): nothing is moved while it shows, so
+  there's no grain and no stutter, and it doesn't trail the car the way a camera on a prop does (the game moves
+  attached props a physics step late). The cameras follow the car's position but not its turning, so the view holds
+  steady while the car swings in it. The swing follows a critically damped spring: smooth, quick (`cam_lag` 5) and
+  never past its aim. The right stick has a deadzone, so its noise doesn't shake the view.
+- **The menu is one column on one page**, worked the same with a pad, the keyboard or the mouse. The bikes' gears,
+  mph, the panel's size and hiding the buttons are set in `config.lua` only.
+- **A DualSense under VODKA:** VODKA reads it from its HID reports unless *Controls → Controller → PlayStation
+  controller input* is set to *SDL*, and then nothing can keep Circle and Square from the game. The mod notices when
+  the plugin kept none of a few shifts, and the menu and ViceHook.log say so.
+- The drift camera no longer turns itself off right after it's made (the game says a new camera isn't showing for its
+  first few frames).
+- Input claims are given back on unload, so a reload doesn't clash with itself.
+- `cam_debug = true` writes ten seconds of the drift camera to `camdebug.csv`, for bug reports.
+
 ## 1.3.0 (2026-12-20)
 
 The first public release.

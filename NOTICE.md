@@ -13,3 +13,6 @@ The source repository also holds these, for the offline tests (`tools/`), unchan
 
 Manual Gears is a fan-made mod. It is not made by, endorsed by or affiliated with Rockstar Games or Take-Two
 Interactive. Grand Theft Auto and GTA are their trademarks.
+
+`limiter.wav` is made from scratch by `tools/make-limiter-sound.py` (synthesis, no recordings), under the same MIT
+licence.

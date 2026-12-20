@@ -7,14 +7,19 @@ A sequential manual gearbox and a drift camera for GTA VI story mode. Needs Vice
 |---|---|---|
 | Circle (Xbox B) | Page Up | Shift up |
 | Square (Xbox X) | Page Down | Shift down |
+| L1 (Xbox LB), held | `key_clutch` | Clutch, when it's turned on in the menu |
 | | F12 | Menu: on/off and every setting |
 | Right stick | | Look around (drift camera) |
 
-- Each gear has a real rev limiter: on it the car gains no more speed, its physics otherwise untouched.
+- Each gear has a real rev limiter: on it the car gains no more speed, its physics otherwise untouched. It has its
+  own sound and buzzes the pad.
 - A downshift that would over-rev is refused (the gear flashes red). Too high a gear bogs. Each shift has a short gap.
-- Short gears pull harder than the game's automatic, for holding revs in a drift.
-- While manual is on, Circle and Square are kept from the game, so they don't work the headlights or the door.
-- The drift camera (menu, second page) swings with the slide. It steps aside for cutscenes.
+- Drift mode: short gears pull harder than the game's automatic, and the wheels keep spinning on the limiter in a
+  slide. Race mode: the game's own grip, and wheelspin is held at the limiter.
+- The clutch (optional): hold it to rev with no drive and shift without a gap; let it out with the revs up to kick.
+- While manual is on, Circle and Square (and L1 with the clutch on) are kept from the game, so they don't work the
+  headlights or the door. A DualSense under VODKA needs Controls, Controller, PlayStation controller input: SDL.
+- The drift camera swings with the slide. It steps aside while the phone is open, and for cutscenes.
 - The engine sound still follows the game's own automatic gearbox.
 
 The menu's changes are kept, also through updates. `config.lua` has the starting values and what the menu doesn't:
