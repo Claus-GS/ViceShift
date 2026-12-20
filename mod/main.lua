@@ -1861,22 +1861,24 @@ end
 -- The pad's rumble: one held rumble, not pulses. NEAR: the needle has reached the shift point (where the gear
 -- panel's bar blinks) with the throttle in and a gear left to go up to. ON: on the limiter with the throttle in.
 -- While either holds the pad rumbles without a break, and it stops with the shift (or as the revs fall). The game
--- takes a length with each shake, so a long one is asked for and renewed before it runs out; every new shake is felt
--- as a beat, so there are as few as can be. The number is buzz_peak at the top of the "Shift rumble" slider
--- (buzz_strength 3) and less below: 180 is the heavy motor in the pad's left grip, and 255 landed on the light one.
-local BUZZ_MS, BUZZ_RENEW, BUZZ_LINGER = 3000, 2600, 150
+-- shakes the pad itself all the time (the road, the engine) and each of its shakes takes the place of the mod's:
+-- one long shake was gone within a frame or two (barely felt), and one every 100 ms came through as pulses. So the
+-- mod asks again on every frame, each time for a short while, and the pad never gets to stop in between. The
+-- number is buzz_peak at the top of the "Shift rumble" slider (buzz_strength 3) and less below: 180 is the heavy
+-- motor in the pad's left grip, and 255 landed on the light one.
+local BUZZ_MS, BUZZ_LINGER = 250, 150
 local function limiterBuzz(now, near, on)
   if cfg.limiter_buzz and (near or on) then
-    S.buzzOff = nil
-    if not S.buzzing or S.buzzGear ~= S.gear or now - S.buzzAt >= BUZZ_RENEW then
-      S.buzzing, S.buzzAt, S.buzzGear = true, now, S.gear
-      try("PAD::SET_CONTROL_SHAKE", 0, BUZZ_MS,
-        clamp(math.floor(cfg.buzz_peak * cfg.buzz_strength / 3 + 0.5), 1, 255))
-    end
+    S.buzzing, S.buzzOff, S.buzzGear = true, nil, S.gear
+    try("PAD::SET_CONTROL_SHAKE", 0, BUZZ_MS, clamp(math.floor(cfg.buzz_peak * cfg.buzz_strength / 3 + 0.5), 1, 255))
   elseif S.buzzing then
     -- a shift or falling revs stop it at once; a flicker of the limiter doesn't make a gap
     S.buzzOff = S.buzzOff or now
-    if not cfg.limiter_buzz or S.buzzGear ~= S.gear or S.rpm < 0.9 or now - S.buzzOff >= BUZZ_LINGER then buzzStop() end
+    if not cfg.limiter_buzz or S.buzzGear ~= S.gear or S.rpm < 0.9 or now - S.buzzOff >= BUZZ_LINGER then
+      buzzStop()
+    else
+      try("PAD::SET_CONTROL_SHAKE", 0, BUZZ_MS, clamp(math.floor(cfg.buzz_peak * cfg.buzz_strength / 3 + 0.5), 1, 255))
+    end
   end
 end
 

@@ -109,10 +109,11 @@ chosen gear is than the one the automatic would use, up to `low_gear_torque`. Ra
 **The limiter's buzz.** One held rumble through `PAD::SET_CONTROL_SHAKE`, from the moment the needle reaches the
 shift point (where the bar blinks) with the throttle in and a gear left to go up to, or the car is on the limiter,
 until the shift: `PAD::STOP_CONTROL_SHAKE` ends it at once on a gear change or when the revs fall below 90 %, and
-after 150 ms otherwise (so a flicker of the limiter leaves no gap). The game takes a length with each shake, and
-each new shake is felt as a beat (overlapping 130 ms shakes every 100 ms still felt like pulses), so the mod asks
-for 3 s and renews it every 2.6 s. The number is `buzz_peak` (180) at the top of the Shift rumble slider: on a
-DualSense 180 is the heavy motor in the left grip, the one the hand feels, and 255 landed on the light right one.
+after 150 ms otherwise (so a flicker of the limiter leaves no gap). The game shakes the pad itself all the time (the
+road, the engine), and each of its shakes takes the place of the mod's: one 3 s shake was barely felt, and 130 ms
+shakes every 100 ms came through as pulses. So the mod asks again on every frame, for 250 ms each time. The number
+is `buzz_peak` (180) at the top of the Shift rumble slider: on a DualSense 180 is the heavy motor in the left grip,
+the one the hand feels, and 255 landed on the light right one.
 
 **What's left.** The game's automatic still runs underneath. Its shifts are short dips in drive, and the engine sound
 follows its gear, not yours. Fixing that needs the gearbox's fields in the vehicle's memory, which nobody has mapped

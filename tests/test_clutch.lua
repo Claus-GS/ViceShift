@@ -139,27 +139,24 @@ end)
 
 local function shakes()
   local held, stops = {}, 0
-  for _, c in ipairs(fake.called("PAD::SET_CONTROL_SHAKE")) do if c.args[2] >= 1000 then held[#held + 1] = c end end
+  for _, c in ipairs(fake.called("PAD::SET_CONTROL_SHAKE")) do if c.args[2] == 250 then held[#held + 1] = c end end
   for _ in ipairs(fake.called("PAD::STOP_CONTROL_SHAKE")) do stops = stops + 1 end
   return held, stops
 end
 
-test("from the shift point the pad rumbles without a break, at 180, until the shift; not with the buzz off", function()
+test("from the shift point the pad rumbles on every frame, at 180, until the shift; not with the buzz off", function()
   local w = H.sim()
   fake.enter(w.car)
   w.step(60 * 12, 1)
   local held, stops = shakes()
   ok(#held >= 1, "it rumbles on the limiter")
   eq(stops, 0, "and nothing stops it while the throttle is in")
-  for _, c in ipairs(held) do
-    eq(c.args[3], 180, "the pad's strong side, at the top of the slider")
-    eq(c.args[2], 3000, "one long shake, not pulses")
-  end
-  -- held for five more seconds: renewed before it runs out, no more often than that
+  for _, c in ipairs(held) do eq(c.args[3], 180, "the pad's strong side, at the top of the slider") end
+  -- held for a second more: asked again on every frame, so the game's own shakes can't take its place
   local before = #held
-  w.step(60 * 5, 1)
+  w.step(60, 1)
   held, stops = shakes()
-  ok(#held - before >= 1 and #held - before <= 2, "renewed about every 2.6 s: " .. (#held - before) .. " in 5 s")
+  eq(#held - before, 60, "one each frame")
   eq(stops, 0, "still no gap")
   -- the shift ends it at once
   w.press("b")
@@ -183,6 +180,7 @@ test("the rumble stops off the throttle, starts again in the next gear, and the 
   w.step(60, 0)
   local _, stops = shakes()
   eq(stops, 1, "off the throttle it stops, once")
+  held = shakes()
   local n = #held
   w.step(60, 0)
   held, stops = shakes()
