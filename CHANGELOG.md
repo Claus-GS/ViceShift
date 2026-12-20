@@ -23,11 +23,11 @@
   there's no grain and no stutter, and it doesn't trail the car the way a camera on a prop does (the game moves
   attached props a physics step late). The cameras follow the car's position but not its turning, so the view holds
   steady while the car swings in it. The swing follows a critically damped spring: smooth, quick (`cam_lag` 5) and
-  never past its aim. Driving without a slide, the camera rides rigidly behind the car instead, so the game carries it
-  round with the car every frame it draws and nothing is blended: low speed and ordinary driving are as smooth as the
-  game's own camera, in every car. The swing takes over once the car slides, fades out over a wide band as the car
-  turns past sideways (so a spin never makes it jump), and hands back to riding with the car when the slide is over.
-  The right stick has a deadzone, so its noise doesn't shake the view.
+  never past its aim. The swing fades in with speed and out over a wide band as the car turns past sideways, so a spin
+  never makes it jump. At a crawl (below about 18 km/h) the camera rides rigidly behind the car instead, so the game
+  carries it round with the car every frame it draws, as smoothly as its own camera; from about 25 km/h it swings the
+  whole time, so a drift never starts from a camera that was riding along. The right stick has a deadzone, so its
+  noise doesn't shake the view.
 - **R3 looks behind with the drift camera**, from in front of the car, as the game's own camera does (a cut there and
   back, so the camera never passes through the car).
 - **The menu is one column on one page**, worked the same with a pad, the keyboard or the mouse. The bikes' gears,

@@ -16,7 +16,7 @@ test("blend (the default): two cameras on the car; the game blends between them 
   eq(#w.st.cams, 2, "two cameras")
   eq(w.st.propAttaches, 0, "no prop")
   eq(w.st.camOnProp, false, "on the car")
-  eq(w.st.rendering, w.st.cams[1], "the first shows")
+  ok(w.st.rendering == w.st.cams[1] or w.st.rendering == w.st.cams[2], "one of them shows")
   local at = w.st.placed()
   ok(at.y < w.car.pos.y - 3 and math.abs(at.x - w.car.pos.x) < 1, "behind the car")
   w.st.steady = true
@@ -462,18 +462,31 @@ test("R3 held looks behind from in front of the car, with a cut there and back, 
   eq(w.st.cuts, 2, "a cut back")
 end)
 
-test("driving without a slide, the camera rides rigidly behind the car: turning needs no blends", function()
+test("at a crawl the camera rides rigidly behind the car: turning needs no blends", function()
   local w = H.sim({config = CAM})
   fake.enter(w.car)
-  w.step(60 * 2, 1)
+  w.step(30, 0)
   local before = w.st.interps or 0
-  for i = 1, 120 do  -- a gentle turn, no slide: the car goes where it points
+  for i = 1, 120 do  -- a slow turn: the car goes where it points
     local a = math.rad(90 + i * 0.25)
     w.st.fwd = {x = math.cos(a), y = math.sin(a)}
     w.st.travel = w.st.fwd
-    w.step(1, 1)
+    w.st.speed = 3
+    w.step(1, 0)
     local y = w.st.yawOf()
     ok(math.abs(((y - (90 + i * 0.25)) + 180) % 360 - 180) < 0.5, "right behind the nose: " .. y)
   end
   eq((w.st.interps or 0) - before, 0, "no blends: the game carries the camera with the car")
+end)
+
+test("above a crawl the swing goes on whatever the car does: a drift never starts from a camera riding along",
+  function()
+  local w = H.sim({config = CAM})
+  fake.enter(w.car)
+  w.step(60 * 2, 1)  -- up to speed, driving straight
+  local before = w.st.interps or 0
+  w.st.travel = {x = 0, y = 1}
+  w.st.fwd = {x = -math.sin(math.rad(3)), y = math.cos(math.rad(3))}  -- a slight slide: the swing still follows it
+  w.step(30, 1)
+  ok((w.st.interps or 0) > before, "the camera swings with a slight slide too")
 end)

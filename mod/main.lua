@@ -560,7 +560,7 @@ local function swingTarget(nose, vx, vy)
   local v = math.sqrt(vx * vx + vy * vy)
   if v < 0.5 then return nose, 0 end
   local slide = wrap(math.atan(vy, vx) - nose)
-  local ws = clamp((v - 2) / 4, 0, 1)
+  local ws = clamp((v - 4) / 8, 0, 1)
   ws = ws * ws * (3 - 2 * ws)
   local wd = clamp((2.62 - math.abs(slide)) / 1.22, 0, 1)  -- all of it to 80 degrees, none past 150
   return wrap(nose + clamp(slide, -1.4, 1.4) * cfg.cam_swing * ws * wd), slide
@@ -625,14 +625,14 @@ local function camTick(car, pos, fv, dt, pad, now)
     if not S.ring and not camAllowed(now) then return end
     -- where to look from (from a quick travel estimate: the spring smooths it), the right stick added. At a crawl the
     -- camera follows the nose more tightly (up to 2.5 times as stiff), as the game's own does.
-    local tw, slide = swingTarget(nose, S.tvx, S.tvy)
+    local tw = swingTarget(nose, S.tvx, S.tvy)
     tw = wrap(tw + rx * 2.2)
     local k = cfg.cam_lag
-    -- Driving without a slide, the camera rides rigidly behind the car (its offset in the car's axes): the game carries
-    -- it round with the car every frame it draws, as smoothly as its own camera, and nothing is blended. Once the car
-    -- slides (8 degrees, above 18 km/h) it swings, steady in the world, and goes back to riding with the car when the
-    -- slide is over and the swing has come back behind it. The spring rides along while rigid, so the swing starts from
-    -- where the camera is, at the speed it turns.
+    -- At a crawl (below about 18 km/h) the camera rides rigidly behind the car (its offset in the car's axes): the game
+    -- carries it round with the car every frame it draws, as smoothly as its own camera. From about 25 km/h it swings,
+    -- steady in the world, whatever the car does; it only goes back to riding with the car once slow again and back
+    -- behind it, so a drift never starts from a camera that was riding along. The spring rides along while rigid, so
+    -- the swing starts from where the camera is, at the speed it turns.
     local th = math.sqrt(S.tvx * S.tvx + S.tvy * S.tvy)
     -- R3 held looks behind, from in front of the car, as the game's own camera does: a cut there and back
     local behind = pad and pad.rs == true or false
@@ -641,10 +641,10 @@ local function camTick(car, pos, fv, dt, pad, now)
     if behind or cut then
       S.rigid = true
     elseif S.rigid then
-      S.rigid = not (th > 5 and math.abs(slide) > math.rad(8))
+      S.rigid = th < 7
     else
       local off = S.swing and S.swing.y and math.abs(wrap(S.swing.y - wrap(nose + rx * 2.2))) or 0
-      S.rigid = off < math.rad(2) and (math.abs(slide) < math.rad(4) or th < 4)
+      S.rigid = th < 5 and off < math.rad(3)
     end
     local sw = S.swing
     if not S.ring or not sw or S.rigid then
