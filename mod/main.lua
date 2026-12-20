@@ -50,6 +50,7 @@ local DEFAULTS = {
   shift_time = 0.12,         -- seconds without drive on each shift
   downshift_braking = 7.0,   -- m/s per second the cap comes down at after a downshift past it
   engine_braking = 0.0,      -- m/s per second of slowing off the throttle in first, less in higher gears; 0 = off
+                             -- (experimental, config only: the speed cap stops drive but can't slow the car)
   low_gear_torque = 1.4,     -- most extra pull a low gear gives over the game's automatic (1.0 = none)
   race = false,              -- race mode: no extra pull, wheelspin meets the limiter, no drift camera (grip driving)
   power = 1.0,               -- engine power on top (1.0 = the game's own; only above 1 does anything)
@@ -67,7 +68,7 @@ local DEFAULTS = {
   block_buttons = true,      -- keep the shift buttons from the game while in manual (needs the plugin)
   limiter_buzz = true,       -- the pad buzzes on the limiter
   drift_cam = false,         -- the drift chase camera
-  cam_swing = 0.75,          -- how far the camera follows the slide instead of the car's nose (0 to 1)
+  cam_swing = 0.9,           -- how far the camera follows the slide instead of the car's nose (0 to 1)
   cam_lag = 5.0,             -- how quickly it swings round: lower is lazier
   cam_distance = 5.5,        -- metres behind
   cam_height = 1.6,          -- metres up
@@ -416,6 +417,23 @@ local function spring(y, v, target, k, dt)
   return wrap(target + (x + c * dt) * e), (v - k * c * dt) * e
 end
 
+-- Where the swing SW (its spring) will be in T seconds, pulled by the aim eased towards RAW from EASED (a lag of an
+-- eighth of a second), EASE of the way (1 at drift speeds, 0 at a crawl): worked out in short steps, so a blend aims
+-- where the camera will really be, the easing included.
+local EASE_RATE = 8
+local function swingAhead(sw, eased, raw, ease, k, t)
+  local y, v, e, n = sw.y, sw.v, eased, 8
+  local h = t / n
+  local a = 1 - math.exp(-h * EASE_RATE)
+  for _ = 1, n do
+    local e2 = wrap(e + wrap(raw - e) * a)
+    local mid = wrap(e + wrap(e2 - e) * 0.5)
+    y, v = spring(y, v, wrap(raw + wrap(mid - raw) * ease), k, h)
+    e = e2
+  end
+  return y
+end
+
 -- Where a camera sits to look along YAW (world radians): an offset in the world's axes, or with REL (the camera rides
 -- turning with the car, or the game reads every offset that way: R.carAxes), the same place in the axes of a car
 -- whose nose points along NOSE. The second value is that REL, for ATTACH_CAM_TO_ENTITY's isRelative.
@@ -524,13 +542,15 @@ local function ringAxesCheck(pos, nose)
   end
 end
 
--- cam_debug: ten seconds of where the camera, the prop and the car are each tick, to camdebug.csv in the mod's
--- folder, once the car moves at over 5 m/s. For finding where a judder comes from.
+-- cam_debug: thirty seconds of where the camera, the prop and the car are each tick, to camdebug.csv in the mod's
+-- folder (written every ten seconds), once the car moves at over 5 m/s. For finding where a judder comes from.
 local REC = nil
+local REC_MS = 30000
 local function camRecord(now, dt, pos, fx, fy, L, moved, rx, angles)
   if REC == false or S.speed < 5 and not REC then return end
-  REC = REC or {from = now, lines = {"ms,dt_ms,speed,slide_deg,rx,want_x,want_y,moved,cam_x,cam_y,final_x,final_y," ..
-    "prop_x,prop_y,nose_deg,target_deg,spring_deg,final_yaw_deg"}}
+  REC = REC or {from = now, writes = 0, lines = {"ms,dt_ms,speed,slide_deg,rx,want_x,want_y,moved,cam_x,cam_y," ..
+    "final_x,final_y,prop_x,prop_y,nose_deg,target_deg,spring_deg,final_yaw_deg,frame,rot_yaw_deg,rot_pitch_deg," ..
+    "final_z,aim_deg,raw_deg,rigid,tv"}}
   local function rel(c)
     if type(c) ~= "table" then return "," end
     local dxx, dyy = c.x - pos.x, c.y - pos.y
@@ -544,12 +564,20 @@ local function camRecord(now, dt, pos, fx, fy, L, moved, rx, angles)
   local fc = try("CAM::GET_FINAL_RENDERED_CAM_COORD")
   local fyaw = type(fc) == "table" and math.deg(math.atan(pos.y - fc.y, pos.x - fc.x)) or 0
   local an = angles or {}
-  REC.lines[#REC.lines] = REC.lines[#REC.lines] .. string.format(",%.2f,%.2f,%.2f,%.2f",
-    math.deg(an.nose or 0), math.deg(an.tw or 0), math.deg(an.y or 0), fyaw)
-  if now - REC.from > 10000 then
+  local fr = try("MISC::GET_FRAME_COUNT")
+  local rot = try("CAM::GET_FINAL_RENDERED_CAM_ROT", 2)
+  local rt = type(rot) == "table"
+  REC.lines[#REC.lines] = REC.lines[#REC.lines] .. string.format(",%.2f,%.2f,%.2f,%.2f,%s,%s,%s,%s,%.2f,%.2f,%d,%.2f",
+    math.deg(an.nose or 0), math.deg(an.tw or 0), math.deg(an.y or 0), fyaw, type(fr) == "number" and fr or "",
+    rt and string.format("%.2f", rot.z) or "", rt and string.format("%.2f", rot.x) or "",
+    type(fc) == "table" and string.format("%.3f", fc.z - pos.z) or "", math.deg(an.aim or 0), math.deg(an.raw or 0),
+    an.rigid and 1 or 0, an.tv or 0)
+  local due = math.min(REC_MS, (REC.writes + 1) * 10000)
+  if now - REC.from > due then
+    REC.writes = REC.writes + 1
     vh.write_file("camdebug.csv", table.concat(REC.lines, "\n") .. "\n")
     vh.log(TAG .. ": camdebug.csv written (" .. (#REC.lines - 1) .. " ticks)")
-    REC = false
+    if due >= REC_MS then REC = false end
   end
 end
 
@@ -658,11 +686,24 @@ local function camTick(car, pos, fv, dt, pad, now)
     local cut = behind ~= (S.behind or false)
     S.behind = behind
     local sw = S.swing
+    -- At drift speeds the aim is eased into the spring (a first-order lag of an eighth of a second), so a swing into,
+    -- out of or across a slide starts and ends softly instead of jumping to its full turning speed: smoother to the
+    -- eye, hardly later. Not at a crawl, where the aim is the nose itself: no lag is added there.
+    local raw = tw
+    if not S.ring or not sw or not S.easedAim then
+      S.easedAim = tw
+    else
+      S.easedAim = wrap(S.easedAim + wrap(tw - S.easedAim) * (1 - math.exp(-dt * EASE_RATE)))
+    end
+    local ease = clamp((tv - 4) / 8, 0, 1)
+    ease = ease * ease * (3 - 2 * ease)
+    tw = wrap(tw + wrap(S.easedAim - tw) * ease)
     if not S.ring or not sw then
       sw = {y = tw, v = 0}
       S.swing = sw
     elseif behind or cut then
       sw.y, sw.v = wrap(nose + rx * 2.2), S.noseRate or 0  -- meanwhile the swing waits behind the car
+      S.easedAim = sw.y
     else
       sw.y, sw.v = spring(sw.y, sw.v, tw, k, dt)
     end
@@ -685,7 +726,7 @@ local function camTick(car, pos, fv, dt, pad, now)
     if behind then
       aim = wrap(noseEnd + math.pi)
     else
-      aim = (spring(sw.y, sw.v, tw, k, BLEND_MS / 1000))
+      aim = swingAhead(sw, S.easedAim, raw, ease, k, BLEND_MS / 1000)
       local reach = math.max(1.4, math.abs(rx) * 2.2 + 0.3)
       local around = (rigid or (S.ring and S.ring.carAxes)) and noseEnd or nose
       aim = wrap(around + clamp(wrap(aim - around), -reach, reach))
@@ -701,7 +742,7 @@ local function camTick(car, pos, fv, dt, pad, now)
     if cfg.cam_debug then
       local o = ringOffset(S.ring.yaw[S.ring.active], nose, S.ring.rel[S.ring.active])
       camRecord(now, dt, pos, fx, fy, {x = o.x * fy - o.y * fx, y = o.x * fx + o.y * fy}, blended, rx,
-        {nose = nose, tw = tw, y = sw.y})
+        {nose = nose, tw = tw, y = sw.y, aim = aim, raw = raw, rigid = rigid, tv = tv})
     end
     if S.camCheckAt and now > S.camCheckAt then
       S.camCheckAt = nil  -- once: does the game say when this camera shows, and when its own does?
@@ -870,7 +911,7 @@ local function setUp(car, me)
   S.prevSpeed, S.accS, S.vx, S.vy, S.slipCos, S.reversing = nil, 0, 0, 0, 1, false
   S.tvx, S.tvy, S.prevNose, S.noseRate, S.autoBack, S.backSince, S.stillSince, S.stopped =
     0, 0, nil, 0, false, nil, nil, nil
-  S.carFrame = nil
+  S.carFrame, S.easedAim = nil, nil
   S.clutchIn, S.kickUntil = false, 0
   S.wantUp, S.wantDown, S.wantBest = false, false, true  -- start in the gear that fits the speed
   S.ready = true
@@ -1158,12 +1199,20 @@ end
 
 -- ---- the limiter's buzz -------------------------------------------------------------------------------------------
 
--- ON: the engine is on its limiter with the throttle in: strong pulses of the pad's rumble, ten a second, each most
--- of a tenth long, so it throbs like the limiter rather than humming.
-local function limiterBuzz(now, on)
-  if on and cfg.limiter_buzz and now - S.buzzAt >= 100 then
+-- The pad's rumble, at full strength. NEAR: the needle has reached the shift point (where the gear panel's bar
+-- blinks) with the throttle in and a gear left to go up to: one firm tap, time to shift up. ON: on the limiter with
+-- the throttle in: short pulses eight times a second, on and off, so it throbs like a limiter rather than humming.
+local function limiterBuzz(now, near, on)
+  if not cfg.limiter_buzz then return end
+  if near and not S.cued then
+    S.cued, S.buzzAt = true, now + 60  -- the limiter's pulses wait for the tap
+    try("PAD::SET_CONTROL_SHAKE", 0, 140, 255)
+  elseif S.rpm < 0.9 then
+    S.cued = false
+  end
+  if on and now - S.buzzAt >= 125 then
     S.buzzAt = now
-    try("PAD::SET_CONTROL_SHAKE", 0, 80, 230)
+    try("PAD::SET_CONTROL_SHAKE", 0, 60, 255)
   end
 end
 
@@ -1270,7 +1319,8 @@ local function tick(now, dt)
     return
   end
   gearbox(now, dt, car, pad, speed)
-  limiterBuzz(now, S.limiting and S.throttle > 0.3)
+  limiterBuzz(now, S.rpm >= 0.96 and S.throttle > 0.3 and S.gear < S.n and not S.clutchIn and not S.reversing,
+    S.limiting and S.throttle > 0.3)
   if cfg.hud and not S.faded then hud(now) end
 
   if cfg.perf_log and HAS.perf and S.driveMs - S.perfAt >= 30000 then
@@ -1352,7 +1402,6 @@ local function menu()
     regear = slider("top_speed_scale", "Gear length") or regear
     if not cfg.race then slider("low_gear_torque", "Drift torque") end
     slider("shift_time", "Shift time")
-    slider("engine_braking", "Engine brake")
     checkbox("lug", "Bog in too high a gear")
     checkbox("protect_downshift", "Block over-rev downshift")
     local where = cfg.pad_clutch ~= "" and PAD_NAME[cfg.pad_clutch] or (cfg.key_clutch ~= "" and cfg.key_clutch)

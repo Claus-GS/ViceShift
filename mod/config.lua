@@ -27,7 +27,9 @@ return {
   protect_downshift = true,  -- refuse a downshift that would over-rev (the gear flashes red)
   downshift_braking = 7.0,   -- with that off: how fast the limit comes down after a downshift past it (m/s per s)
   shift_time = 0.12,         -- seconds without drive on each shift (0 = instant, up to 0.5)
-  engine_braking = 0.0,      -- slowing off the throttle, most in first (m/s per s, e.g. 1.5; up to 6); 0 = off
+  engine_braking = 0.0,      -- slowing off the throttle, most in first (m/s per s, e.g. 1.5; up to 6); 0 = off.
+                             -- Experimental: it works through the speed cap, which in GTA VI seems only to stop a car
+                             -- speeding up, not slow it, so it may do little
   power = 1.0,               -- engine power on top of that (1.0 = the game's own; only above 1 does anything)
 
   -- Clutch (also in the menu): held, the engine is out of gear (no drive, the revs follow the throttle, shifts are
@@ -37,13 +39,13 @@ return {
   pad_clutch = "lb",         -- L1, as in Forza; kept from the game while the clutch is on
   key_clutch = "",           -- a keyboard key too, e.g. "C" or "0x10" (Shift); "" for none
 
-  limiter_buzz = true,       -- the pad buzzes on the limiter (also in the menu)
+  limiter_buzz = true,       -- the pad taps at the shift point and throbs on the limiter (also in the menu)
   hard_limiter = false,      -- only if ViceShift.asi is missing: holds the car's speed at the limit by setting
                              -- it, which fights the physics (kills slides)
 
   -- Drift camera (also in the menu)
   drift_cam = false,
-  cam_swing = 0.75,          -- 0 = always behind the nose, 1 = always behind where the car is going
+  cam_swing = 0.9,           -- 0 = always behind the nose, 1 = always behind where the car is going
   cam_lag = 5.0,             -- how quickly it swings round (1 lazy to 12 tight)
   cam_distance = 5.5,        -- metres behind (2.5 to 12)
   cam_height = 1.6,          -- metres up (0.5 to 4)
@@ -69,5 +71,5 @@ return {
   hud_y = 0.80,
   hud_scale = 1.0,           -- the panel's size (0.5 to 2)
   perf_log = false,          -- the mod's time per frame in ViceHook.log, every 30 s of driving
-  cam_debug = false,         -- true: ten seconds of the drift camera's place each tick go to camdebug.csv here
+  cam_debug = false,         -- true: thirty seconds of the drift camera's place each tick go to camdebug.csv here
 }

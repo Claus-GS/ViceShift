@@ -25,7 +25,7 @@ test("blend (the default): two cameras on the car; the game blends between them 
   w.step(60 * 2, 1)
   ok((w.st.interps or 0) > 3, "the swing blends: " .. tostring(w.st.interps))
   local yaw = camYaw(w)
-  ok(yaw > 95 and yaw < 130, "swung between the travel (90) and the nose (135), nearer the travel: " .. yaw)
+  ok(yaw > 91 and yaw < 112, "swung between the travel (90) and the nose (135), nearer the travel: " .. yaw)
   eq(#w.st.cams, 2, "no cameras made after the first two")
   eq(w.st.touchedShowing, 0, "the camera that shows is never moved by the mod")
   fake.enter(nil)
@@ -51,7 +51,7 @@ test("prop: the camera rides on a hidden prop that swings round the car", functi
   w.step(60 * 2, 1)
   ok(w.st.propAttaches > attaches, "the prop moves for the swing")
   local yaw = camYaw(w)
-  ok(yaw > 95 and yaw < 130, "swung between the travel (90) and the nose (135), nearer the travel: " .. yaw)
+  ok(yaw > 91 and yaw < 112, "swung between the travel (90) and the nose (135), nearer the travel: " .. yaw)
   eq(#w.st.cams, 1, "the camera itself never made again")
   fake.enter(nil)
   w.step(3)
@@ -361,9 +361,9 @@ test("blend: the swing never overshoots, even with the stiffest setting and long
     w.step(1, 1)
     most = math.max(most, w.st.yawOf())
   end
-  -- the target: the nose (135) less 45 degrees of slide times the swing of 0.75: looking along 101.25 degrees
-  ok(most <= 101.25 + 1.5, "never swings past the target: " .. most)
-  ok(math.abs(w.st.yawOf() - 101.25) < 3, "settles on the swing: " .. w.st.yawOf())
+  -- the target: the nose (135) less 45 degrees of slide times the swing of 0.9: looking along 94.5 degrees
+  ok(most <= 94.5 + 1.5, "never swings past the target: " .. most)
+  ok(math.abs(w.st.yawOf() - 94.5) < 3, "settles on the swing: " .. w.st.yawOf())
 end)
 
 test("blend: the view holds steady when the car's nose flicks; it doesn't turn with the body", function()
@@ -412,7 +412,7 @@ test("at a crawl the drift camera stays behind the nose, like the game's own; th
   local mid = heldSlide(w, 8, 40)
   ok(mid < 130 - 3 and mid > 100, "at 8 m/s it swings part way: " .. mid)
   local fast = heldSlide(w, 20, 40)
-  ok(math.abs(fast - (130 - 40 * 0.75)) < 3, "at 20 m/s the whole swing (100): " .. fast)
+  ok(math.abs(fast - (130 - 40 * 0.9)) < 3, "at 20 m/s the whole swing (94): " .. fast)
 end)
 
 test("a spin past sideways turns the camera's aim smoothly, without a jump", function()
@@ -569,4 +569,37 @@ test("at drift speed a transition never carries the car's flick into the view", 
   w.step(1, 1)
   local turned = math.abs(((w.st.yawOf() - before) + 180) % 360 - 180)
   ok(turned < 10, string.format("the view didn't flick with the car: %.1f degrees of its 50", turned))
+end)
+
+test("into a slide the swing builds up softly: no sudden kick at its start, no jump in its turning speed", function()
+  local w = H.sim({config = H.with({drift_cam = true, cam_swing = 0.5})})  -- half the slide: a swing of 20 degrees
+  fake.enter(w.car)
+  w.step(60 * 2, 1)
+  local function go(deg, frames)
+    local n = math.rad(90 + deg)
+    for _ = 1, frames do
+      w.st.travel = {x = 0, y = 1}
+      w.st.fwd = {x = math.cos(n), y = math.sin(n)}
+      w.st.speed = 15
+      w.step(1, 1)
+    end
+  end
+  go(0, 90)  -- straight at 15 m/s: the camera rests behind
+  local b = w.st.blends or {}
+  local from, rest = #b, w.st.yawOf()
+  go(40, 120)  -- the tail steps out 40 degrees at once
+  b = w.st.blends
+  local function turn(i) return (((b[i].yaw - (i > from + 1 and b[i - 1].yaw or rest)) + 180) % 360 - 180) end
+  -- each blend's turning speed, deg/s: the first from rest over one blend, the others between blends
+  local rates = {math.abs(turn(from + 1)) / (b[from + 1].dur / 1000)}
+  for i = from + 2, #b do rates[#rates + 1] = math.abs(turn(i)) / ((b[i].at - b[i - 1].at) / 1000) end
+  local peak, kick = 0, 0
+  for i, r in ipairs(rates) do
+    peak = math.max(peak, r)
+    kick = math.max(kick, math.abs(r - (rates[i - 1] or 0)))
+  end
+  ok(#rates >= 4 and peak > 15, string.format("it swings: %d blends, at most %.0f deg/s", #rates, peak))
+  ok(rates[1] < peak * 0.6, string.format("it starts at %.0f deg/s, not at once at its fastest (%.0f)", rates[1], peak))
+  ok(kick < peak * 0.6, string.format("its speed changes by at most %.0f deg/s from one blend to the next (of %.0f)",
+    kick, peak))
 end)

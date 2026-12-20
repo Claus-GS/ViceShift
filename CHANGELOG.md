@@ -19,7 +19,10 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   a keyboard). Held, the engine is out of gear: no drive (the car coasts), the revs follow the throttle up to the
   limiter, and a shift is instant. Let out with the revs above the wheels', it kicks: a moment of extra power,
   stronger the bigger the gap (`clutch_kick`). L1 is kept from the game while the clutch is on.
-- **The pad buzzes on the limiter**, in short pulses while you're on it with the throttle in (`limiter_buzz`).
+- **The pad tells you when to shift** (`limiter_buzz`): a firm tap as the needle reaches the shift point, then
+  full-strength pulses, on and off, while you're on the limiter with the throttle in.
+- **Engine braking is off the menu.** GTA VI's speed cap stops a car's drive but doesn't slow it, so off the throttle
+  it did little; it stays in `config.lua` as an experiment.
 - **Working the menu with a pad no longer reaches the game.** While the F12 menu is open the d-pad and the face
   buttons steer it but are kept from the game, so the d-pad doesn't open the phone and Circle doesn't work the lights
   (with a runner that reads the pad through SDL; the sticks and triggers stay the game's).
@@ -30,7 +33,9 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   there's no grain and no stutter, and it doesn't trail the car the way a camera on a prop does (the game moves
   attached props a physics step late). The cameras follow the car's position but not its turning, so the view holds
   steady while the car swings in it. The swing follows a critically damped spring: smooth, quick (`cam_lag` 5) and
-  never past its aim. The swing fades in with speed and out over a wide band as the car turns past sideways, so a spin
+  never past its aim; at drift speeds its aim is eased in over an eighth of a second, so a swing into, out of or across
+  a slide starts and ends softly. It follows where the car is going more than its nose (`cam_swing` 0.9), so a flick
+  from one side to the other turns the car in the view rather than the view itself. The swing fades in with speed and out over a wide band as the car turns past sideways, so a spin
   never makes it jump. Between blends the camera is carried in whichever frame its aim moves least in: turning with
   the car through a steady turn, a donut or at a crawl (so the game carries it every frame and hardly a blend is
   needed) below about 30 km/h, steady in the world at drift speeds, so a transition never carries the car's flick into

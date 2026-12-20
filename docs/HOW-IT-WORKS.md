@@ -30,7 +30,8 @@ VODKA and larp with ViceHook 0.24.0.
 3. **The bog**: in too high a gear the cap sits just above the current speed and lets it rise only as fast as the
    gear would pull, a share of how quickly this car speeds up in a good gear (measured as you drive).
 4. **The shift gap**: for `shift_time` after a shift the cap holds the speed.
-5. **Engine braking** (off by default): off the throttle the cap sits just below the current speed.
+5. **Engine braking** (off by default, config only, experimental): off the throttle the cap sits just below the
+   current speed. GTA VI's cap stops the car's drive rather than slowing it, so with the throttle off this does little.
 6. **The clutch** (when on and held) overrides the rest: the cap comes down from where it was as a coasting car slows,
    so the game's own drive, still pushing while the throttle is in, gains nothing.
 
@@ -45,7 +46,9 @@ a kick: the power goes up by `clutch_kick` times that gap and fades out over 0.4
 otherwise feel weak. The mod raises the car's power (`SET_VEHICLE_CHEAT_POWER_INCREASE`) by how much shorter the
 chosen gear is than the one the automatic would use, up to `low_gear_torque`. Race mode leaves the game's own power.
 
-**The limiter's buzz.** On the limiter with the throttle in, `PAD::SET_CONTROL_SHAKE` pulses the pad every 100 ms.
+**The limiter's buzz.** At full strength through `PAD::SET_CONTROL_SHAKE`: one 140 ms tap when the needle reaches the
+shift point (where the bar blinks) with the throttle in and a gear left to go up to, then, on the limiter, 60 ms pulses
+eight times a second, on and off, which the hand feels better than a steady hum.
 
 **What's left.** The game's automatic still runs underneath. Its shifts are short dips in drive, and the engine sound
 follows its gear, not yours. Fixing that needs the gearbox's fields in the vehicle's memory, which nobody has mapped

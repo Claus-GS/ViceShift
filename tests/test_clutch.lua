@@ -149,7 +149,10 @@ test("on the limiter the pad buzzes in short pulses; not off it, and not with th
   fake.enter(w.car)
   w.step(60 * 12, 1)
   local on = buzzes(w, 60, 1)
-  ok(on >= 8 and on <= 12, "about ten pulses a second on the limiter: " .. on)
+  ok(on >= 7 and on <= 9, "about eight pulses a second on the limiter: " .. on)
+  for _, c in ipairs(fake.called("PAD::SET_CONTROL_SHAKE")) do
+    ok(c.args[3] == 255, "at full strength: " .. tostring(c.args[3]))
+  end
   w.step(30, 0)
   eq(buzzes(w, 60, 0), 0, "none off the throttle")
   fake.reset()
@@ -157,6 +160,24 @@ test("on the limiter the pad buzzes in short pulses; not off it, and not with th
   fake.enter(q.car)
   q.step(60 * 12, 1)
   eq(buzzes(q, 60, 1), 0, "none with the buzz off")
+end)
+
+test("at the shift point the pad gives one firm tap, before the limiter's pulses: once a gear", function()
+  local w = H.sim()
+  fake.enter(w.car)
+  local taps = 0
+  w.step(60 * 12, 1)
+  for _, c in ipairs(fake.called("PAD::SET_CONTROL_SHAKE")) do if c.args[2] >= 120 then taps = taps + 1 end end
+  ok(taps >= 1, "a tap: " .. taps)
+  local first = fake.called("PAD::SET_CONTROL_SHAKE")[1]
+  ok(first and first.args[2] >= 120, "the tap comes first, then the pulses")
+  -- up a gear and back to the shift point: one more tap
+  local before = taps
+  w.press("b")
+  for _ = 1, 60 * 10 do w.step(1, 1) end
+  taps = 0
+  for _, c in ipairs(fake.called("PAD::SET_CONTROL_SHAKE")) do if c.args[2] >= 120 then taps = taps + 1 end end
+  ok(taps == before + 1, "one more tap in the next gear: " .. before .. " then " .. taps)
 end)
 
 -- ---- the phone
