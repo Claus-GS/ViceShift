@@ -159,11 +159,11 @@ test("slow S-bends, where the camera changes between riding with the car and ste
       local b = g.st.blends[i]
       if b.rel ~= g.st.blends[i - 1].rel then
         changes = changes + 1
-        if b.dur <= 75 then short = short + 1 end
+        if b.dur <= 115 then short = short + 1 end  -- (three frames, of the longest of the last few frames)
       end
     end
     ok(changes >= 4 and short >= changes * 0.7,
-      name .. ": " .. short .. " of " .. changes .. " changes took three frames or fewer")
+      name .. ": " .. short .. " of " .. changes .. " changes took about three frames")
   end
 end)
 
@@ -339,6 +339,38 @@ function()
     eq(short, 0, name .. ": changes of kind shorter than three frames")
     eq(g.st.touchedShowing, 0, name .. ": the camera that shows is never moved by the mod")
   end
+end)
+
+test("where the frame rate jumps, a change of camera kind is still spread over frames in between", function()
+  -- (48 and 32 frames a second by turns: by the usual frame's length, seven changes in thirty-two had one frame
+  -- in between where three frames were meant)
+  local once, twice = 0, 0
+  for seed = 1, 3 do
+    fake.reset()
+    local g = C.world(H, {miss = 0.1, seed = seed * 7919, config = H.with({drift_cam = true})})
+    fake.enter(g.car)
+    g.st.steady = true
+    local how, open, nb = C.kick(false), nil, 0
+    for i = 1, 1400 do
+      g.ft = math.floor(g.T / 1200) % 2 == 0 and 21 or 31
+      g.frame(how)
+      local b = g.st.blends or {}
+      if #b ~= nb then
+        if open then
+          if open.mixed < 2 then once = once + 1 else twice = twice + 1 end
+          open = nil
+        end
+        local x, p = b[#b], b[#b - 1]
+        if p and x.rel ~= p.rel and i > 150 then open = {b = x, mixed = 0} end
+      elseif open then
+        local w = (g.T - open.b.at) / open.b.dur
+        if w > 0.02 and w < 0.98 then open.mixed = open.mixed + 1 end
+      end
+      nb = #b
+    end
+  end
+  ok(twice >= 15, "the camera changes kind: " .. twice)
+  ok(once <= 1, once .. " changes of kind had fewer than two frames in between")
 end)
 
 test("weaving at low speed the camera stays steady in the world: it doesn't change kind with every swing", function()

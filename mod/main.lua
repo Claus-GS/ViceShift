@@ -790,9 +790,8 @@ function HAND.ready(car, pos, nose, rel)
     return
   end
   R.prep = nil
-  local hf = HAND.FRAMES
   local d0, f0 = R.active, R.from  -- the blend under way ends on this camera, and came from that one
-  local last = hf * S.frameMs  -- ms from that blend's end to the frame the spare shows on
+  local last = HAND.len()  -- ms from that blend's end to the frame the spare shows on
   local till = math.max(0, R.endAt - S.clock) + last
   -- the car turns this much by the frame the spare shows on
   local stepH = HAND.turn(till) or (S.noseRate or 0) * till / 1000
@@ -852,9 +851,14 @@ function HAND.ready(car, pos, nose, rel)
   end
   local yaw = math.atan(-W.y, -W.x)
   local phi = wrap(yaw - (nose + stepH))
-  R.prep = {rel = rel, att = att, yaw = yaw, phi = phi, at = S.clock,
+  R.prep = {rel = rel, att = att, yaw = yaw, phi = phi, at = S.clock, last = last,
     off = rel and {x = d * math.sin(phi), y = -d * math.cos(phi), z = camH()} or att}
 end
+
+-- How long a change of camera kind takes: HAND.FRAMES frames, of the longest of the last half dozen frames where the
+-- frame rate has just dropped (S.frameSlow: by the usual frame's length such a change would be spread over one frame
+-- fewer than meant, and a change made in a frame is drawn as a camera cut).
+function HAND.len() return HAND.FRAMES * (S.frameSlow or S.frameMs) end
 
 -- The view goes over to the spare camera, got ready a tick or two before. Returns true when it did.
 function HAND.over(rel)
@@ -866,7 +870,7 @@ function HAND.over(rel)
      (P.stood or 1) < HAND.FRESH or late > HAND.LATE then  -- (the spare has stood HAND.FRESH frames, counted)
     return false
   end
-  local ms = math.max(1, math.floor(HAND.FRAMES * S.frameMs + 0.5))
+  local ms = math.max(1, math.floor(math.max(P.last or 0, HAND.len()) + 0.5))
   try("CAM::SET_CAM_ACTIVE_WITH_INTERP", R.sp.cam, R.cams[a], ms, 0, 0)
   -- the spare takes the place of the camera the last blend came from, and that one is the spare from now on
   R.cams[f], R.sp.cam = R.sp.cam, R.cams[f]
@@ -1299,14 +1303,15 @@ local function camTick(car, pos, fv, dt, pad, now)
     -- A blend from a camera carried round with the car to one steady in the world (or back) bows out by the nose's
     -- turn over a quarter of its length: such a blend is short enough to bow no more than BLEND_BOW, but never
     -- shorter than three frames (HAND.FRAMES: the game draws a change of kind made in a frame as a camera cut).
-    local R0, least = S.ring, 3
+    local R0, least, per = S.ring, 3, S.frameMs
     if R0 and (rigid or R0.carAxes) ~= R0.rel[R0.active] then
+      per = S.frameSlow or per  -- (HAND.len)
       local bow = math.abs(S.noseRate or 0) * S.frameMs / 4000
       if bow * frames > BLEND_BOW then frames = math.max(HAND.FRAMES, math.floor(BLEND_BOW / bow)) end
       if soft then frames, least = clamp(frames, HAND.PREP, HAND.SOFT_LEN), HAND.PREP end
     end
     if hand ~= nil then frames, least = HAND.PREP, HAND.PREP end
-    local ms = math.floor(clamp(frames, least, 24) * S.frameMs + 0.5)
+    local ms = math.floor(clamp(frames, least, 24) * per + 0.5)
     -- the blend aims where the spring will be when it ends, kept within reach of the nose (the nose then, where the
     -- camera turns with the car)
     -- (the nose's turning speed is a tenth of a second behind, being smoothed: NOSE_LAG makes that up)
@@ -2854,6 +2859,8 @@ local function frameClock(now)
   if not gap then
     local one = ms / frames
     S.frameMs = clamp(S.frameMs + (clamp(one, S.frameMs * 0.85, S.frameMs * 1.15) - S.frameMs) * 0.2, 5, 60)
+    -- (and the longest of the last half dozen frames, for a change of camera kind: HAND.len)
+    S.frameSlow = math.max(S.frameMs, math.min(one, S.frameMs * 1.6), (S.frameSlow or 0) - S.frameMs * 0.1)
   end
   S.tickFrames = frames
   S.camDt = math.min(ms, 250) / 1000  -- (the camera keeps time through a run of frames the mod wasn't run on)
