@@ -314,6 +314,7 @@ local function camOff(leaveRender)
   end
   if S.prop then clean = propGone(S.prop) and clean end
   S.cam, S.prop, S.propL, S.camYaw, S.camFov, S.camCheckAt, S.camFixed = nil, nil, nil, nil, nil, nil, false
+  S.camZ = nil
   return clean
 end
 
@@ -421,13 +422,26 @@ local function camTick(car, pos, fv, dt, pad, now)
   local L = {x = W.x * fy - W.y * fx, y = W.x * fx + W.y * fy, z = W.z}  -- in the car's axes (x right, y ahead)
   local at = {x = pos.x + W.x, y = pos.y + W.y, z = pos.z + W.z}
   local swing = cfg.cam_method == "prop" and not S.propFailed
+  if swing and S.prop then
+    -- Stabilised: the camera's place is worked out in the world, level and with its height smoothed, so it doesn't
+    -- copy the body's bumps, pitch and roll. The game moves an attached prop with the car one physics step late, so
+    -- the place is predicted one frame ahead (the game's own frame time), then turned into the car's own axes.
+    local ft = try("MISC::GET_FRAME_TIME")
+    local tau = type(ft) == "number" and ft == ft and clamp(ft, 0.005, 0.05) or 0.024
+    local px, py = pos.x + S.vx * tau, pos.y + S.vy * tau
+    local wantZ = pos.z + cfg.cam_height
+    S.camZ = S.camZ and clamp(S.camZ + (wantZ - S.camZ) * (1 - math.exp(-dt * 6)), wantZ - 1.5, wantZ + 1.5) or wantZ
+    at = {x = px + W.x, y = py + W.y, z = S.camZ}
+    local local_ = try("ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS", car, at)
+    if type(local_) == "table" and local_.x == local_.x then L = local_ end
+  end
   if not S.cam and not camAllowed(now) then return end
 
   if swing then
     if not S.prop then return makeProp(pos) end
     -- the prop rides on the car where the camera should be; the camera rides on the prop and looks at the car
     local d = S.propL and math.abs(S.propL.x - L.x) + math.abs(S.propL.y - L.y) + math.abs(S.propL.z - L.z)
-    local moved = not d or d > 0.02
+    local moved = not d or d > 0.01
     if moved then
       try("ENTITY::ATTACH_ENTITY_TO_ENTITY", S.prop, car, 0, L, {x = 0, y = 0, z = 0}, false, false, false, false, 2)
       S.propL = L

@@ -207,9 +207,9 @@ end)
 test("the right stick's resting noise doesn't move the camera", function()
   local w = H.sim({config = CAM})
   fake.enter(w.car)
-  w.step(60, 1)
+  w.step(60, 0)  -- parked, so only the stick could move it
   local attaches = w.st.propAttaches
-  for i = 1, 60 do fake.pad_state.rx = (i % 2 == 0) and 0.12 or -0.12 w.step(1, 1) end
+  for i = 1, 60 do fake.pad_state.rx = (i % 2 == 0) and 0.12 or -0.12 w.step(1, 0) end
   fake.pad_state.rx = 0
   eq(w.st.propAttaches, attaches, "no re-attach from stick noise")
 end)
@@ -263,4 +263,20 @@ test("a first look while the game is still loading doesn't decide that cutscenes
   fake.enter(w.car)
   w.step(60 * 3, 1)
   ok(w.logged("cutscenes and other cameras are left alone"), "learnt on the next camera")
+end)
+
+test("the swing camera is placed in the world, level, a frame ahead, and its height smoothed over bumps", function()
+  local w = H.sim({config = CAM})
+  fake.enter(w.car)
+  w.step(60 * 3, 1)
+  ok((w.st.offsetCalls or 0) > 100, "placed through the car's own axes each tick")
+  -- a bump: the car jumps up 0.5 m for one frame and comes back
+  local before = w.st.propOff.z
+  w.car.pos.z = 0.5
+  w.step(1, 1)
+  local during = w.st.propOff.z
+  w.car.pos.z = 0
+  w.step(1, 1)
+  ok(math.abs((during + 0.5) - before) < 0.45, string.format("the camera didn't jump with the car: %.2f -> %.2f",
+    before, during + 0.5))
 end)

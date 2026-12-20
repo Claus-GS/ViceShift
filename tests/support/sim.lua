@@ -118,6 +118,13 @@ function H.sim(opts)
     return {x = car.pos.x + o.x * f.y + o.y * f.x, y = car.pos.y - o.x * f.x + o.y * f.y, z = car.pos.z + o.z}
   end
   N["CAM::GET_CAM_COORD"] = function() return st.placed() or {x = 0, y = 0, z = 0} end
+  N["MISC::GET_FRAME_TIME"] = function() return H.DT end
+  -- a world point in the car's own axes (x right, y ahead, z up), as the game gives it (here the car is level)
+  N["ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS"] = function(e, at)
+    local f, dx, dy = st.fwd, at.x - e.pos.x, at.y - e.pos.y
+    st.offsetCalls = (st.offsetCalls or 0) + 1
+    return {x = dx * f.y - dy * f.x, y = dx * f.x + dy * f.y, z = at.z - e.pos.z}
+  end
 
   fake.load("mod")
   local hello = opts.pluginJson or '{"version":2,"build":"1.3.0","hooked":true}'
