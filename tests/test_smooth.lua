@@ -241,7 +241,7 @@ test("a change between riding with the car and steady in the world leaves no ste
   end
 end)
 
-test("at such a change the view goes over to a camera that was put there on an earlier frame", function()
+test("at such a change the view goes over to a camera that was put there two frames before or more", function()
   -- (the game takes a camera shown in full within a frame of being attached for a camera cut: the picture went
   -- grainy for a moment at every change)
   for name, o in pairs({crawl = {C.bends(4, 40, 4, 10), 0.05}, slow = {C.bends(7, 30, 3, 15), 0.3},
@@ -251,12 +251,12 @@ test("at such a change the view goes over to a camera that was put there on an e
     for i = 2, #b do
       if b[i].rel ~= b[i - 1].rel then
         over = over + 1
-        if b[i].fresh then fresh = fresh + 1 end
+        if b[i].age < 2 then fresh = fresh + 1 end  -- (attached a tick before, a little grain was still seen)
       end
       if b[i].fresh and b[i].dur < 2.5 * 23.4 and b[i].at > 3000 then short = short + 1 end  -- (once it runs)
     end
     ok(over >= 6, name .. ": it changes over: " .. over)
-    eq(fresh, 0, name .. ": changes that went to a camera attached that same frame")
+    eq(fresh, 0, name .. ": changes that went to a camera attached less than two frames before")
     eq(short, 0, name .. ": blends under three frames to a camera attached that same frame")
     eq(#g.st.cams, 3, name .. ": the two cameras and the spare")
     eq(g.st.touchedShowing, 0, name .. ": the camera that shows is never moved by the mod")

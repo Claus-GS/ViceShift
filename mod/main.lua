@@ -403,6 +403,8 @@ local HAND = {
   PREP = 3,    -- frames: the last blend of the kind that shows
   EARLY = 2,   -- ticks before the blend's end from which the spare is got ready (each tick again, the last counts:
                -- the mod isn't run on every frame)
+  FRESH = 2,   -- but not later than this many ticks before it: the spare has stood that long when it shows (attached
+               -- only a tick before, a little grain was still seen at the changes)
   LATE = 0.5,  -- frames after the blend's end: later than this (a frame the mod wasn't run on), the spare isn't
                -- where the view is any more
 }
@@ -729,6 +731,8 @@ end
 -- to the aim, as it was).
 function HAND.ready(car, pos, nose, rel)
   local R = S.ring
+  local ticks = (R.endAt - S.clock) / S.frameMs  -- until the blend ends
+  if ticks > HAND.EARLY + 0.5 or ticks < HAND.FRESH - 0.5 then return end
   R.prep = nil
   local hf = cfg.cam_hand_frames
   local d0, f0 = R.active, R.from  -- the blend under way ends on this camera, and came from that one
@@ -849,7 +853,7 @@ local function blendTick(car, yaw, nose, noseEnd, now, rest, rigid, cut, ms, pos
   if cut then R.prep = nil end
   if hand ~= nil and not cut then
     if not blendDue() then  -- the last ticks before the blend ends: the spare is got ready
-      if S.clock + S.frameMs * HAND.EARLY >= R.endAt - S.frameMs * 0.5 then HAND.ready(car, pos, nose, hand) end
+      HAND.ready(car, pos, nose, hand)
       return false
     end
     if HAND.over(hand) then return true end
@@ -934,6 +938,7 @@ local function blendTick(car, yaw, nose, noseEnd, now, rest, rigid, cut, ms, pos
   R.startAt, R.dur, R.endAt = S.clock, math.max(ms, 1), cut and S.clock or S.clock + ms
   R.d, R.h = cfg.cam_distance, camH()
   S.cam = R.cams[b]
+  if hand ~= nil and not cut then HAND.ready(car, pos, nose, hand) end
   return true
 end
 
