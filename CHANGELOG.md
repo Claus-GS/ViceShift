@@ -9,6 +9,8 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
 **Testers and contributors wanted.** Drive it in your cars and say how it feels, or send a pull request: see
 *Help wanted* in the README. The goal is full simulator support (wheels, pedals, shifters, force feedback).
 
+- **The menu from the pad**: hold L3 and R3 (both sticks clicked in) together for half a second to open the menu,
+  and again to close it; no keyboard needed. `pad_menu` in `config.lua` names other buttons, or `""` for none.
 - **Race mode** (menu, or `race = true`): for grip driving. No extra pull in low gears, wheelspin that reaches the
   limiter gains no more speed (without braking the car), and the game's own camera: the drift camera is for drift
   mode only.

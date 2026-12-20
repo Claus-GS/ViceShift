@@ -77,6 +77,8 @@ return {
   pad_up = "b",
   pad_down = "x",
   key_menu = "F12",          -- opens the menu
+  pad_menu = "ls+rs",        -- on the pad: L3 and R3 (both sticks clicked in) held together for half a second open
+                             -- and close the menu; other buttons with + between them, or "" for none
   key_toggle = "",           -- a straight on/off key too, if you want one
   key_up = "PAGEUP",         -- keyboard shifting, "" for none
   key_down = "PAGEDOWN",

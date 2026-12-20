@@ -184,3 +184,55 @@ test("while the menu is open the d-pad and face buttons work it but are kept fro
   w.step(5)
   eq(w.st.hide, 0, "and given back after")
 end)
+
+test("the pad opens and closes the menu: L3 and R3 held together for half a second, once for each hold", function()
+  local w = H.sim({config = H.with({drift_cam = true})})
+  fake.enter(w.car)
+  w.step(10, 1)
+  fake.pad_state.rs = true
+  w.step(60, 1)
+  ok(not w.label("Manual gears"), "R3 alone (a look behind) doesn't open it")
+  fake.pad_state.ls = true
+  w.step(15, 1)
+  ok(not w.label("Manual gears"), "not at once")
+  w.step(30, 1)
+  ok(w.label("Manual gears"), "open after half a second")
+  w.step(90, 1)
+  ok(w.label("Manual gears"), "still open while they're held: once for each hold")
+  fake.pad_state.ls, fake.pad_state.rs = false, false
+  w.step(30, 1)
+  ok(w.label("Manual gears"), "and open once they're let go")
+  fake.pad_state.ls, fake.pad_state.rs = true, true
+  w.step(40, 1)
+  fake.pad_state.ls, fake.pad_state.rs = false, false
+  w.step(5, 1)
+  ok(not w.label("Manual gears"), "the same hold closes it")
+end)
+
+test("pad_menu (config only) names other buttons, or none; a mistake goes back to L3 + R3", function()
+  local w = H.sim({config = H.with({pad_menu = '"lb+rb+up"'})})
+  fake.enter(w.car)
+  w.step(10, 0)
+  fake.pad_state.ls, fake.pad_state.rs = true, true
+  w.step(60, 0)
+  ok(not w.label("Manual gears"), "L3 + R3 no longer open it")
+  fake.pad_state.ls, fake.pad_state.rs = false, false
+  fake.pad_state.lb, fake.pad_state.rb, fake.pad_state.up = true, true, true
+  w.step(40, 0)
+  ok(w.label("Manual gears"), "the named buttons do")
+  fake.reset()
+  w = H.sim({config = H.with({pad_menu = '""'})})
+  fake.enter(w.car)
+  w.step(10, 0)
+  fake.pad_state.ls, fake.pad_state.rs = true, true
+  w.step(60, 0)
+  ok(not w.label("Manual gears"), "\"\": no buttons open it")
+  fake.reset()
+  w = H.sim({config = H.with({pad_menu = '"start"'})})
+  fake.enter(w.car)
+  w.step(10, 0)
+  ok(w.logged("pad_menu"), "a mistake is logged")
+  fake.pad_state.ls, fake.pad_state.rs = true, true
+  w.step(40, 0)
+  ok(w.label("Manual gears"), "and L3 + R3 open it")
+end)

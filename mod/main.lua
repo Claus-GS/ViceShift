@@ -73,6 +73,7 @@ local DEFAULTS = {
   key_up = "PAGEUP",         -- keyboard; "" for none
   key_down = "PAGEDOWN",
   key_menu = "F12",          -- opens and closes the menu
+  pad_menu = "ls+rs",        -- config only: these pad buttons held together for half a second do too; "" for none
   key_toggle = "",           -- a straight on/off key too, if wanted
   block_buttons = true,      -- keep the shift buttons from the game while in manual (needs the plugin)
   limiter_buzz = true,       -- the pad buzzes on the limiter
@@ -131,6 +132,10 @@ local PAD_NAME = {a = "Cross", b = "Circle", x = "Square", y = "Triangle", lb = 
   down = "D-pad down", left = "D-pad left", right = "D-pad right", start = "Options", back = "Share", ls = "L3",
   rs = "R3"}
 
+-- the buttons vh.pad() reads (Options and Share aren't among them)
+local PAD_READ = {a = true, b = true, x = true, y = true, lb = true, rb = true, ls = true, rs = true, up = true,
+  down = true, left = true, right = true}
+
 local function accept(cfg, k, v, from)
   local d = DEFAULTS[k]
   if d == nil then
@@ -174,6 +179,20 @@ local function loadConfig()
       cfg[k] = DEFAULTS[k]
     end
   end
+  -- the menu's buttons on the pad: two or more that vh.pad() reads, held together
+  local combo = {}
+  for b in cfg.pad_menu:gmatch("[^+%s]+") do
+    combo[#combo + 1] = PAD_READ[b] and b or false
+  end
+  local good = #combo >= 2
+  for _, b in ipairs(combo) do good = good and b ~= false end
+  if cfg.pad_menu ~= "" and not good then
+    vh.log(TAG .. ": pad_menu \"" .. cfg.pad_menu .. "\" isn't two or more pad buttons with + between them " ..
+      "(ls+rs, lb+rb+up, ...): back to L3 + R3")
+    cfg.pad_menu = DEFAULTS.pad_menu
+    combo = {"ls", "rs"}
+  end
+  cfg.menu_combo = cfg.pad_menu ~= "" and combo or nil
   if cfg.pad_up ~= "" and cfg.pad_up == cfg.pad_down then
     vh.log(TAG .. ": pad_up and pad_down are the same button: back to Circle and Square")
     cfg.pad_up, cfg.pad_down = DEFAULTS.pad_up, DEFAULTS.pad_down
@@ -860,7 +879,7 @@ local function camTick(car, pos, fv, dt, pad, now)
     else
       S.backSince = nil
     end
-    local behind = (pad and pad.rs == true or false) ~= (S.autoBack == true)
+    local behind = (pad and pad.rs == true and not S.comboSince or false) ~= (S.autoBack == true)  -- (not the menu's)
     local cut = behind ~= (S.behind or false)
     S.behind = behind
     local sw = S.swing
@@ -2143,6 +2162,27 @@ local function toggleMenu()
   vh.ui.focus(S.menuOpen and MENU or nil)
 end
 
+-- The menu from the pad: pad_menu's buttons (L3 and R3: both sticks clicked in) held together for half a second open
+-- it, and close it again. Once for each hold.
+local PAD_MENU_MS = 500
+local function padMenu(now)
+  local combo = cfg.menu_combo
+  local pad = combo and HAS.pad and not S.paused and vh.pad() or nil
+  local all = pad ~= nil
+  if pad then
+    for _, b in ipairs(combo) do all = all and pad[b] == true end
+  end
+  if not all then
+    S.comboSince, S.comboDone = nil, false
+    return
+  end
+  S.comboSince = S.comboSince or now
+  if not S.comboDone and now - S.comboSince >= PAD_MENU_MS then
+    S.comboDone = true
+    toggleMenu()
+  end
+end
+
 -- The frame clock. vh.ticks() moves in steps of Windows' clock (15.6 ms), so by it a 23 ms frame is 15, 16, 31 or
 -- 32 ms long: too rough to time a camera's blends by, or to work out a turning speed. The game's own frame time is
 -- exact, and it is the time the game's blends run on, so the clock (S.clock, ms) is the sum of those. Only spans of
@@ -2216,7 +2256,8 @@ vh.on_frame(function()
   local now = vh.ticks()
   local dt = frameClock(now)
   S.sentThisFrame = false
-  local ok, err = pcall(tick, now, dt)
+  local ok, err = pcall(padMenu, now)
+  if ok then ok, err = pcall(tick, now, dt) end
   if ok and S.menuOpen then ok, err = pcall(menu) end
   -- out of a car (or out of manual) the gearbox doesn't tell the plugin anything: the menu's buttons, then none
   if ok and not S.sentThisFrame and not S.paused then
