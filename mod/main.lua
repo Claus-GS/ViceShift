@@ -1289,6 +1289,8 @@ local SCORE_GRACE = 1.2          -- seconds the chain waits after the slide ends
 local SCORE_MIN_POINTS = 50      -- a chain under this is dropped without a word
 local SCORE_SHOW = 2.5           -- seconds a banked chain stays on show
 local SCORE_LOST_SHOW = 1.5
+local SCORE_BRAKING = 14         -- m/s per second: the hardest slowing that isn't a hit,
+local SCORE_KNOCK = 2            -- and how many m/s under that a knock has to leave the car
 local SCORE_GRADES = {{10000, "LEGENDARY"}, {4000, "SUPERB"}, {1500, "GREAT"}, {500, "NICE"}}
 
 -- Clears the chain and what the box shows (the best score stays)
@@ -1297,7 +1299,7 @@ local function scoreReset()
   S.score = {
     alive = false, sliding = false, pts = 0, flips = 0, drifted = 0, side = 0, sideT = 0, grace = 0,  -- the chain
     shown = 0, total = 0, word = "", isBest = false, lost = 0,                                       -- after it
-    best = best,
+    best = best, fast = nil,
   }
 end
 
@@ -1373,8 +1375,12 @@ local function scoreTick(dt, car, fv)
   local on = S.onWheels and not S.reversing and S.speed >= SCORE_MIN_SPEED and
              angle >= SCORE_MIN_ANGLE and angle <= SCORE_MAX_ANGLE
 
+  -- A hit: the car lost speed faster than any braking does (sc.fast falls no quicker than the hardest braking, so
+  -- only a knock leaves the speed well under it), and the game says it touched something. The game is asked only
+  -- then: a kerb or a brush that costs no speed isn't a hit.
+  sc.fast = math.max(S.speed, (sc.fast or S.speed) - SCORE_BRAKING * dt)
   if sc.alive then
-    local hit = try("ENTITY::HAS_ENTITY_COLLIDED_WITH_ANYTHING", car) == true
+    local hit = S.speed < sc.fast - SCORE_KNOCK and try("ENTITY::HAS_ENTITY_COLLIDED_WITH_ANYTHING", car) == true
     if hit or angle > SCORE_SPIN or S.reversing then
       scoreLose(sc)
       on = false
@@ -1397,7 +1403,7 @@ local function scoreTick(dt, car, fv)
     if sc.grace <= 0 then scoreBank(sc) sc.grace = 0 end
   end
 
-  if HAS.draw and not S.faded then drawScore(sc, panelGeometry()) end
+  if HAS.draw and not S.faded and (sc.alive or sc.shown > 0 or sc.lost > 0) then drawScore(sc, panelGeometry()) end
 end
 
 -- ---- each frame ---------------------------------------------------------------------------------------------------

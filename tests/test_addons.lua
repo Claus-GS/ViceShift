@@ -408,19 +408,19 @@ local function openMenu(w)
   w.step(2, 1)
 end
 
-test("the menu has the three new rows, still one page, with room left for one more row", function()
+test("the menu has the four new rows, still one page", function()
   local w = H.sim({config = H.with({drift_cam = true, clutch = true})})
   fake.enter(w.car)
   w.step(10, 1)
   openMenu(w)
-  for _, l in ipairs({"Stall in too high a gear", "Rev-match downshifts", "Handbrake drift assist"}) do
+  for _, l in ipairs({"Stall in too high a gear", "Rev-match downshifts", "Handbrake drift assist", "Drift score"}) do
     ok(w.label(l), "on the page: " .. l)
   end
   local lowest = 0
   for _, d in ipairs(fake.draws) do
     if d.kind == "rect" and d.h and d.w and d.w > 0.2 and d.x < 0.1 then lowest = math.max(lowest, d.y + d.h) end
   end
-  ok(lowest > 0.9 and lowest + 0.032 <= 1.0005, "the window ends at " .. lowest .. ": a row of 0.032 still fits")
+  ok(lowest > 0.9 and lowest <= 1.0005, "the window ends on the screen: " .. lowest)
 end)
 
 test("the stall's row goes with the bog's, and the handbrake's with drift mode", function()

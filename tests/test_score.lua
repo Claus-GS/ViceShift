@@ -125,15 +125,18 @@ test("a twitch under 50 points is dropped silently", function()
   eq(w.store():find("score", 1, true), nil, "nothing stored")
 end)
 
-test("a hit loses the chain, and the native is asked only while a chain is alive", function()
+test("a hit loses the chain: a sudden loss of speed with something touched, and the game is asked only then", function()
   local w = drive()
   straight(w, 1)
-  eq(w.st.hitChecks, nil, "not asked with no chain")
   slide(w, 2, 30)
-  ok(w.st.hitChecks and w.st.hitChecks > 0, "asked while sliding")
-  w.st.hit = true
+  eq(w.st.hitChecks, nil, "not asked while nothing knocks the car")
+  w.st.hit = true  -- a kerb, a brush: touched, no speed lost
+  slide(w, 0.2, 30)
+  ok(points(), "the chain lives through a touch that costs no speed")
+  w.st.speed = 12  -- a knock: 8 m/s gone in a frame
   w.step(1, 0)
   w.st.hit = false
+  ok(w.st.hitChecks and w.st.hitChecks > 0, "asked on the knock")
   ok(w.label("LOST"), "LOST shows")
   eq(points(), nil, "no number")
   local red

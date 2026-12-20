@@ -107,7 +107,6 @@ function H.sim(opts)
     st.twist = st.twist - v.x * at.y  -- the nose pushed to the left (-x) turns the car left
     st.twistNet = st.twistNet + v.x
   end
-  N["ENTITY::HAS_ENTITY_COLLIDED_WITH_ANYTHING"] = function() return st.hit == true end
 
   -- cameras
   local nextCam = 7

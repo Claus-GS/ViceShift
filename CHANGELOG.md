@@ -37,6 +37,11 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
 - **A handbrake drift assist** (menu, `handbrake_assist`; drift mode): with the steering over, the handbrake turns
   the car in a little more for the first half second (less the further it already slides), and letting it go with
   the throttle in gives a short kick of power to carry the slide.
+- **A drift score and combo counter** (menu, `drift_score`; drift mode): a small box above the gear panel. Points
+  run up while the car slides, faster with more angle and more speed. Changing the slide's side, and each five
+  seconds of drifting, raise a multiplier (up to x9). When the slide ends the chain waits a little over a second
+  for the next one, then banks with a grade (NICE, GREAT, SUPERB, LEGENDARY) and BEST when it beats your best,
+  which is kept. A hit, a spin or reversing loses the chain.
 - The pushes (engine braking, the jolt, the handbrake's turn) are small, and each is checked on the next frame: if
   the car's speed or turning jumped far more than asked with nothing hit, that kind of push stays off until the mod
   is loaded again, and the log says so.

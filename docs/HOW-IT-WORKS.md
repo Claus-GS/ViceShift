@@ -71,6 +71,16 @@ the game while stalled, since that is also how the car is put into reverse.
 0.4 s arms it: the cap holds the car, the needle holds at 62 % and the panel says LAUNCH. The brake let go, the power
 goes to `launch_boost` times and fades out over 1.5 s. Lifting the throttle lets go without a launch.
 
+**The drift score** (`drift_score`, drift mode). The slide's angle is the one between the way the car travels and the
+way its nose points. Above 8 m/s and between 12 and 120 degrees it scores: 10 points a second at 15 degrees and
+10 m/s, growing with both, times a multiplier. The multiplier goes up one for each change of side (after at least
+0.4 s on a side) and one for each 5 s of drifting in the chain, up to x9. When the slide ends the chain waits 1.2 s
+for the next; if none comes it is banked (a chain under 50 points is dropped without a word), shown for 2.5 s with a
+grade (500 NICE, 1500 GREAT, 4000 SUPERB, 10000 LEGENDARY), and kept as the best in `store.json` when it is. Past
+150 degrees, in reverse, or on a hit the chain is lost. A hit is a sudden loss of speed (more than the hardest
+braking would take) with `HAS_ENTITY_COLLIDED_WITH_ANYTHING` true; the game is asked only when the speed has dropped
+like that, so a kerb or a brush that doesn't slow the car costs nothing.
+
 **The clutch.** While it's held the rev bar follows the throttle alone, up to the limiter, and a shift has no gap of
 its own. When it's let out, the gap between the engine's revs and the wheels' (the road speed over the gear's top) sets
 a kick: the power goes up by `clutch_kick` times that gap and fades out over 0.4 s. A launch and the handbrake's

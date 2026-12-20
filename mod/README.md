@@ -21,6 +21,9 @@ A sequential manual gearbox and a drift camera for GTA VI story mode. Needs Vice
   brake go.
 - Drift mode's handbrake assist: with the steering over, the handbrake turns the car in a little more, and letting it
   go with the throttle in gives a short kick.
+- Drift mode's score: a box above the gear panel counts points while the car slides (more angle and speed, more
+  points), with a multiplier for changing sides and for long chains. A chain banks a moment after the slide ends; a
+  hit, a spin or reversing loses it. Your best is kept.
 - Drift mode: short gears pull harder than the game's automatic, the wheels keep spinning on the limiter in a slide,
   and the drift camera can be on. Race mode: the game's own grip and camera, and wheelspin is held at the limiter.
 - The clutch (optional): hold it to rev with no drive and shift without a gap; let it out with the revs up to kick.

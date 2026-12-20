@@ -18,6 +18,8 @@ the slide, like the chase cams in Assetto Corsa or Forza.
 - Launch control: standing in first, hold the brake and full throttle, then let the brake go.
 - A handbrake drift assist: with the steering over, the handbrake turns the car in a little more, and letting it go
   with the throttle in gives a short kick.
+- A drift score and combo counter above the gear panel: angle and speed score, changing sides and long chains
+  multiply, a hit loses the chain.
 - Drift mode or race mode: extra pull in low gears, wheels that keep spinning on the limiter in a slide and the drift
   camera, or the game's own grip and camera with wheelspin held at the limiter.
 - An optional clutch on L1, as in Forza: hold it to rev with no drive and shift without a gap, let it out with the
@@ -123,7 +125,8 @@ It's one column on one page:
 - race mode, gears, gear spread (lower = shorter, punchier low gears), gear length, drift torque, shift time, the bog
   and the stall, over-rev protection, rev-matched downshifts, the clutch and its kick, the handbrake drift assist,
   the limiter's buzz;
-- the drift camera (swing, swing speed, distance, height, field of view; drift mode only), and the gear panel.
+- the drift camera (swing, swing speed, distance, height, field of view; drift mode only), the gear panel and the
+  drift score.
 
 The bikes' gears, mph, the panel's size and position, hiding the buttons, engine braking and launch control are set
 in `config.lua`.
