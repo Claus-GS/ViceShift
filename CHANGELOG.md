@@ -83,7 +83,7 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   snap it back. Driving straight, the camera is now steady in the world already, so a slide that starts there
   changes nothing; where the car hardly turns the change of camera is an ordinary soft blend; and every change
   starts from where the view is, at the speed it is turning at. One behaviour, no setting.
-  After the view has gone over to the spare camera, the camera it left isn't moved for three frames (the next
+  After the view has gone over to the spare camera, the camera it left isn't moved for six frames (the next
   blend goes to the camera that was already out of the picture): a little grain and a blink of the lighting were
   still seen as a swing began.
   The change itself takes three frames, never one: a clip showed the game drawing a change made in one frame as a
@@ -91,6 +91,12 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   And weaving at low speed no longer changes the camera with every swing (it changed eight times in 3.6 s): the
   camera is carried with the car only once that has been right for 0.6 s. (These two: not yet confirmed in the
   game.)
+  Where the frame rate has just dropped, the change is three frames of the slower frames (it went by the usual
+  frame's length and could be squeezed into fewer), and no change of camera kind can be shorter than three frames
+  any more. Not yet confirmed in the game.
+- **After the mod reloads, the drift camera still stands aside for cutscenes.** It used to start before the game
+  said its own camera was showing again, took the game for one that can't say, and stayed over cutscenes until you
+  next got in a car. It now waits for the game's camera first (a second and a half at most, once).
 - **With the drift camera on, a weapon left out is put away** (`put_gun_away = false` in config.lua leaves it out).
   Getting in with a weapon out, it is put away first and the drift camera starts after (it waits 2.5 s at most);
   taken out while driving, it goes after half a second, or a second and a half after it was last aimed or fired.

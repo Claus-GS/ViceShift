@@ -106,14 +106,29 @@ kick use the same fade, with their own strength and length.
 otherwise feel weak. The mod raises the car's power (`SET_VEHICLE_CHEAT_POWER_INCREASE`) by how much shorter the
 chosen gear is than the one the automatic would use, up to `low_gear_torque`. Race mode leaves the game's own power.
 
-**Changing between riding with the car and steady in the world.** A recording (Dec 20, 10:35) showed what each
-change did: the camera that shows is seldom just where the aim is (the end of a blend carried with the car is a
+**Changing between riding with the car and steady in the world.** How it is now, in short; how it got there
+follows, in the order it was found.
+
+- The camera is steady in the world wherever it can be: at speed, once the car goes straight, and while weaving.
+  It is carried with the car only once the rule has asked for that for 0.6 s on end (`HAND.ENTER_MS`).
+- Where the nose turns slower than 14 degrees a second the change of kind is an ordinary blend of three or four
+  frames (`soft`). Where it turns faster the change is the hand-over: a spare camera of the other kind is placed
+  where the view will be, stands for two frames, and the view goes over to it in three frames (`HAND.FRAMES`).
+- No change of kind is ever shorter than three frames, and those are frames of the slowest of the last half dozen
+  (`HAND.len`, `S.frameSlow`), so a frame rate that has just dropped doesn't squeeze it into fewer. The game
+  draws a change made in one frame as a camera cut: a razor-sharp frame, the picture held, "grain".
+- The camera the view has just left isn't touched for six frames (`HAND.REST`), and no camera shows in full
+  sooner than three frames after it was attached.
+- There is no setting for any of this, at the owner's word.
+
+How it got there. A recording (Dec 20, 10:35) showed what each change did: the camera that shows is seldom just where the aim is (the end of a blend carried with the car is a
 guess at where the nose will be a fifth of a second on, 1 to 2.5 degrees out when the nose's turning changes), and
 the change went straight to the aim in the other kind of camera within a frame: the view jumped by that much, once
 backwards against a turn of 90 degrees a second, and by 0.08 to 0.19 m in height. Now the change is a hand-over in
 place: a camera of the other kind stands where the view is, as high and as far off (through the game's own reading
 of how the car stands: `GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS`, for the world's three directions when going
-from the car's axes to the world's), the view goes over to it in one frame, and the next blend starts from there.
+from the car's axes to the world's), the view goes over to it (in one frame then, in three now: see below), and
+the next blend starts from there.
 
 The first version attached the ring's other camera there and went over to it on the same tick. In the game the
 picture then went grainy for a moment at every change (Dec 20, 10:56): a camera shown in full within a frame of
@@ -156,7 +171,7 @@ His word on that (2:14 PM): better, the grain subtler, but still there at the ve
 lighting blinks there, mostly on bridges. Not explained for sure. What the hand-over still did that no ordinary
 blend does: a tick after the view went over to the spare, the next blend moved the camera the view had just left
 (in a frame, on the game's clock, which may not have finished with it). Now that camera becomes the spare and is
-left alone for three frames (`R.overAt`, `HAND.REST`), and the next blend goes to the camera left over from the
+left alone (`R.overAt`, `HAND.REST`: three frames then, six now), and the next blend goes to the camera left over from the
 blend before. With `cam_debug` on, the five ticks after each change of kind go to the log (`HAND.spy`: where the
 game's final camera is from the car, which cameras render and blend), for the next report of grain.
 
@@ -170,6 +185,13 @@ price of no cut. The log also showed eight changes in 3.6 s while weaving at 10 
 the nose reversed, back to the car's 0.4 s later): the rule must now ask for the camera carried with the car for
 0.6 s on end (`HAND.ENTER_MS`) before it is given; weaving, the camera stays steady in the world. The log lines of
 `HAND.spy` are kept and written once the car stands, not while driving.
+
+Two more, found in the stand-in the same afternoon. He had said the grain came "in certain FPSs": with the frame
+rate jumping between 48 and 32 frames a second, seven changes in thirty-two were spread over one frame fewer than
+meant, because the change's length went by the usual frame's length, which follows a drop only after ten frames
+or so. It goes by the longest of the last half dozen frames now (`S.frameSlow`), and none were. And where the game
+won't say how the car stands (so no spare can be placed), the blend straight to the other kind could be cut down
+to one frame to keep its bow small: three is the least now. Neither is confirmed in the game yet.
 
 In the stand-in (a slow corner, a straight, a kick into a drift, the drift's end; six runs each) the view's
 turning steps from frame to frame by 1.7, 3.2 and 5.0 degrees a second (rms) with 0, 10 and 25 % of frames
@@ -363,7 +385,10 @@ comes back as soon as they close.
 **Other cameras.** 1.5 s after it starts, the mod checks that `IS_CAM_RENDERING` says its camera is showing and that
 `IS_GAMEPLAY_CAM_RENDERING` said the game's camera was showing before and isn't now. If both hold, the mod can trust
 them: when its camera stops showing (a cutscene took the screen), it removes it without touching the rendering, and
-makes it again once the game's own camera is back. It also never starts while another camera is showing.
+makes it again once the game's own camera is back. It also never starts while another camera is showing. Right
+after a reload the game hasn't yet said that its own camera shows (the mod's old camera has only just gone): the
+mod asks again for up to a second and a half, once, before it starts the camera, or it would take the game for one
+that can't say and not stand aside for cutscenes until the next car.
 
 **Reloads.** When the mod's files change, ViceHook runs its unload function, where natives can be refused. A camera
 left behind is recorded with `vh.keep` and removed at the next start; the prop is tagged with `vh.entity_owner` and
