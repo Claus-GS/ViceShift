@@ -12,7 +12,12 @@ the slide, like the chase cams in Assetto Corsa or Forza.
 - Real rev limiter through the car's own physics speed cap. Nothing ever sets the car's speed.
 - Refuses a downshift that would over-rev (the gear flashes red), or lets you take it, with no drive until the car is
   back under that gear's limit.
-- Too high a gear bogs; each shift has a short gap in drive, as a real one does.
+- Too high a gear bogs, and far too high a gear stalls the engine; each shift up has a short gap in drive, as a
+  real one does.
+- Rev-matched downshifts (or, turned off, a gap and a jolt), and engine braking off the throttle, most in a low gear.
+- Launch control: standing in first, hold the brake and full throttle, then let the brake go.
+- A handbrake drift assist: with the steering over, the handbrake turns the car in a little more, and letting it go
+  with the throttle in gives a short kick.
 - Drift mode or race mode: extra pull in low gears, wheels that keep spinning on the limiter in a slide and the drift
   camera, or the game's own grip and camera with wheelspin held at the limiter.
 - An optional clutch on L1, as in Forza: hold it to rev with no drive and shift without a gap, let it out with the
@@ -98,6 +103,7 @@ Vice Shift: ViceShift.asi 1.4.0 is there, the shift buttons are kept from the ga
 | Circle (Xbox B) | Page Up | Shift up |
 | Square (Xbox X) | Page Down | Shift down |
 | L1 (Xbox LB), held | `key_clutch` | Clutch, when it's turned on |
+| L2 + R2 held, standing in 1st | brake + throttle | Launch control: let the brake go to launch |
 | | F12 | Menu: on/off and every setting |
 | Right stick | | Look around (drift camera) |
 | R3, held | | Look behind (drift camera) |
@@ -114,11 +120,13 @@ lights. What you change there is kept and survives updates. **Reset to config.lu
 It's one column on one page:
 
 - manual on/off, whether the plugin's limiter and button hiding are working, and each gear's top speed;
-- race mode, gears, gear spread (lower = shorter, punchier low gears), gear length, drift torque, shift time, the bog,
-  over-rev protection, the clutch and its kick, the limiter's buzz;
+- race mode, gears, gear spread (lower = shorter, punchier low gears), gear length, drift torque, shift time, the bog
+  and the stall, over-rev protection, rev-matched downshifts, the clutch and its kick, the handbrake drift assist,
+  the limiter's buzz;
 - the drift camera (swing, swing speed, distance, height, field of view; drift mode only), and the gear panel.
 
-The bikes' gears, mph, the panel's size and position, and hiding the buttons are set in `config.lua`.
+The bikes' gears, mph, the panel's size and position, hiding the buttons, engine braking and launch control are set
+in `config.lua`.
 
 ## Settings file
 

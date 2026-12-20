@@ -32,17 +32,49 @@ on past 247 km/h in its top gear, which has no limiter. Each frame the mod works
 3. **The bog**: in too high a gear the cap sits just above the current speed and lets it rise only as fast as the
    gear would pull, a share of how quickly this car speeds up in a good gear (measured as you drive).
 4. **The shift gap**: for `shift_time` after a shift the cap holds the speed.
-5. **Engine braking** (off by default, config only, experimental): off the throttle the cap sits just below the
-   current speed. GTA VI's cap stops the car's drive rather than slowing it, so with the throttle off this does little.
-6. **The clutch** (when on and held) overrides the rest: the cap comes down from where it was as a coasting car slows,
-   so the game's own drive, still pushing while the throttle is in, gains nothing.
+5. **The clutch** (when on and held) overrides the rest: the cap comes down from where it was as a coasting car slows,
+   so the game's own drive, still pushing while the throttle is in, gains nothing. **A stalled engine** does the
+   same, coming down faster (a dead engine in gear drags the car to a stop), and **launch control** holds the cap at
+   nothing while it is armed.
 
 The smallest wins and goes to the plugin. Reversing and standing still on the brake have no cap (unless the clutch is
 held).
 
+**Pushes.** The cap stops a car's drive but doesn't slow it, so three things push the car instead, each a small
+change of speed in the car's own axes (`push()` and `twist()`: an impulse scaled by the car's mass, so every car gets
+the same), at most 0.2 m/s in a frame:
+
+- *Engine braking*, off the throttle with the clutch out: `engine_braking` m/s per second at the top of first, by
+  the share of the gear's range the car is at, a fifth of that in the top gear, fading to nothing as a slide passes
+  about 60 degrees. `APPLY_FORCE_TO_ENTITY_CENTER_OF_MASS`, backwards along the nose.
+- *An unmatched downshift's jolt* (`rev_match` off): 4 m/s for a whole rev range that the engine had to gain, spread
+  over a quarter of a second after the shift's gap. With `rev_match` on there is neither gap nor jolt: the needle
+  flicks past the new gear's revs for 140 ms and the pad ticks.
+- *The handbrake assist's turn* (drift mode): `APPLY_FORCE_TO_ENTITY` twice, the nose pushed one way and the tail
+  the other 1.4 m out, so the car turns and doesn't move: 0.6 m/s per second at each end with full steering, fading
+  out over 0.6 s from when the handbrake goes on, and to nothing as the slide passes 35 degrees. The handbrake is R1
+  (unless that's a shift button or the clutch) or the game's `INPUT_VEH_HANDBRAKE`. Letting it go after at least
+  150 ms with the throttle in raises the power to 1.3 times, fading over half a second.
+
+`pushCheck()` looks at each push on the next frame. A change of more than 3 m/s in the car's speed in one frame after
+a push along the nose, or a jump of more than 2.5 rad/s in its turning after a turning push, with
+`HAS_ENTITY_COLLIDED_WITH_ANYTHING` false, turns that kind of push off until the mod is loaded again, with a line in
+the log. Three times a run the log also says what engine braking asked for over three seconds and how much the car
+slowed (rolling and air included), which shows whether the game takes the numbers as meant.
+
+**The stall** (`stall`, with `lug`). In third or higher, below 7 % of the gear's top speed with the clutch out for
+half a second, the engine stalls: no drive, no extra power, the needle at nothing, STALLED on the panel. In first or
+second, with the clutch in, in reverse or above 12 % it cranks for 0.6 s and runs again. The brake alone is left to
+the game while stalled, since that is also how the car is put into reverse.
+
+**Launch control** (`launch_control`). Standing in first with the brake over half and the throttle over 90 % for
+0.4 s arms it: the cap holds the car, the needle holds at 62 % and the panel says LAUNCH. The brake let go, the power
+goes to `launch_boost` times and fades out over 1.5 s. Lifting the throttle lets go without a launch.
+
 **The clutch.** While it's held the rev bar follows the throttle alone, up to the limiter, and a shift has no gap of
 its own. When it's let out, the gap between the engine's revs and the wheels' (the road speed over the gear's top) sets
-a kick: the power goes up by `clutch_kick` times that gap and fades out over 0.4 s.
+a kick: the power goes up by `clutch_kick` times that gap and fades out over 0.4 s. A launch and the handbrake's
+kick use the same fade, with their own strength and length.
 
 **Low-gear torque.** The game's automatic would be in a higher gear at most speeds, so holding a short gear would
 otherwise feel weak. The mod raises the car's power (`SET_VEHICLE_CHEAT_POWER_INCREASE`) by how much shorter the

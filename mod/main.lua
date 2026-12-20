@@ -45,11 +45,13 @@ local DEFAULTS = {
   spacing = 0.75,            -- gear spread: lower = shorter, punchier low gears
   top_speed_scale = 1.0,     -- scales the top speed the gears are spread over
   lug = true,                -- a gear too high for the speed bogs
+  stall = true,              -- with lug: a gear far too high (3rd up, almost standing, the clutch out) stalls it
   protect_downshift = true,  -- refuse a downshift that would pass the rev limiter
+  rev_match = true,          -- a downshift blips the throttle up to the new gear's revs: no gap, no jolt
   shift_time = 0.12,         -- seconds without drive on each shift
   downshift_braking = 7.0,   -- m/s per second the cap comes down at after a downshift past it
-  engine_braking = 0.0,      -- m/s per second of slowing off the throttle in first, less in higher gears; 0 = off
-                             -- (experimental, config only: the speed cap stops drive but can't slow the car)
+  engine_braking = 1.5,      -- m/s per second of slowing off the throttle at the top of first, less in higher
+                             -- gears and at lower revs; 0 = off (config only: a small push against the car)
   low_gear_torque = 1.4,     -- most extra pull a low gear gives over the game's automatic (1.0 = none)
   race = false,              -- race mode: no extra pull, wheelspin meets the limiter, no drift camera (grip driving)
   power = 1.0,               -- engine power on top (1.0 = the game's own; only above 1 does anything)
@@ -58,6 +60,11 @@ local DEFAULTS = {
   pad_down = "x",            -- "" for none
   clutch = false,            -- a clutch on pad_clutch / key_clutch: hold it for no drive, let it out to kick
   clutch_kick = 1.5,         -- how hard letting the clutch out with the revs up kicks (0 = not at all)
+  launch_control = true,     -- config only: standing in 1st with the brake and full throttle held, the revs hold;
+                             -- letting the brake go launches the car
+  launch_boost = 1.6,        -- the launch's power at first (1.0 = no more than usual), fading over 1.5 s
+  handbrake_assist = true,   -- drift mode: the handbrake with steering turns the car in a little more, and letting
+                             -- it go with the throttle in gives a short kick
   pad_clutch = "lb",         -- L1, like Forza's clutch
   key_clutch = "",           -- keyboard; "" for none
   key_up = "PAGEUP",         -- keyboard; "" for none
@@ -94,7 +101,7 @@ local RANGES = {
   gears = {2, 10}, bike_gears = {2, 10}, spacing = {0.4, 1.2}, top_speed_scale = {0.5, 1.5},
   shift_time = {0, 0.5}, power = {1, 5}, engine_braking = {0, 6}, downshift_braking = {1, 30},
   low_gear_torque = {1, 2.5}, cam_swing = {0, 1}, cam_lag = {1, 12}, cam_distance = {2.5, 12},
-  cam_height = {0.5, 4}, cam_fov = {40, 100}, clutch_kick = {0, 3},
+  cam_height = {0.5, 4}, cam_fov = {40, 100}, clutch_kick = {0, 3}, launch_boost = {1, 3},
   hud_x = {0, 0.95}, hud_y = {0, 0.95}, hud_scale = {0.5, 2},
 }
 local CHOICES = {units = {kmh = true, mph = true}, cam_method = {blend = true, prop = true, fixed = true}}
@@ -102,7 +109,8 @@ local CHOICES = {units = {kmh = true, mph = true}, cam_method = {blend = true, p
 -- What the menu changes, kept with vh.store on top of config.lua's values
 local MENU_KEYS = {
   enabled = true, gears = true, bike_gears = true, spacing = true, top_speed_scale = true, shift_time = true,
-  lug = true, protect_downshift = true, block_buttons = true, hud = true, units = true,
+  lug = true, stall = true, protect_downshift = true, rev_match = true, handbrake_assist = true,
+  block_buttons = true, hud = true, units = true,
   hud_scale = true, hud_x = true, hud_y = true, low_gear_torque = true, engine_braking = true, drift_cam = true,
   cam_swing = true, cam_lag = true, cam_distance = true, cam_height = true, cam_fov = true,
   race = true, clutch = true, clutch_kick = true, limiter_buzz = true,
@@ -224,6 +232,7 @@ end
 
 local INPUT_ACCELERATE = vh.joaat("INPUT_VEH_ACCELERATE")
 local INPUT_BRAKE = vh.joaat("INPUT_VEH_BRAKE")
+local INPUT_HANDBRAKE = vh.joaat("INPUT_VEH_HANDBRAKE")
 
 -- ---- state ---------------------------------------------------------------------------------------------------------
 
@@ -234,6 +243,11 @@ local S = {
   powered = false,                 -- this mod set the car's power above 1
   cutUntil = 0, shiftSpeed = 0, limiting = false, limCap = nil, accRef = 4.0, accS = 0, prevSpeed = nil,
   speed = 0, rpm = 0.13, reversing = false, slipCos = 1, onWheels = true, vx = 0, vy = 0, tvx = 0, tvy = 0,
+  -- the stall, launch control, a downshift's blip or jolt, the handbrake, and the pushes (engine braking)
+  stalled = false, stallSince = nil, crankUntil = nil, launchSince = nil, launchArmed = false, blipUntil = 0,
+  launching = false, shock = nil, hbSince = nil, hbHeld = false, kickMs = 400,
+  noPush = false, noTwist = false, pushed = nil, twisted = false, heading = nil, turnAvg = 0, turnJump = 0,
+  ebAsked = 0, ebGot = 0, ebMs = 0, ebSaid = 0, ebFrom = nil, ebDv = 0, ebDt = 0,
   prevPos = nil, lastNow = nil, frames = 0, faded = false,
   clock = nil, frameMs = 1000 / 60, clockBy = 1, clockSaid = 0,  -- the frame clock (frameClock)
   clockSums = {n = 0, ticks = 0, ft = 0, ftN = 0, gm = 0, gmN = 0},
@@ -301,6 +315,8 @@ local function release(car, now)
     if ok and exists then call("VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE", car, 1.0) end
   end
   S.powered, S.limiting, S.limCap, S.clutchIn, S.kickUntil = false, false, nil, false, 0
+  S.stalled, S.stallSince, S.crankUntil, S.launchArmed, S.launchSince, S.launching = false, nil, nil, false, nil, false
+  S.shock, S.hbHeld, S.hbSince, S.pushed, S.twisted, S.ebFrom = nil, false, nil, nil, false, nil
   local hide = (S.menuOpen and not S.paused) and MENU_HIDE or 0
   if S.sentCap ~= 0 or S.sentHide ~= hide then sendState(now or vh.ticks(), 0, hide, true) end
 end
@@ -1029,12 +1045,79 @@ local function setUp(car, me)
   S.carFrame, S.easedAim = nil, nil
   S.ride, S.rideDone, S.rideAt = rideKnown(name), false, nil
   S.clutchIn, S.kickUntil = false, 0
+  S.stalled, S.stallSince, S.crankUntil, S.launchSince, S.launchArmed, S.blipUntil = false, nil, nil, nil, false, 0
+  S.launching, S.shock, S.hbSince, S.hbHeld, S.pushed, S.twisted = false, nil, nil, false, nil, false
+  S.heading, S.turnAvg, S.turnJump, S.ebFrom, S.ebAsked, S.ebGot, S.ebMs = nil, 0, 0, nil, 0, 0, 0
   S.wantUp, S.wantDown, S.wantBest = false, false, true  -- start in the gear that fits the speed
   S.ready = true
   local t = {}
   for i, top in ipairs(S.tops) do t[i] = string.format("%d", math.floor(top * 3.6 + 0.5)) end
   vh.log(string.format("%s: %s, %s, %d gears, top speeds %s km/h", TAG, name or "unknown model",
     S.skip and "left automatic" or (S.bike and "bike" or "car"), S.n, table.concat(t, "/")))
+end
+
+-- ---- pushes --------------------------------------------------------------------------------------------------------
+-- Engine braking, an unmatched downshift's jolt and the handbrake assist each push the car a little: a change of
+-- speed in the car's own axes (an impulse scaled by the car's mass, so every car gets the same). The speed cap can't
+-- do this: in GTA VI it only stops a car speeding up. A push is at most PUSH_MOST in a frame, and each is checked on
+-- the next frame: if the car's speed or its turning jumped far more than was asked, with nothing hit, that kind of
+-- push stays off until the mod is loaded again. A native that fails is left alone after three errors, like any other.
+local PUSH_MOST = 0.2  -- m/s in one frame
+local ARM = 1.4        -- metres ahead of and behind the car's middle that a turning push is made at
+
+-- DV: metres per second along the car's nose (negative slows it).
+local function push(car, dv)
+  if S.noPush or dv == 0 then return end
+  dv = clamp(dv, -PUSH_MOST, PUSH_MOST)
+  -- (entity, 1 = an impulse, the push, component 0, in the car's axes, scaled by its mass, not to its children)
+  try("ENTITY::APPLY_FORCE_TO_ENTITY_CENTER_OF_MASS", car, 1, {x = 0.0, y = dv, z = 0.0}, false, true, true, false)
+  S.pushed = (S.pushed or 0) + dv
+end
+
+-- Turns the car without moving it: the nose pushed one way and the tail the other. DV > 0 turns it left.
+local function twist(car, dv)
+  if S.noTwist or dv == 0 then return end
+  dv = clamp(dv, -PUSH_MOST, PUSH_MOST)
+  -- (entity, 1 = an impulse, the push, where, bone 0, push in the car's axes, where in the car's axes, scaled by
+  -- its mass, no sound, scaled with slow motion)
+  try("ENTITY::APPLY_FORCE_TO_ENTITY", car, 1, {x = -dv, y = 0.0, z = 0.0}, {x = 0.0, y = ARM, z = 0.0}, 0,
+    true, true, true, false, true)
+  try("ENTITY::APPLY_FORCE_TO_ENTITY", car, 1, {x = dv, y = 0.0, z = 0.0}, {x = 0.0, y = -ARM, z = 0.0}, 0,
+    true, true, true, false, true)
+  S.twisted = true
+end
+
+-- Last frame's pushes against what the car did since (S.prevSpeed is still last frame's), and what engine braking
+-- got for what it asked, for the log (rolling and air are in what it got).
+local function pushCheck(car, speed, dt)
+  local jump = S.pushed and S.prevSpeed and not S.noPush and math.abs(speed - S.prevSpeed) or 0
+  local flung = jump > 3 + 15 * dt
+  local spun = S.twisted and not S.noTwist and S.turnJump > 2.5
+  if (flung or spun) and try("ENTITY::HAS_ENTITY_COLLIDED_WITH_ANYTHING", car) ~= true then
+    if flung then
+      S.noPush = true
+      vh.log(string.format("%s: a push of %.2f m/s was followed by a change of %.1f m/s in one frame with nothing " ..
+        "hit: engine braking and the downshift jolt are off until the mod is loaded again", TAG, S.pushed, jump))
+    end
+    if spun then
+      S.noTwist = true
+      vh.log(string.format("%s: the handbrake assist's push was followed by a jump of %.1f rad/s in the car's " ..
+        "turning with nothing hit: its push is off until the mod is loaded again", TAG, S.turnJump))
+    end
+  end
+  S.pushed, S.twisted = nil, false
+  if S.ebFrom then
+    S.ebAsked, S.ebGot, S.ebMs = S.ebAsked + S.ebDv, S.ebGot + S.ebFrom - speed, S.ebMs + S.ebDt * 1000
+    S.ebFrom = nil
+    if S.ebMs >= 3000 then
+      if S.ebSaid < 3 then
+        S.ebSaid = S.ebSaid + 1
+        vh.log(string.format("%s: engine braking asked for %.1f m/s2, the car slowed %.1f m/s2 (rolling and air " ..
+          "included)", TAG, S.ebAsked / S.ebMs * 1000, S.ebGot / S.ebMs * 1000))
+      end
+      S.ebAsked, S.ebGot, S.ebMs = 0, 0, 0
+    end
+  end
 end
 
 -- How hard gear G pulls at X, the share of that gear's range it's at (0 to 1).
@@ -1052,12 +1135,28 @@ local function shiftUp(now, quick)
   flash("up", now)
 end
 
+local BLIP_MS = 140   -- a rev-matched downshift's blip of the throttle
+local BLIP = 0.10     -- and how far past the new gear's revs the needle flicks
+local SHOCK_MS = 250  -- an unmatched downshift's jolt lasts this long,
+local SHOCK = 4.0     -- and slows the car this many m/s for a whole rev range that the engine had to gain
+
+-- Rev-matched (rev_match), the throttle is blipped up to the new gear's revs: no gap in the drive and no jolt.
+-- Unmatched, the shift has its gap and then the engine is dragged up to speed by the wheels: a short jolt, harder
+-- the further the revs had to rise.
 local function shiftDown(now, quick)
   if S.gear <= 1 then return flash("bottom", now) end
   local g = S.gear - 1
   if cfg.protect_downshift and not S.reversing and S.speed > S.tops[g] * 1.02 then return flash("rev", now) end
   S.gear = g
-  S.cutUntil, S.shiftSpeed = quick and now or now + cfg.shift_time * 1000, S.speed
+  local match = cfg.rev_match and not quick and not S.reversing and not S.stalled
+  S.cutUntil, S.shiftSpeed = (quick or match) and now or now + cfg.shift_time * 1000, S.speed
+  if match then
+    S.blipUntil = now + BLIP_MS
+    if cfg.limiter_buzz then try("PAD::SET_CONTROL_SHAKE", 0, 40, 110) end
+  elseif not quick and not S.reversing and not S.stalled and cfg.engine_braking > 0 then
+    local gap = clamp(S.speed / S.tops[g], 0, 1) - S.rpm
+    if gap > 0.05 then S.shock = {from = S.cutUntil, till = S.cutUntil + SHOCK_MS, dv = SHOCK * gap} end
+  end
   flash("down", now)
 end
 
@@ -1160,6 +1259,10 @@ local function hud(now)
   local sx = S.gear >= 10 and not S.reversing and 130 or 92
   if now < S.flashUntil and S.flash == "rev" then
     vh.draw.text("REV LIMIT", g.X(sx), g.Y(78), g.H(15), 0xFF3B30FF, 0, 3)
+  elseif S.stalled then
+    vh.draw.text("STALLED", g.X(sx), g.Y(78), g.H(15), 0xFF3B30FF, 0, 3)
+  elseif S.launching then
+    vh.draw.text("LAUNCH", g.X(sx), g.Y(78), g.H(15), 0x6CF08AFF, 0, 3)
   elseif S.limiting then
     vh.draw.text("LIMITER", g.X(sx), g.Y(78), g.H(15), 0xFF3B30C0, 0, 3)
   elseif S.clutchIn then
@@ -1181,6 +1284,28 @@ local function pedals(pad, speed)
 end
 
 local KICK_MS = 400  -- a clutch kick's extra power fades out over this
+local STALL_X = 0.07      -- below this share of the gear's top speed, in third or higher with the clutch out,
+local STALL_MS = 500      -- for this long, the engine stalls
+local RESTART_X = 0.12    -- it comes back in first or second, with the clutch in, in reverse or rolling this fast,
+local CRANK_MS = 600      -- after cranking for this long
+local STALL_DRAG = 3.0    -- m/s per second: a dead engine in gear drags the car to a stop
+local LAUNCH_ARM_MS = 400 -- the brake and the throttle held this long, standing in first, arm launch control
+local LAUNCH_MS = 1500    -- a launch's extra power fades out over this
+local LAUNCH_REVS = 0.62  -- where the needle holds while it is armed
+local HB_SPEED = 8.0      -- m/s: the handbrake assist works above this
+local HB_MS = 600         -- its push fades out over this from when the handbrake goes on,
+local HB_PUSH = 0.6       -- from this (m/s per second at each end of the car, full steering)
+local HB_KICK = 1.3       -- letting the handbrake go with the throttle in: this much power,
+local HB_KICK_MS = 500    -- fading out over this
+
+-- The handbrake: R1 on the pad (unless that is a shift button or the clutch), or the game's own control.
+local function handbrakeHeld(pad)
+  if pad and pad.rb == true and cfg.pad_up ~= "rb" and cfg.pad_down ~= "rb" and
+     not (cfg.clutch and cfg.pad_clutch == "rb") then
+    return true
+  end
+  return try("PAD::IS_CONTROL_PRESSED", 0, INPUT_HANDBRAKE) == true
+end
 
 -- The clutch pedal: pad_clutch or key_clutch held, with the clutch turned on. Never while a menu or the phone has
 -- the buttons.
@@ -1201,6 +1326,7 @@ local function gearbox(now, dt, car, pad, speed)
   local up = pad and cfg.pad_up ~= "" and pad[cfg.pad_up] == true or false
   local down = pad and cfg.pad_down ~= "" and pad[cfg.pad_down] == true or false
   local clutch = clutchHeld(pad, busy)
+  pushCheck(car, speed, dt)
   if not busy then
     if up and not S.padUp and not down then S.wantUp = true end
     if down and not S.padDown and not up then S.wantDown = true end
@@ -1221,11 +1347,65 @@ local function gearbox(now, dt, car, pad, speed)
   -- the clutch let out with the revs above the wheels': a kick, harder the further apart they were
   if S.clutchIn and not clutch and not busy and cfg.clutch_kick > 0 then
     local gap = S.rpm - clamp(speed / top, IDLE, 1)
-    if gap > 0.1 then S.kickUntil, S.kickPower = now + KICK_MS, 1 + cfg.clutch_kick * gap end
+    if gap > 0.1 then S.kickUntil, S.kickMs, S.kickPower = now + KICK_MS, KICK_MS, 1 + cfg.clutch_kick * gap end
   end
   S.clutchIn = clutch
   local wasLimiting = S.limiting
-  local x = speed / top
+  local road = speed / top
+  local x = road
+
+  -- the stall, where the bog ends: a gear far too high for a car that is almost standing, the clutch out. The engine
+  -- comes back in first or second, with the clutch in, in reverse, or rolling fast enough for the gear, after a
+  -- moment's cranking
+  if not (cfg.stall and cfg.lug) then
+    S.stalled, S.stallSince, S.crankUntil = false, nil, nil
+  elseif S.stalled then
+    if g <= 2 or clutch or S.reversing or road >= RESTART_X then
+      S.crankUntil = S.crankUntil or now + CRANK_MS
+      if now >= S.crankUntil then S.stalled, S.crankUntil = false, nil end
+    else
+      S.crankUntil = nil
+    end
+  elseif g >= 3 and road < STALL_X and not clutch and not S.reversing and S.onWheels then
+    S.stallSince = S.stallSince or now
+    if now - S.stallSince >= STALL_MS then
+      S.stalled, S.stallSince, S.kickUntil, S.shock = true, nil, 0, nil
+      if cfg.limiter_buzz then try("PAD::SET_CONTROL_SHAKE", 0, 220, 200) end
+    end
+  else
+    S.stallSince = nil
+  end
+  local dead = S.stalled
+
+  -- launch control: standing in first with the brake and the throttle down, the revs hold and the car with them;
+  -- the brake let go, it goes with more power, fading out
+  local launch = false
+  if cfg.launch_control and g == 1 and not clutch and not busy and not dead and S.onWheels and not S.reversing and
+     throttle > 0.8 then
+    if S.launchArmed then
+      if brake < 0.2 then
+        S.launchArmed, S.launchSince = false, nil
+        if cfg.launch_boost > 1 then
+          S.kickUntil, S.kickMs, S.kickPower = now + LAUNCH_MS, LAUNCH_MS, cfg.launch_boost
+        end
+      elseif speed > 2 then
+        S.launchArmed, S.launchSince = false, nil
+      else
+        launch = true
+      end
+    elseif speed < 1 and brake > 0.5 and throttle > 0.9 then
+      S.launchSince = S.launchSince or now
+      if now - S.launchSince >= LAUNCH_ARM_MS then
+        S.launchArmed, launch = true, true
+        if cfg.limiter_buzz then try("PAD::SET_CONTROL_SHAKE", 0, 80, 180) end
+      end
+    else
+      S.launchSince = nil
+    end
+  else
+    S.launchArmed, S.launchSince = false, nil
+  end
+  S.launching = launch
   -- sliding with the throttle in, the wheels turn faster than the car moves: the revs run ahead of the road speed
   local spin = 1
   if S.onWheels and not S.reversing then spin = 1 + 1.5 * throttle * clamp(1 - S.slipCos, 0, 0.3) end
@@ -1240,7 +1420,8 @@ local function gearbox(now, dt, car, pad, speed)
     S.accRef = math.max(S.accRef * (1 - 0.05 * dt), math.min(S.accS, 20))
   end
 
-  -- the cap: the limiter, then a downshift's braking, the bog, the shift's gap, engine braking; the clutch over all
+  -- the cap: the limiter, then a downshift's braking, the bog, the shift's gap; the clutch, a dead engine and
+  -- launch control's hold over all
   local cap
   local free = S.reversing or (speed < 1.0 and brake > 0.2 and throttle < 0.1)
   if not free then
@@ -1264,10 +1445,6 @@ local function gearbox(now, dt, car, pad, speed)
         cap = math.min(cap or math.huge, speed + math.max(0.3, p * S.accRef) * dt * 1.5)
       end
       if now < S.cutUntil then cap = math.min(cap or math.huge, math.max(speed, S.shiftSpeed)) end
-      if cfg.engine_braking > 0 and throttle < 0.05 and speed > 3 then
-        local share = n > 1 and (n - g) / (n - 1) * 0.8 + 0.2 or 1
-        cap = math.min(cap or math.huge, speed - cfg.engine_braking * share * clamp(x, 0, 1) * dt)
-      end
     end
   else
     S.limCap = nil
@@ -1277,12 +1454,57 @@ local function gearbox(now, dt, car, pad, speed)
   if clutch then
     S.coastCap = math.min(S.coastCap or speed, speed) - (0.25 + 0.0025 * speed ^ 1.5) * dt
     cap = S.coastCap
+  elseif dead and not free and not (brake > 0.2 and throttle < 0.1) then
+    -- a dead engine in gear: no drive, and it drags the car to a stop (the brake alone is left to the game: it
+    -- is also how the car is put into reverse)
+    S.coastCap = math.min(S.coastCap or speed, speed) - STALL_DRAG * dt
+    cap = S.coastCap
   else
     S.coastCap = nil
   end
+  if launch then cap = 0.05 end
   if cap then cap = math.max(cap, 0.05) end
-  S.limiting = g < n and x >= 0.995
-  if clutch then S.limiting = throttle > 0.3 and S.rpm >= (wasLimiting and 0.9 or 0.95) end
+  S.limiting = g < n and x >= 0.995 and not dead
+  if clutch then S.limiting = throttle > 0.3 and S.rpm >= (wasLimiting and 0.9 or 0.95) and not dead end
+
+  -- engine braking off the throttle (most in a low gear near its top, none in a deep slide), and an unmatched
+  -- downshift's jolt: small pushes against the car, along its nose
+  if S.shock and now >= S.shock.till then S.shock = nil end
+  if S.onWheels and not clutch and not dead and not S.reversing and speed > 3 and not S.noPush then
+    local grip = clamp((S.slipCos - 0.5) / 0.4, 0, 1)
+    local slow = 0
+    if cfg.engine_braking > 0 and throttle < 0.05 then
+      local share = n > 1 and (n - g) / (n - 1) * 0.8 + 0.2 or 1
+      slow = cfg.engine_braking * share * clamp(road, 0, 1) * grip * dt
+      if brake < 0.05 and not S.shock and slow > 0 then S.ebFrom, S.ebDv, S.ebDt = speed, slow, dt end
+    end
+    if S.shock and now >= S.shock.from then slow = slow + S.shock.dv * grip * dt * 1000 / SHOCK_MS end
+    push(car, -slow)
+  end
+
+  -- the handbrake assist (drift mode): with the steering over, the car is turned in a little more while the
+  -- handbrake first bites (less the further it already slides); let go with the throttle in, a short kick
+  local hb = false
+  if cfg.handbrake_assist and not cfg.race and not busy and (speed > HB_SPEED or S.hbHeld) then
+    hb = handbrakeHeld(pad)
+  end
+  if hb then
+    if not S.hbHeld then S.hbSince = now end
+    local lx = pad and type(pad.lx) == "number" and pad.lx or 0
+    local since = now - S.hbSince
+    if since < HB_MS and S.onWheels and not S.reversing and speed > HB_SPEED and math.abs(lx) > 0.2 then
+      local slide = math.deg(math.acos(clamp(S.slipCos, -1, 1)))
+      twist(car, (lx < 0 and 1 or -1) * HB_PUSH * math.min(1, math.abs(lx)) * (1 - since / HB_MS) *
+        clamp((35 - slide) / 20, 0, 1) * dt)
+    end
+  elseif S.hbHeld and S.hbSince then
+    if now - S.hbSince >= 150 and speed > HB_SPEED and throttle > 0.5 and not clutch and not dead and
+       now >= S.kickUntil then
+      S.kickUntil, S.kickMs, S.kickPower = now + HB_KICK_MS, HB_KICK_MS, HB_KICK
+    end
+    S.hbSince = nil
+  end
+  S.hbHeld = hb
   local hide = (cfg.block_buttons and not busy) and hideMask() or 0
   if S.menuOpen then hide = MENU_HIDE end
   sendState(now, cap, hide)
@@ -1295,7 +1517,10 @@ local function gearbox(now, dt, car, pad, speed)
     boost = clamp(clamp(speed / 0.65, S.tops[1], S.vmax) / top, 1, cfg.low_gear_torque)
   end
   local kick = 1
-  if now < S.kickUntil and not clutch then kick = 1 + (S.kickPower - 1) * (S.kickUntil - now) / KICK_MS end
+  if now < S.kickUntil and not clutch then
+    kick = 1 + (S.kickPower - 1) * (S.kickUntil - now) / (S.kickMs or KICK_MS)
+  end
+  if dead then boost, kick = 1, 1 end
   local power = math.min(5, cfg.power * boost * kick)
   if power > 1.001 or S.powered then
     try("VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE", car, power)
@@ -1315,8 +1540,12 @@ local function gearbox(now, dt, car, pad, speed)
 
   -- the rev needle
   local target
-  if clutch then
+  if dead then
+    target = S.crankUntil and 0.07 + 0.02 * math.sin(now / 18) or 0  -- still, or turning over on the starter
+  elseif clutch then
     target = IDLE + (1 - IDLE) * throttle  -- out of gear: the throttle alone
+  elseif launch then
+    target = LAUNCH_REVS + 0.02 * math.sin(now / 30)
   elseif S.reversing then
     target = clamp(speed / (S.tops[1] * 0.6), IDLE, 1)
   else
@@ -1329,6 +1558,11 @@ local function gearbox(now, dt, car, pad, speed)
   end
   if S.limiting then target = 0.965 + 0.035 * math.sin(now / 25) end
   local rate = clutch and (target > S.rpm and 5 or 2.5) or 14  -- out of gear the engine revs up and down freely
+  if dead then
+    rate = 6
+  elseif now < S.blipUntil and not clutch then  -- a rev-matched downshift: the needle flicks up past the new revs
+    target, rate = math.min(1, target + BLIP), 30
+  end
   S.rpm = S.rpm + (target - S.rpm) * math.min(1, dt * rate)
 end
 
@@ -1436,6 +1670,15 @@ local function tick(now, dt)
     end
   end
   S.prevPos = pos
+  if fv then  -- how far this tick's turning is from the usual, for the check on the handbrake assist's push
+    local heading = math.atan(fv.y, fv.x)
+    if S.heading and dt > 0 then
+      local rate = wrap(heading - S.heading) / dt
+      S.turnJump = math.abs(rate - S.turnAvg)
+      S.turnAvg = S.turnAvg + (rate - S.turnAvg) * math.min(1, dt * 10)
+    end
+    S.heading = heading
+  end
   S.onWheels = try("VEHICLE::IS_VEHICLE_ON_ALL_WHEELS", car) ~= false
   S.frames = S.frames + 1
   if S.frames % 10 == 1 then S.faded = try("CAM::IS_SCREEN_FADED_OUT") == true end
@@ -1519,7 +1762,7 @@ end
 -- What is set once and left (the bikes' gears, mph, the panel's size, hiding the buttons) is in config.lua only.
 local function menu()
   local regear = false
-  local open = vh.ui.window(MENU, 0.04, 0.04, 0.27, function()
+  local open = vh.ui.window(MENU, 0.04, 0.02, 0.27, function()
     local on = vh.ui.checkbox("Manual gears", S.on)
     if on ~= S.on then keep("enabled", on) setOn(on) end
     local st = statusLine()
@@ -1533,7 +1776,7 @@ local function menu()
     elseif S.car and S.ready then
       vh.ui.label((S.name or "This vehicle") .. " stays automatic", DIM)
     end
-    vh.ui.separator()
+    -- (no line under the page's head: its two dim lines set it apart, and the page needs the row to fit)
     checkbox("race", "Race mode (no drift torque)")
     regear = slider("gears", "Gears") or regear
     regear = slider("spacing", "Gear spread") or regear
@@ -1541,10 +1784,13 @@ local function menu()
     if not cfg.race then slider("low_gear_torque", "Drift torque") end
     slider("shift_time", "Shift time")
     checkbox("lug", "Bog in too high a gear")
+    if cfg.lug then checkbox("stall", "Stall in too high a gear") end
     checkbox("protect_downshift", "Block over-rev downshift")
+    checkbox("rev_match", "Rev-match downshifts")
     local where = cfg.pad_clutch ~= "" and PAD_NAME[cfg.pad_clutch] or (cfg.key_clutch ~= "" and cfg.key_clutch)
     if checkbox("clutch", "Clutch" .. (where and " on " .. where or ": no button set")) then claimClutch() end
     if cfg.clutch then slider("clutch_kick", "Clutch kick") end
+    if not cfg.race then checkbox("handbrake_assist", "Handbrake drift assist") end
     checkbox("limiter_buzz", "Limiter buzz")
     vh.ui.separator()
     if cfg.race then

@@ -2,7 +2,14 @@
 --
 -- A small physics model stands in for the car: throttle times power, minus drag. Power below 1 is ignored, as in
 -- GTA VI. A stand-in for ViceShift.asi applies the speed cap the mod asks for one frame later, as the plugin does,
--- and keeps the cap on the car's whole speed (sideways too), as the game's physics cap does.
+-- and keeps the cap on the car's whole speed (sideways too), as the game's physics cap does. With the brake and the
+-- throttle both down at a standstill the car stays where it is (a burnout).
+--
+-- The pushes (APPLY_FORCE_TO_ENTITY...) are taken as the mod means them: an impulse (kind 1) scaled by the car's mass
+-- is a change of speed, in the car's own axes. One at the car's middle changes its speed along the nose
+-- (st.pushes counts them, st.pushed adds them up; opts.pushGain makes each that many times stronger, a game that
+-- reads the numbers another way). One off the middle turns it: st.twist adds up push times arm (positive = to the
+-- left), st.twistNet what is left over sideways (the two ends should cancel).
 --
 -- The cameras follow the game's rules as far as the mod relies on them: one script camera renders at a time (the last
 -- one RENDER_SCRIPT_CAMS turned on), an attached camera's offset is read in the car's own axes, and a cutscene can
@@ -33,6 +40,7 @@ function H.joaat(s)
   return (h + (h << 15)) & 0xFFFFFFFF
 end
 local ACCELERATE, BRAKE = H.joaat("INPUT_VEH_ACCELERATE"), H.joaat("INPUT_VEH_BRAKE")
+local HANDBRAKE = H.joaat("INPUT_VEH_HANDBRAKE")
 
 -- A config.lua with some lines changed: H.with({drift_cam = true, cam_method = '"fixed"'})
 function H.with(changes, base)
@@ -80,8 +88,22 @@ function H.sim(opts)
   N["VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE"] = function(_, p) st.power, st.powerSets = p, st.powerSets + 1 end
   N["VEHICLE::SET_VEHICLE_FORWARD_SPEED"] = function(_, s) st.speed, st.setSpeeds = s, st.setSpeeds + 1 end
   N["PAD::IS_CONTROL_PRESSED"] = function(_, h)
-    return (h == ACCELERATE and st.keyThrottle == true) or (h == BRAKE and st.keyBrake == true)
+    return (h == ACCELERATE and st.keyThrottle == true) or (h == BRAKE and st.keyBrake == true) or
+           (h == HANDBRAKE and st.handbrake == true)
   end
+  st.pushes, st.pushed, st.twist, st.twistNet, st.twists = 0, 0, 0, 0, 0
+  N["ENTITY::APPLY_FORCE_TO_ENTITY_CENTER_OF_MASS"] = function(e, kind, v, _, rel, byMass)
+    if e ~= car or kind ~= 1 or not rel or not byMass then st.badPush = true return end
+    st.pushes, st.pushed = st.pushes + 1, st.pushed + v.y
+    st.speed = st.speed + v.y * (opts.pushGain or 1)
+  end
+  N["ENTITY::APPLY_FORCE_TO_ENTITY"] = function(e, kind, v, at, _, rel, relAt, byMass)
+    if e ~= car or kind ~= 1 or not rel or not relAt or not byMass then st.badPush = true return end
+    st.twists = st.twists + 1
+    st.twist = st.twist - v.x * at.y  -- the nose pushed to the left (-x) turns the car left
+    st.twistNet = st.twistNet + v.x
+  end
+  N["ENTITY::HAS_ENTITY_COLLIDED_WITH_ANYTHING"] = function() return st.hit == true end
 
   -- cameras
   local nextCam = 7
@@ -192,6 +214,7 @@ function H.sim(opts)
       local p = math.max(1, st.power)
       local a
       if (brake or 0) > 0 and st.speed > 0 then a = -12 * brake
+      elseif (brake or 0) > 0 and t > 0.5 and st.speed > -0.05 then a = 0  -- a burnout: it stays where it is
       elseif (brake or 0) > 0 and st.speed <= 0.05 then a = -4 * brake
       else
         local v = math.abs(st.speed)

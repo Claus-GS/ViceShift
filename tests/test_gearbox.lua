@@ -103,7 +103,7 @@ test("pulling away in sixth bogs", function()
   a.step(60 * 3, 1)
   local inFirst = a.st.speed
   fake.reset()
-  local b = H.sim()
+  local b = H.sim({config = H.with({stall = false})})  -- the bog alone (with it, the engine would stall here)
   fake.enter(b.car)
   b.step(2)
   for _ = 1, 5 do b.press("b") end

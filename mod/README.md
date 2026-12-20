@@ -14,7 +14,13 @@ A sequential manual gearbox and a drift camera for GTA VI story mode. Needs Vice
 
 - Each gear has a real rev limiter: on it the car gains no more speed, its physics otherwise untouched. It buzzes
   the pad.
-- A downshift that would over-rev is refused (the gear flashes red). Too high a gear bogs. Each shift has a short gap.
+- A downshift that would over-rev is refused (the gear flashes red). Too high a gear bogs, and far too high a gear
+  (third or higher, almost standing) stalls: back to first or second to start again. A shift up has a short gap.
+- Downshifts are rev-matched (no gap, no jolt; the menu turns that off), and the engine brakes off the throttle.
+- Launch control: standing in first, hold the brake and full throttle until the panel says LAUNCH, then let the
+  brake go.
+- Drift mode's handbrake assist: with the steering over, the handbrake turns the car in a little more, and letting it
+  go with the throttle in gives a short kick.
 - Drift mode: short gears pull harder than the game's automatic, the wheels keep spinning on the limiter in a slide,
   and the drift camera can be on. Race mode: the game's own grip and camera, and wheelspin is held at the limiter.
 - The clutch (optional): hold it to rev with no drive and shift without a gap; let it out with the revs up to kick.

@@ -21,8 +21,26 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   stronger the bigger the gap (`clutch_kick`). L1 is kept from the game while the clutch is on.
 - **The pad tells you when to shift** (`limiter_buzz`): a firm tap as the needle reaches the shift point, then
   full-strength pulses, on and off, while you're on the limiter with the throttle in.
-- **Engine braking is off the menu.** GTA VI's speed cap stops a car's drive but doesn't slow it, so off the throttle
-  it did little; it stays in `config.lua` as an experiment.
+- **Engine braking that slows the car** (`engine_braking`, 1.5 m/s per second at the top of first; less in higher
+  gears and at lower revs, none in a deep slide; 0 = off). GTA VI's speed cap stops a car's drive but doesn't slow
+  it, so engine braking is now a small push against the car each frame instead. `ViceHook.log` says what it asked
+  for and what the car did.
+- **Rev-matched downshifts** (menu, `rev_match`): the throttle is blipped up to the new gear's revs, so a downshift
+  has no gap in the drive and no jolt; the needle flicks and the pad ticks. Turned off, a downshift has its gap and
+  then a short jolt as the wheels drag the engine up to speed, harder the further the revs had to rise.
+- **Launch control** (`launch_control`): standing in first, hold the brake and full throttle. After a moment the
+  revs hold and the panel says LAUNCH; let the brake go and the car launches with extra power that fades out over a
+  second and a half (`launch_boost`).
+- **The engine stalls in far too high a gear** (menu, `stall`; goes with the bog): third or higher with the car
+  almost standing and the clutch out, for half a second. The panel says STALLED and there is no drive. It cranks
+  and starts again in first or second, or with the clutch in.
+- **A handbrake drift assist** (menu, `handbrake_assist`; drift mode): with the steering over, the handbrake turns
+  the car in a little more for the first half second (less the further it already slides), and letting it go with
+  the throttle in gives a short kick of power to carry the slide.
+- The pushes (engine braking, the jolt, the handbrake's turn) are small, and each is checked on the next frame: if
+  the car's speed or turning jumped far more than asked with nothing hit, that kind of push stays off until the mod
+  is loaded again, and the log says so.
+- The menu is still one column on one page: it starts a little higher and has lost the line under its head.
 - **Working the menu with a pad no longer reaches the game.** While the F12 menu is open the d-pad and the face
   buttons steer it but are kept from the game, so the d-pad doesn't open the phone and Circle doesn't work the lights
   (with a runner that reads the pad through SDL; the sticks and triggers stay the game's).

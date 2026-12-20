@@ -25,12 +25,23 @@ return {
   low_gear_torque = 1.4,     -- extra pull of a short gear over the game's automatic, for holding revs in a drift
                              -- (1.0 = none, up to 2.5; drift mode only)
   lug = true,                -- too high a gear for the speed bogs
+  stall = true,              -- with lug: far too high a gear stalls the engine (third or higher, almost standing,
+                             -- for half a second; the panel says STALLED). It starts again in first or second, or
+                             -- with the clutch in, after a moment's cranking
   protect_downshift = true,  -- refuse a downshift that would over-rev (the gear flashes red)
+  rev_match = true,          -- a downshift blips the throttle up to the new gear's revs: no gap in the drive and no
+                             -- jolt. Off: the shift has its gap, then a short jolt as the wheels drag the engine up
   downshift_braking = 7.0,   -- with that off: how fast the limit comes down after a downshift past it (m/s per s)
   shift_time = 0.12,         -- seconds without drive on each shift (0 = instant, up to 0.5)
-  engine_braking = 0.0,      -- slowing off the throttle, most in first (m/s per s, e.g. 1.5; up to 6); 0 = off.
-                             -- Experimental: it works through the speed cap, which in GTA VI seems only to stop a car
-                             -- speeding up, not slow it, so it may do little
+  engine_braking = 1.5,      -- slowing off the throttle, most in a low gear near its top (m/s per s, up to 6);
+                             -- 0 = off, and no jolt from an unmatched downshift either. A small push against the
+                             -- car each frame; ViceHook.log says what it asked for and what the car did
+  launch_control = true,     -- standing in first, hold the brake and full throttle: the revs hold and the panel says
+                             -- LAUNCH; let the brake go and the car launches
+  launch_boost = 1.6,        -- the launch's power at first, fading out over a second and a half (1 = no more than
+                             -- usual, up to 3)
+  handbrake_assist = true,   -- drift mode: with the steering over, the handbrake turns the car in a little more, and
+                             -- letting it go with the throttle in gives a short kick (also in the menu)
   power = 1.0,               -- engine power on top of that (1.0 = the game's own; only above 1 does anything)
 
   -- Clutch (also in the menu): held, the engine is out of gear (no drive, the revs follow the throttle, shifts are
