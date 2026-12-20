@@ -4,8 +4,8 @@ A Forza-style **sequential manual gearbox** and a **drift chase camera** for GTA
 [ViceHook](https://github.com/0x000NULL/vicehook) mod.
 
 Circle shifts up, Square shifts down, and L1 can be a clutch. Each gear has a real rev limiter, which buzzes the
-pad: on it the car gains no more speed, and the game's own physics are otherwise left alone, so slides and drifts behave
-as they should. In drift mode short gears pull harder than the game's automatic would, so you can hold 2nd or 3rd and
+pad: on it the car gains no more speed, and the game's own physics are otherwise left alone, so slides and drifts
+behave as they should. In drift mode short gears pull harder than the game's automatic would, so you can hold 2nd or 3rd and
 keep the rear wheels spinning through a drift; race mode keeps the game's own grip. The drift camera swings out with
 the slide, like the chase cams in Assetto Corsa or Forza.
 
@@ -45,7 +45,7 @@ Close the game first.
 [Releases](../../releases), then from a command prompt in ViceHook's folder:
 
 ```
-install.bat -Mod path\to\ManualGears-1.3.0.zip
+install.bat -Mod path\to\ManualGears-1.4.0.zip
 ```
 
 It installs into every mods folder it finds, and `install.bat -RemoveMod manual-gears` takes it out again. An
@@ -61,10 +61,10 @@ update keeps what you set in the menu; `config.lua` is replaced, so copy any edi
 Start the game. `ViceHook.log` in the mods folder should say, within a few seconds:
 
 ```
-ManualGears.asi: 1.3.0 loaded, under ViceHook 0.24.0
+ManualGears.asi: 1.4.0 loaded, under ViceHook 0.24.0
 ManualGears.asi: the shift buttons are kept from the game while manual is on (...)
-Manual Gears 1.3.0 loaded: manual, 6 gears (bikes 5), Circle up / Square down, F12 opens the menu
-Manual Gears: ManualGears.asi 1.3.0 is there, the shift buttons are kept from the game
+Manual Gears 1.4.0 loaded: manual, 6 gears (bikes 5), Circle up / Square down, F12 opens the menu
+Manual Gears: ManualGears.asi 1.4.0 is there, the shift buttons are kept from the game
 ```
 
 ## Controls
@@ -133,6 +133,7 @@ one to the other for each step of the swing.
 | *Limiter on; this pad's buttons can't be hidden* | The game reads the pad some other way. A DualSense under VODKA: set *PlayStation controller input* to *SDL* (see Requirements). |
 | *ManualGears.asi is old* | Copy in the `ManualGears.asi` from the same release as the scripts. |
 | The mod stopped | ViceHook.log has the error. Save `config.lua` (or reload Lua mods) to start it again. |
+| F12 does nothing | Another window has the keyboard (the pad still reaches the game, so it's easy to miss): click into the game. If the runner's own keys (VODKA's F10) don't work either, that's it. |
 | Another mod uses F12 | ViceHook.log names it. Set `key_menu` in `config.lua` to a free key (`PAGEUP`, `F13`...). |
 
 When reporting a problem, please include the `Manual Gears` and `ManualGears.asi` lines from `ViceHook.log`, your

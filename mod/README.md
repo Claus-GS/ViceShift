@@ -1,4 +1,4 @@
-# Manual Gears 1.3.0
+# Manual Gears 1.4.0
 
 A sequential manual gearbox and a drift camera for GTA VI story mode. Needs ViceHook 0.24.0 or newer and
 `ManualGears.asi` in the mods folder beside `ViceHook.dll`. https://github.com/Claus-GS/manual-gears

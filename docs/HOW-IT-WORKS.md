@@ -59,7 +59,7 @@ for GTA VI yet.
 |---|---|---|
 | `manualgears:state` | Lua, on every change and at least every 200 ms | `{"cap": m/s or 0, "hide": SDL button bits}` |
 | `manualgears:hello` | Lua, every 2 s until answered (30 s) | `{}` |
-| `manualgears:plugin` | plugin, at start, when hooked, and on hello | `{"version": 2, "build": "1.3.0", "hooked": bool}` |
+| `manualgears:plugin` | plugin, at start, when hooked, and on hello | `{"version": 2, "build": "1.4.0", "hooked": bool}` |
 | `manualgears:cap_refused` | plugin | `{}` |
 
 The plugin applies the cap to the player's car while the player drives it and the last state is under 1 s old, and

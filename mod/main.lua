@@ -26,7 +26,7 @@
 -- The drift camera is a scripted chase camera that swings with the slide: it looks along where the car is going more
 -- than where it points, like the chase cams of Assetto Corsa or Forza. It stands aside while the phone is open.
 
-local VERSION = "1.3.0"
+local VERSION = "1.4.0"
 local TAG = "Manual Gears"
 local MENU = "Manual Gears " .. VERSION     -- the in-game window's title
 local OWNER = "manual-gears drift camera"  -- the tag on the camera's hidden prop (vh.entity_owner)

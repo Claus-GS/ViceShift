@@ -1,11 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.4.0 (2026-12-20)
 
 - **Race mode** (menu, or `race = true`): for grip driving. No extra pull in low gears, and wheelspin that reaches
   the limiter gains no more speed (without braking the car).
 - **In drift mode a slide no longer pulls the limiter down.** The revs still run ahead of the road speed in a slide,
-  so the limiter shows and sounds sooner, but its cap stays at the gear's top speed, so the rear wheels keep spinning
+  so the limiter shows and buzzes sooner, but its cap stays at the gear's top speed, so the rear wheels keep spinning
   instead of the drift dying on the limiter.
 - **A clutch**, off unless turned on (menu, or `clutch = true`), on L1 like Forza's (`pad_clutch`; `key_clutch` for
   a keyboard). Held, the engine is out of gear: no drive (the car coasts), the revs follow the throttle up to the
@@ -28,6 +28,8 @@
 - The drift camera no longer turns itself off right after it's made (the game says a new camera isn't showing for its
   first few frames).
 - Input claims are given back on unload, so a reload doesn't clash with itself.
+- ManualGears.asi 1.4.0 changes only its version: it still speaks plugin protocol 2, so a 1.3.0 plugin works with this
+  script (and the menu no longer warns about hidden buttons when the plugin's first hello came before it hooked).
 - `cam_debug = true` writes ten seconds of the drift camera to `camdebug.csv`, for bug reports.
 
 ## 1.3.0 (2026-12-20)
