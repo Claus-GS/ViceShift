@@ -96,10 +96,18 @@ function H.sim(opts)
            (h == HANDBRAKE and st.handbrake == true)
   end
   st.pushes, st.pushed, st.twist, st.twistNet, st.twists = 0, 0, 0, 0, 0
+  st.brakeOff = 0  -- frames the game's brake control was disabled on (it then doesn't brake on the next)
+  N["PAD::DISABLE_CONTROL_ACTION"] = function(_, h, on)
+    if h == BRAKE and on then st.brakeOff, st.brakeOffNow = st.brakeOff + 1, true end
+  end
   N["ENTITY::APPLY_FORCE_TO_ENTITY_CENTER_OF_MASS"] = function(e, kind, v, _, rel, byMass)
     if e ~= car or kind ~= 1 or not rel or not byMass then st.badPush = true return end
-    st.pushes, st.pushed = st.pushes + 1, st.pushed + v.y
-    st.speed = st.speed + v.y * (opts.pushGain or 1)
+    st.pushes, st.pushed, st.pushedX = st.pushes + 1, st.pushed + v.y, (st.pushedX or 0) + v.x
+    -- the part of the push along the way the car goes (st.speed is along st.travel in a slide, the nose otherwise)
+    local d, f = st.travel or st.fwd, st.fwd
+    local along = v.x * (d.x * f.y - d.y * f.x) + v.y * (d.x * f.x + d.y * f.y)
+    st.pushedAlong = (st.pushedAlong or 0) + along
+    st.speed = st.speed + along * (opts.pushGain or 1)
   end
   N["ENTITY::APPLY_FORCE_TO_ENTITY"] = function(e, kind, v, at, _, rel, relAt, byMass)
     if e ~= car or kind ~= 1 or not rel or not relAt or not byMass then st.badPush = true return end
@@ -216,9 +224,11 @@ function H.sim(opts)
       fake.pad_state = pad
       local p = math.max(1, st.power)
       local a
-      if (brake or 0) > 0 and st.speed > 0 then a = -12 * brake
-      elseif (brake or 0) > 0 and t > 0.5 and st.speed > -0.05 then a = 0  -- a burnout: it stays where it is
-      elseif (brake or 0) > 0 and st.speed <= 0.05 then a = -4 * brake
+      local braking = st.brakeOffNow and 0 or (brake or 0)  -- the mod took the brake from the game last frame
+      st.brakeOffNow = false
+      if braking > 0 and st.speed > 0 then a = -12 * braking
+      elseif braking > 0 and t > 0.5 and st.speed > -0.05 then a = 0  -- a burnout: it stays where it is
+      elseif braking > 0 and st.speed <= 0.05 then a = -4 * braking
       else
         local v = math.abs(st.speed)
         local resist = math.min(0.3 + 0.004 * v ^ 1.5, v / H.DT) * (st.speed >= 0 and 1 or -1)

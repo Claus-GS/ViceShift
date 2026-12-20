@@ -42,6 +42,9 @@ return {
                              -- usual, up to 3)
   handbrake_assist = true,   -- drift mode: with the steering over, the handbrake turns the car in a little more, and
                              -- letting it go with the throttle in gives a short kick (also in the menu)
+  left_foot_brake = 3.5,     -- drift mode, left-foot braking: in a slide with the throttle held, the brake slows the
+                             -- car gently (this many m/s per s at the full pedal, up to 8) without ending the
+                             -- slide; the panel says LEFT FOOT. Lift the throttle for the full brake. 0 = off
   power = 1.0,               -- engine power on top of that (1.0 = the game's own; only above 1 does anything)
 
   -- Clutch (also in the menu): held, the engine is out of gear (no drive, the revs follow the throttle, shifts are

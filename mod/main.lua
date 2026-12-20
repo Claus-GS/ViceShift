@@ -66,6 +66,8 @@ local DEFAULTS = {
   launch_boost = 1.6,        -- the launch's power at first (1.0 = no more than usual), fading over 1.5 s
   handbrake_assist = true,   -- drift mode: the handbrake with steering turns the car in a little more, and letting
                              -- it go with the throttle in gives a short kick
+  left_foot_brake = 3.5,     -- config only, drift mode: in a slide with the throttle held, the brake slows the car
+                             -- this gently (m/s per second at the full pedal) in place of the game's brake; 0 = off
   pad_clutch = "lb",         -- L1, like Forza's clutch
   key_clutch = "",           -- keyboard; "" for none
   key_up = "PAGEUP",         -- keyboard; "" for none
@@ -104,6 +106,7 @@ local RANGES = {
   shift_time = {0, 0.5}, power = {1, 5}, engine_braking = {0, 6}, downshift_braking = {1, 30},
   low_gear_torque = {1, 2.5}, cam_swing = {0, 1}, cam_lag = {1, 12}, cam_distance = {2.5, 12},
   cam_height = {0.5, 4}, cam_fov = {40, 100}, clutch_kick = {0, 3}, launch_boost = {1, 3},
+  left_foot_brake = {0, 8},
   hud_x = {0, 0.95}, hud_y = {0, 0.95}, hud_scale = {0.5, 2},
 }
 local CHOICES = {units = {kmh = true, mph = true}, cam_method = {blend = true, prop = true, fixed = true}}
@@ -250,6 +253,8 @@ local S = {
   launching = false, shock = nil, hbSince = nil, hbHeld = false, kickMs = 400,
   noPush = false, noTwist = false, pushed = nil, twisted = false, heading = nil, turnAvg = 0, turnJump = 0,
   ebAsked = 0, ebGot = 0, ebMs = 0, ebSaid = 0, ebFrom = nil, ebDv = 0, ebDt = 0,
+  lfb = false, lfAsked = 0, lfGot = 0, lfMs = 0, lfSaid = 0, lfFrom = nil, lfDv = 0, lfDt = 0,  -- left-foot braking
+  flungAt = nil, spunAt = nil,
   prevPos = nil, lastNow = nil, frames = 0, faded = false,
   clock = nil, frameMs = 1000 / 60, clockBy = 1, clockSaid = 0,  -- the frame clock (frameClock)
   clockSums = {n = 0, ticks = 0, ft = 0, ftN = 0, gm = 0, gmN = 0},
@@ -319,6 +324,7 @@ local function release(car, now)
   S.powered, S.limiting, S.limCap, S.clutchIn, S.kickUntil = false, false, nil, false, 0
   S.stalled, S.stallSince, S.crankUntil, S.launchArmed, S.launchSince, S.launching = false, nil, nil, false, nil, false
   S.shock, S.hbHeld, S.hbSince, S.pushed, S.twisted, S.ebFrom = nil, false, nil, nil, false, nil
+  S.lfb, S.lfFrom = false, nil
   local hide = (S.menuOpen and not S.paused) and MENU_HIDE or 0
   if S.sentCap ~= 0 or S.sentHide ~= hide then sendState(now or vh.ticks(), 0, hide, true) end
 end
@@ -1103,6 +1109,7 @@ local function setUp(car, me)
   S.stalled, S.stallSince, S.crankUntil, S.launchSince, S.launchArmed, S.blipUntil = false, nil, nil, nil, false, 0
   S.launching, S.shock, S.hbSince, S.hbHeld, S.pushed, S.twisted = false, nil, nil, false, nil, false
   S.heading, S.turnAvg, S.turnJump, S.ebFrom, S.ebAsked, S.ebGot, S.ebMs = nil, 0, 0, nil, 0, 0, 0
+  S.lfb, S.lfFrom, S.lfAsked, S.lfGot, S.lfMs, S.flungAt, S.spunAt = false, nil, 0, 0, 0, nil, nil
   S.wantUp, S.wantDown, S.wantBest = false, false, true  -- start in the gear that fits the speed
   S.ready = true
   local t = {}
@@ -1112,11 +1119,13 @@ local function setUp(car, me)
 end
 
 -- ---- pushes --------------------------------------------------------------------------------------------------------
--- Engine braking, an unmatched downshift's jolt and the handbrake assist each push the car a little: a change of
--- speed in the car's own axes (an impulse scaled by the car's mass, so every car gets the same). The speed cap can't
--- do this: in GTA VI it only stops a car speeding up. A push is at most PUSH_MOST in a frame, and each is checked on
--- the next frame: if the car's speed or its turning jumped far more than was asked, with nothing hit, that kind of
--- push stays off until the mod is loaded again. A native that fails is left alone after three errors, like any other.
+-- Engine braking, an unmatched downshift's jolt, left-foot braking and the handbrake assist each push the car a
+-- little: a change of speed in the car's own axes (an impulse scaled by the car's mass, so every car gets the same).
+-- The speed cap can't do this: in GTA VI it only stops a car speeding up. A push is at most PUSH_MOST in a frame, and
+-- each is checked on the next frame: if the car's speed or its turning jumped far more than was asked, with nothing
+-- hit, twice within a second (a push the game takes wrongly does it on every frame; once is a hitch, or a knock the
+-- game didn't report), that kind of push stays off until the mod is loaded again. A native that fails is left alone
+-- after three errors, like any other.
 local PUSH_MOST = 0.2  -- m/s in one frame
 local ARM = 1.4        -- metres ahead of and behind the car's middle that a turning push is made at
 
@@ -1127,6 +1136,15 @@ local function push(car, dv)
   -- (entity, 1 = an impulse, the push, component 0, in the car's axes, scaled by its mass, not to its children)
   try("ENTITY::APPLY_FORCE_TO_ENTITY_CENTER_OF_MASS", car, 1, {x = 0.0, y = dv, z = 0.0}, false, true, true, false)
   S.pushed = (S.pushed or 0) + dv
+end
+
+-- DX, DY: metres per second to the car's right and along its nose.
+local function pushXY(car, dx, dy)
+  local len = math.sqrt(dx * dx + dy * dy)
+  if S.noPush or len == 0 then return end
+  if len > PUSH_MOST then dx, dy, len = dx * PUSH_MOST / len, dy * PUSH_MOST / len, PUSH_MOST end
+  try("ENTITY::APPLY_FORCE_TO_ENTITY_CENTER_OF_MASS", car, 1, {x = dx, y = dy, z = 0.0}, false, true, true, false)
+  S.pushed = (S.pushed or 0) - len
 end
 
 -- Turns the car without moving it: the nose pushed one way and the tail the other. DV > 0 turns it left.
@@ -1143,24 +1161,43 @@ local function twist(car, dv)
 end
 
 -- Last frame's pushes against what the car did since (S.prevSpeed is still last frame's), and what engine braking
--- got for what it asked, for the log (rolling and air are in what it got).
-local function pushCheck(car, speed, dt)
+-- and left-foot braking got for what they asked, for the log (rolling, air and the slide's drag are in what they got).
+local STRIKE_MS = 1000  -- a second jump this soon after the first: the push is taken wrongly
+local function pushCheck(car, speed, dt, now)
   local jump = S.pushed and S.prevSpeed and not S.noPush and math.abs(speed - S.prevSpeed) or 0
   local flung = jump > 3 + 15 * dt
   local spun = S.twisted and not S.noTwist and S.turnJump > 2.5
   if (flung or spun) and try("ENTITY::HAS_ENTITY_COLLIDED_WITH_ANYTHING", car) ~= true then
-    if flung then
+    if flung and S.flungAt and now - S.flungAt <= STRIKE_MS then
       S.noPush = true
-      vh.log(string.format("%s: a push of %.2f m/s was followed by a change of %.1f m/s in one frame with nothing " ..
-        "hit: engine braking and the downshift jolt are off until the mod is loaded again", TAG, S.pushed, jump))
+      vh.log(string.format("%s: twice in a second a push (%.2f m/s) was followed by a change of %.1f m/s in one " ..
+        "frame with nothing hit: engine braking, the downshift jolt and left-foot braking are off until the mod " ..
+        "is loaded again", TAG, S.pushed, jump))
+    elseif flung then
+      S.flungAt = now
     end
-    if spun then
+    if spun and S.spunAt and now - S.spunAt <= STRIKE_MS then
       S.noTwist = true
-      vh.log(string.format("%s: the handbrake assist's push was followed by a jump of %.1f rad/s in the car's " ..
-        "turning with nothing hit: its push is off until the mod is loaded again", TAG, S.turnJump))
+      vh.log(string.format("%s: twice in a second the handbrake assist's push was followed by a jump of %.1f " ..
+        "rad/s in the car's turning with nothing hit: its push is off until the mod is loaded again", TAG,
+        S.turnJump))
+    elseif spun then
+      S.spunAt = now
     end
   end
   S.pushed, S.twisted = nil, false
+  if S.lfFrom then
+    S.lfAsked, S.lfGot, S.lfMs = S.lfAsked + S.lfDv, S.lfGot + S.lfFrom - speed, S.lfMs + S.lfDt * 1000
+    S.lfFrom = nil
+    if S.lfMs >= 1500 then
+      if S.lfSaid < 3 then
+        S.lfSaid = S.lfSaid + 1
+        vh.log(string.format("%s: left-foot braking asked for %.1f m/s2, the car slowed %.1f m/s2 (the slide's own " ..
+          "drag included)", TAG, S.lfAsked / S.lfMs * 1000, S.lfGot / S.lfMs * 1000))
+      end
+      S.lfAsked, S.lfGot, S.lfMs = 0, 0, 0
+    end
+  end
   if S.ebFrom then
     S.ebAsked, S.ebGot, S.ebMs = S.ebAsked + S.ebDv, S.ebGot + S.ebFrom - speed, S.ebMs + S.ebDt * 1000
     S.ebFrom = nil
@@ -1318,6 +1355,8 @@ local function hud(now)
     vh.draw.text("STALLED", g.X(sx), g.Y(78), g.H(15), 0xFF3B30FF, 0, 3)
   elseif S.launching then
     vh.draw.text("LAUNCH", g.X(sx), g.Y(78), g.H(15), 0x6CF08AFF, 0, 3)
+  elseif S.lfb then
+    vh.draw.text("LEFT FOOT", g.X(sx), g.Y(78), g.H(15), 0xFFB300FF, 0, 3)
   elseif S.limiting then
     vh.draw.text("LIMITER", g.X(sx), g.Y(78), g.H(15), 0xFF3B30C0, 0, 3)
   elseif S.clutchIn then
@@ -1486,6 +1525,8 @@ local HB_MS = 600         -- its push fades out over this from when the handbrak
 local HB_PUSH = 0.6       -- from this (m/s per second at each end of the car, full steering)
 local HB_KICK = 1.3       -- letting the handbrake go with the throttle in: this much power,
 local HB_KICK_MS = 500    -- fading out over this
+local LF_SPEED, LF_ANGLE, LF_THROTTLE = 8.0, 12, 0.2  -- left-foot braking starts above these (m/s, degrees of slide),
+local LF_SPEED_STAY, LF_ANGLE_STAY, LF_THROTTLE_STAY = 5.0, 6, 0.1  -- and carries on above these
 
 -- The handbrake: R1 on the pad (unless that is a shift button or the clutch), or the game's own control.
 local function handbrakeHeld(pad)
@@ -1515,7 +1556,7 @@ local function gearbox(now, dt, car, pad, speed)
   local up = pad and cfg.pad_up ~= "" and pad[cfg.pad_up] == true or false
   local down = pad and cfg.pad_down ~= "" and pad[cfg.pad_down] == true or false
   local clutch = clutchHeld(pad, busy)
-  pushCheck(car, speed, dt)
+  pushCheck(car, speed, dt, now)
   if not busy then
     if up and not S.padUp and not down then S.wantUp = true end
     if down and not S.padDown and not up then S.wantDown = true end
@@ -1670,6 +1711,33 @@ local function gearbox(now, dt, car, pad, speed)
     if S.shock and now >= S.shock.from then slow = slow + S.shock.dv * grip * dt * 1000 / SHOCK_MS end
     push(car, -slow)
   end
+
+  -- left-foot braking (drift mode): in a slide with the throttle held, the brake pedal is kept from the game (its
+  -- brake would end the slide) and slows the car gently instead, against the way it travels: the same on every car.
+  -- The brake alone, the throttle lifted, is the game's own
+  local lf = false
+  if cfg.left_foot_brake > 0 and not cfg.race and not busy and not dead and not S.noPush and S.onWheels and
+     not S.reversing and brake > 0.05 and not broken["PAD::DISABLE_CONTROL_ACTION"] and
+     not broken["ENTITY::APPLY_FORCE_TO_ENTITY_CENTER_OF_MASS"] then
+    local slide = math.deg(math.acos(clamp(S.slipCos, -1, 1)))
+    if S.lfb then
+      lf = throttle > LF_THROTTLE_STAY and speed > LF_SPEED_STAY and slide > LF_ANGLE_STAY
+    else
+      lf = throttle > LF_THROTTLE and speed > LF_SPEED and slide > LF_ANGLE
+    end
+  end
+  if lf then
+    try("PAD::DISABLE_CONTROL_ACTION", 0, INPUT_BRAKE, true)
+    local v = math.sqrt(S.vx * S.vx + S.vy * S.vy)
+    if v > 1 and S.heading then
+      local dv = math.min(cfg.left_foot_brake * brake * dt, PUSH_MOST)
+      local fx, fy = math.cos(S.heading), math.sin(S.heading)
+      local ux, uy = S.vx / v, S.vy / v
+      pushXY(car, -dv * (ux * fy - uy * fx), -dv * (ux * fx + uy * fy))
+      S.lfFrom, S.lfDv, S.lfDt = speed, dv, dt
+    end
+  end
+  S.lfb = lf
 
   -- the handbrake assist (drift mode): with the steering over, the car is turned in a little more while the
   -- handbrake first bites (less the further it already slides); let go with the throttle in, a short kick

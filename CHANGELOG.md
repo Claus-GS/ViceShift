@@ -42,9 +42,13 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   seconds of drifting, raise a multiplier (up to x9). When the slide ends the chain waits a little over a second
   for the next one, then banks with a grade (NICE, GREAT, SUPERB, LEGENDARY) and BEST when it beats your best,
   which is kept. A hit, a spin or reversing loses the chain.
-- The pushes (engine braking, the jolt, the handbrake's turn) are small, and each is checked on the next frame: if
-  the car's speed or turning jumped far more than asked with nothing hit, that kind of push stays off until the mod
-  is loaded again, and the log says so.
+- **Left-foot braking** (`left_foot_brake`, 3.5 m/s per second at the full pedal; drift mode; 0 = off): in a slide
+  with the throttle held, the brake no longer brakes as hard as it can and ends the slide. It is kept from the game
+  and slows the car gently instead, against the way it travels and the same on every car, so a drift can be trimmed
+  and carried further. The panel says LEFT FOOT. Lift the throttle and the brake is the game's full brake again.
+- The pushes (engine braking, the jolt, left-foot braking, the handbrake's turn) are small, and each is checked on
+  the next frame: if the car's speed or turning jumped far more than asked with nothing hit, twice within a second,
+  that kind of push stays off until the mod is loaded again, and the log says so.
 - The menu is still one column on one page: it starts a little higher and has lost the line under its head.
 - **Working the menu with a pad no longer reaches the game.** While the F12 menu is open the d-pad and the face
   buttons steer it but are kept from the game, so the d-pad doesn't open the phone and Circle doesn't work the lights

@@ -50,6 +50,13 @@ the same), at most 0.2 m/s in a frame:
 - *An unmatched downshift's jolt* (`rev_match` off): 4 m/s for a whole rev range that the engine had to gain, spread
   over a quarter of a second after the shift's gap. With `rev_match` on there is neither gap nor jolt: the needle
   flicks past the new gear's revs for 140 ms and the pad ticks.
+- *Left-foot braking* (`left_foot_brake`, drift mode): the game's brake at any pedal ends a slide, so in a slide
+  with the throttle held the mod takes the brake from the game (`DISABLE_CONTROL_ACTION` on `INPUT_VEH_BRAKE`, each
+  frame) and pushes against the way the car travels instead: `left_foot_brake` m/s per second at the full pedal
+  (3.5), in proportion to the pedal, the same on every car. It starts above 8 m/s, 12 degrees of slide and 20 %
+  throttle with the brake pressed, and carries on above 5 m/s, 6 degrees and 10 %; the panel says LEFT FOOT. With
+  the throttle lifted, in race mode, or once the pushes were turned off, the brake is the game's own. Untried in the
+  game: the log says three times what it asked for and how much the car slowed.
 - *The handbrake assist's turn* (drift mode): `APPLY_FORCE_TO_ENTITY` twice, the nose pushed one way and the tail
   the other 1.4 m out, so the car turns and doesn't move: 0.6 m/s per second at each end with full steering, fading
   out over 0.6 s from when the handbrake goes on, and to nothing as the slide passes 35 degrees. The handbrake is R1
@@ -57,9 +64,10 @@ the same), at most 0.2 m/s in a frame:
   150 ms with the throttle in raises the power to 1.3 times, fading over half a second.
 
 `pushCheck()` looks at each push on the next frame. A change of more than 3 m/s in the car's speed in one frame after
-a push along the nose, or a jump of more than 2.5 rad/s in its turning after a turning push, with
-`HAS_ENTITY_COLLIDED_WITH_ANYTHING` false, turns that kind of push off until the mod is loaded again, with a line in
-the log. Three times a run the log also says what engine braking asked for over three seconds and how much the car
+a push, or a jump of more than 2.5 rad/s in its turning after a turning push, with
+`HAS_ENTITY_COLLIDED_WITH_ANYTHING` false, twice within a second, turns that kind of push off until the mod is loaded
+again, with a line in the log. (Once is a hitch or a knock the game didn't report: in the game a single such frame
+turned engine braking off after a push of next to nothing.) Three times a run the log also says what engine braking asked for over three seconds and how much the car
 slowed (rolling and air included), which shows whether the game takes the numbers as meant.
 
 **The stall** (`stall`, with `lug`). In third or higher, below 7 % of the gear's top speed with the clutch out for
