@@ -24,7 +24,7 @@ test("everything is on one page, in one column, and fits a 16:9 screen with the 
   ok(w.label("Limiter on, shift buttons hidden"), "plugin status")
   ok(w.label("banshee: 64, 108, 147, 182, 215, 247 km/h"), "this car's line: each gear's top speed")
   for _, l in ipairs({"Race mode (no drift torque)", "Gears", "Drift torque", "Clutch on L1", "Clutch kick",
-    "Limiter buzz", "Drift camera", "Field of view", "Gear panel", "Close (F12)"}) do
+    "Shift rumble", "Drift camera", "Field of view", "Gear panel", "Close (F12)"}) do
     ok(w.label(l), "on the page: " .. l)
   end
   onScreen("the menu")
@@ -235,4 +235,24 @@ test("pad_menu (config only) names other buttons, or none; a mistake goes back t
   fake.pad_state.ls, fake.pad_state.rs = true, true
   w.step(40, 0)
   ok(w.label("Manual gears"), "and L3 + R3 open it")
+end)
+
+test("the pad's rumble is one slider in the menu: its strength, kept, and 0 turns it off", function()
+  local w = H.sim()
+  fake.enter(w.car)
+  w.step(10, 1)
+  open(w)
+  ok(w.label("Shift rumble"), "the slider")
+  for _ = 1, 30 do  -- down to it: one step left is 1.75
+    fake.key("DOWN", true) w.step(1, 1) fake.key("DOWN", false) w.step(1, 1)
+    fake.key("LEFT", true) w.step(1, 1) fake.key("LEFT", false) w.step(1, 1)
+    if w.store():find('"buzz_strength":1.75', 1, true) then break end
+    fake.key("RIGHT", true) w.step(1, 1) fake.key("RIGHT", false) w.step(1, 1)
+  end
+  ok(w.store():find('"buzz_strength":1.75', 1, true), "kept: " .. w.store())
+  for _ = 1, 8 do fake.key("LEFT", true) w.step(1, 1) fake.key("LEFT", false) w.step(1, 1) end
+  ok(w.store():find('"limiter_buzz":false', 1, true), "all the way left turns it off: " .. w.store())
+  fake.key("RIGHT", true) w.step(1, 1) fake.key("RIGHT", false) w.step(1, 1)
+  ok(w.store():find('"limiter_buzz":true', 1, true), "and a step right turns it on again: " .. w.store())
+  ok(w.store():find('"buzz_strength":0.25', 1, true), "at its lowest: " .. w.store())
 end)

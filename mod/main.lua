@@ -77,8 +77,8 @@ local DEFAULTS = {
   key_toggle = "",           -- a straight on/off key too, if wanted
   block_buttons = true,      -- keep the shift buttons from the game while in manual (needs the plugin)
   limiter_buzz = true,       -- the pad buzzes on the limiter
-  buzz_strength = 2.0,       -- config only: how much of it (1 = a tap at the shift point and a throb on the limiter;
-                             -- 2 = a long tap, then a near-steady rumble from the shift point until you shift)
+  buzz_strength = 2.0,       -- how much of it (1 = a tap at the shift point and a throb on the limiter; 2 = a long
+                             -- tap, then a near-steady rumble from the shift point until you shift)
   drift_cam = false,         -- the drift chase camera
   cam_swing = 0.9,           -- how far the camera follows the slide instead of the car's nose (0 to 1)
   cam_lag = 5.0,             -- how quickly it swings round: lower is lazier
@@ -110,7 +110,7 @@ local RANGES = {
   low_gear_torque = {1, 2.5}, cam_swing = {0, 1}, cam_lag = {1, 12}, cam_distance = {2.5, 12},
   cam_height = {0.5, 4}, cam_fov = {40, 100}, clutch_kick = {0, 3}, launch_boost = {1, 3},
   left_foot_brake = {0, 8},
-  buzz_strength = {0.5, 3},
+  buzz_strength = {0.25, 3},
   hud_x = {0, 0.95}, hud_y = {0, 0.95}, hud_scale = {0.5, 2},
 }
 local CHOICES = {units = {kmh = true, mph = true}, cam_method = {blend = true, prop = true, fixed = true}}
@@ -122,7 +122,7 @@ local MENU_KEYS = {
   block_buttons = true, hud = true, units = true,
   hud_scale = true, hud_x = true, hud_y = true, low_gear_torque = true, engine_braking = true, drift_cam = true,
   cam_swing = true, cam_lag = true, cam_distance = true, cam_height = true, cam_fov = true,
-  race = true, clutch = true, clutch_kick = true, limiter_buzz = true, drift_score = true,
+  race = true, clutch = true, clutch_kick = true, limiter_buzz = true, drift_score = true, buzz_strength = true,
 }
 
 -- SDL_GamepadButton numbers, for the plugin (which buttons to keep from the game), and winuser.h's VK_GAMEPAD_*
@@ -1853,9 +1853,9 @@ end
 
 -- The pad's rumble, at full strength. NEAR: the needle has reached the shift point (where the gear panel's bar
 -- blinks) with the throttle in and a gear left to go up to: one firm tap, time to shift up. ON: on the limiter with
--- the throttle in: pulses eight times a second. buzz_strength (config only) makes the tap and the pulses that much
--- longer, and above 1 the pulses start at the shift point and go on until the shift: at 2 (as it comes) a long tap
--- and then a near-steady rumble, hard to miss; at 1 a tap, then a throb on the limiter only.
+-- the throttle in: pulses eight times a second. buzz_strength ("Shift rumble" in the menu) makes the tap and the
+-- pulses that much longer, and above 1 the pulses start at the shift point and go on until the shift: at 2 (as it
+-- comes) a long tap and then a near-steady rumble, hard to miss; at 1 a tap, then a throb on the limiter only.
 local function limiterBuzz(now, near, on)
   if not cfg.limiter_buzz then return end
   local k = cfg.buzz_strength
@@ -2134,7 +2134,14 @@ local function menu()
     if checkbox("clutch", "Clutch" .. (where and " on " .. where or ": no button set")) then claimClutch() end
     if cfg.clutch then slider("clutch_kick", "Clutch kick") end
     if not cfg.race then checkbox("handbrake_assist", "Handbrake drift assist") end
-    checkbox("limiter_buzz", "Limiter buzz")
+    -- the pad's rumble on one row: how strong, 0 = off
+    local buzz = cfg.limiter_buzz and clamp(math.floor(cfg.buzz_strength / 0.25 + 0.5) * 0.25, 0.25, 3) or 0
+    local got = vh.ui.slider("Shift rumble", buzz, 0, 3, 0.25)
+    if math.abs(got - buzz) >= 0.01 then
+      got = tonumber(string.format("%.2f", got))
+      keep("limiter_buzz", got > 0)
+      if got > 0 then keep("buzz_strength", got) end
+    end
     vh.ui.separator()
     if cfg.race then
       vh.ui.label("Drift camera: drift mode only", DIM)
