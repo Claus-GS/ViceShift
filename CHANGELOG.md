@@ -89,6 +89,11 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   and donuts it is carried turning with the car, as before, but with the body's lean taken out as it is attached, so
   a soft car and a stiff one give the same view.
   There are no settings for any of this.
+- **A swing starts and ends smoothly at low speed.** Going from straight into a slide, the camera waited out a
+  fifth of a second and then jumped to speed in big steps, and each time it changed between riding with the car
+  and holding steady in the world its turning swept one way and snapped back. Now the camera's steps are short
+  while the view turns slowly, so a swing starts at once and builds up; that change-over takes one frame; and
+  each step aims where the nose will be, not where it was. Donuts and drift speeds are as they were.
 - **The drift camera keeps time through frames the mod isn't run on.** The game draws about one frame in twenty
   without running the mod (one in three in a donut). The camera's clock lost those frames, so the next swing was
   handed over a frame late and the view stood still for a frame: a twitch, most at low speed where swings are

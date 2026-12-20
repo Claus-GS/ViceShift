@@ -76,7 +76,8 @@ function C.world(H, opts)
     st.active, st.interps = to, (st.interps or 0) + 1
     g.interp = {to = to, from = from, t0 = g.T, dur = dur}
     st.blends = st.blends or {}
-    st.blends[#st.blends + 1] = {at = g.T, dur = dur, frame = g.frames, missed = g.missedNow or 0}
+    st.blends[#st.blends + 1] = {at = g.T, dur = dur, frame = g.frames, missed = g.missedNow or 0,
+      rel = st.camRel[to] ~= false}
     if st.rendering and st.rendering ~= 99 then st.rendering = to end
   end
   N["CAM::SET_CAM_ACTIVE"] = function(c, on)

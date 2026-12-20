@@ -668,3 +668,33 @@ test("once the ride height is known, both cameras aim at the same point, so the 
   ok(math.abs(zs[1] - zs[2]) < 1e-9 and math.abs(zs[1] - (0.7 + 0.45 - 0.30)) < 1e-6,
     string.format("the same aim: %.3f and %.3f", zs[1], zs[2]))
 end)
+
+test("a swing starts at once, in small steps: short blends while the view turns slowly, long ones at speed", function()
+  local w = H.sim({config = H.with({drift_cam = true, cam_swing = 0.5})})  -- half the slide: a swing of 20 degrees
+  fake.enter(w.car)
+  w.step(60 * 2, 1)
+  local function go(deg, frames)
+    local n = math.rad(90 + deg)
+    for _ = 1, frames do
+      w.st.travel = {x = 0, y = 1}
+      w.st.fwd = {x = math.cos(n), y = math.sin(n)}
+      w.st.speed = 15
+      w.step(1, 1)
+    end
+  end
+  go(0, 90)  -- straight at 15 m/s: the camera rests behind
+  local from = #(w.st.blends or {})
+  for i = 1, 30 do go(40 * i / 30, 1) end  -- the tail steps out over half a second
+  go(40, 90)
+  local b = w.st.blends
+  ok(#b >= from + 5, "it swings: " .. (#b - from) .. " blends")
+  ok(b[from + 1].dur <= 70, "the first blend is short, so the swing shows at once: " .. b[from + 1].dur .. " ms")
+  local longest, grew = 0, true
+  for i = from + 1, from + 4 do
+    longest = math.max(longest, b[i].dur)
+    grew = grew and (i == from + 1 or b[i].dur >= b[i - 1].dur)
+  end
+  ok(grew, "and they get longer as the view picks up speed")
+  for i = from + 1, #b do longest = math.max(longest, b[i].dur) end
+  ok(longest >= 150, "to near the full length at this swing's fastest: " .. longest .. " ms")
+end)

@@ -507,6 +507,10 @@ end
 -- blend starts on the frame this one ends on, so they run on into each other with no pause and no jump.
 local BLEND_MS = 200              -- about how long a blend takes: a whole number of the game's frames near this
 local BLEND_ARC = math.rad(16)    -- and no more of a turn than this in one (a blend is a straight line, not an arc)
+local BLEND_FULL = math.rad(30)   -- blends are that long once the view turns this fast (a second), shorter below
+local NOSE_LAG = 0.1              -- seconds
+local NOSE_ACC_MIN = 0.3          -- rad/s2
+local BLEND_BOW = math.rad(0.3)   -- (a blend between a camera carried with the car and one steady in the world)
 local REST = math.rad(0.1)        -- nearer than this, with the spring still, the camera rests
 local REST_CAR = math.rad(0.5)    -- the same for a camera turning with the car (the nose's estimate is a little noisy)
 local REST_SPEED = math.rad(0.3)
@@ -520,21 +524,24 @@ local function spring(y, v, target, k, dt)
   return wrap(target + (x + c * dt) * e), (v - k * c * dt) * e
 end
 
--- Where the swing SW (its spring) will be in T seconds, pulled by the aim eased towards RAW from EASED (a lag of an
--- eighth of a second), EASE of the way (1 at drift speeds, 0 at a crawl): worked out in short steps, so a blend aims
--- where the camera will really be, the easing included.
+-- Where the swing SW (its spring) will be in T seconds, and how fast it will turn then, pulled by the aim eased
+-- towards RAW from EASED (a lag of an eighth of a second), EASE of the way (1 at drift speeds, 0 at a crawl), RAW
+-- itself turning on at RATE meanwhile (the nose's turning, as far as the aim goes with the nose: all of it at a
+-- crawl, a tenth in a drift). Worked out in short steps, so a blend aims where the camera will really be, the
+-- easing included.
 local EASE_RATE = 8
-local function swingAhead(sw, eased, raw, ease, k, t)
+local function swingAhead(sw, eased, raw, ease, k, t, rate)
   local y, v, e, n = sw.y, sw.v, eased, 8
   local h = t / n
   local a = 1 - math.exp(-h * EASE_RATE)
-  for _ = 1, n do
-    local e2 = wrap(e + wrap(raw - e) * a)
+  for i = 1, n do
+    local r = wrap(raw + (rate or 0) * h * (i - 0.5))
+    local e2 = wrap(e + wrap(r - e) * a)
     local mid = wrap(e + wrap(e2 - e) * 0.5)
-    y, v = spring(y, v, wrap(raw + wrap(mid - raw) * ease), k, h)
+    y, v = spring(y, v, wrap(r + wrap(mid - r) * ease), k, h)
     e = e2
   end
-  return y
+  return y, v
 end
 
 -- Where a camera sits to look along YAW (world radians): an offset in the world's axes, or with REL (the camera rides
@@ -793,15 +800,17 @@ end
 -- Where the drift camera looks along, from the car's nose and its travel (VX, VY): behind where the car is going in
 -- a slide. The swing fades in with speed, so at a crawl the camera stays behind the nose (the travel is no guide
 -- there), and fades out over a wide band as the car turns past sideways (a spin, or backing up), so the aim never
--- jumps. The same for every car. Also returns the slide angle (radians, 0 at a crawl).
+-- jumps. The same for every car. Also returns the slide angle (radians, 0 at a crawl), and how much of the nose's
+-- turning the aim turns with (1 at a crawl: the aim is the nose; a tenth in a drift: the aim is the travel).
 local function swingTarget(nose, vx, vy)
   local v = math.sqrt(vx * vx + vy * vy)
-  if v < 0.5 then return nose, 0 end
+  if v < 0.5 then return nose, 0, 1 end
   local slide = wrap(math.atan(vy, vx) - nose)
   local ws = clamp((v - 4) / 8, 0, 1)
   ws = ws * ws * (3 - 2 * ws)
   local wd = clamp((2.62 - math.abs(slide)) / 1.22, 0, 1)  -- all of it to 80 degrees, none past 150
-  return wrap(nose + clamp(slide, -1.4, 1.4) * cfg.cam_swing * ws * wd), slide
+  local share = cfg.cam_swing * ws * wd
+  return wrap(nose + clamp(slide, -1.4, 1.4) * share), slide, math.abs(slide) < 1.4 and 1 - share or 1
 end
 
 -- May the drift camera be made now? Not while another camera shows (a cutscene's), when the game says so.
@@ -849,7 +858,10 @@ local function camTick(car, pos, fv, dt, pad, now)
   local nose = math.atan(fy, fx)
   if S.prevNose and dt > 0 then  -- how fast the nose turns
     local rate = clamp(wrap(nose - S.prevNose) / dt, -6, 6)
-    S.noseRate = (S.noseRate or 0) + (rate - (S.noseRate or 0)) * math.min(1, dt * 10)
+    local was = S.noseRate or 0
+    S.noseRate = was + (rate - was) * math.min(1, dt * 10)
+    -- and how fast that changes (a turn beginning or ending), for telling where the nose will be when a blend ends
+    S.noseAcc = (S.noseAcc or 0) + (clamp((S.noseRate - was) / dt, -4, 4) - (S.noseAcc or 0)) * math.min(1, dt * 6)
   end
   S.prevNose = nose
   local target = (swingTarget(nose, S.vx, S.vy))
@@ -866,8 +878,9 @@ local function camTick(car, pos, fv, dt, pad, now)
   if cfg.cam_method == "blend" then
     if not S.ring and not camAllowed(now) then return end
     -- where to look from (from a quick travel estimate: the spring smooths it), the right stick added
-    local tw = swingTarget(nose, S.tvx, S.tvy)
+    local tw, _, own = swingTarget(nose, S.tvx, S.tvy)
     tw = wrap(tw + rx * 2.2)
+    local twRate = (S.noseRate or 0) * own  -- how fast the aim turns on while a blend runs
     local k = cfg.cam_lag
     -- Reversing on purpose (from a stop, with the brake / reverse held, the car not spinning), the camera turns round
     -- to look where the car goes, as a reversing camera would, and back once it drives forwards. Knocked backwards by a
@@ -935,17 +948,37 @@ local function camTick(car, pos, fv, dt, pad, now)
     local frames = math.floor(BLEND_MS / S.frameMs + 0.5)
     local turn = (rigid and rr or wr) * S.frameMs / 1000
     if turn * frames > BLEND_ARC then frames = math.floor(BLEND_ARC / turn) end
-    local ms = math.floor(clamp(frames, 3, 24) * S.frameMs + 0.5)
+    -- A blend turns the view at one speed from end to end, and nothing new shows until it has ended: so while
+    -- the view turns slowly (resting behind the car, settling back there) the blends are short, as short as three
+    -- frames at a standstill, and a swing starts within a few frames and builds up in small steps instead of
+    -- waiting out a long blend and then jumping to speed. The faster the view turns the longer they get (every
+    -- handover risks a frame's hiccup, the bigger the faster the view turns), to the full length at BLEND_FULL.
+    -- Not for a camera carried with the car: the car turns that view itself, at once and every frame.
+    if frames > 3 and not rigid then
+      frames = math.min(frames, math.floor(3 + (frames - 3) * clamp(wr / BLEND_FULL, 0, 1)))
+    end
+    -- A blend from a camera carried round with the car to one steady in the world (or back) bows out by the nose's
+    -- turn over a quarter of its length: such a blend is short enough to bow no more than BLEND_BOW.
+    local R0, least = S.ring, 3
+    if R0 and (rigid or R0.carAxes) ~= R0.rel[R0.active] then
+      local bow = math.abs(S.noseRate or 0) * S.frameMs / 4000
+      if bow * frames > BLEND_BOW then frames, least = math.floor(BLEND_BOW / bow), 1 end
+    end
+    local ms = math.floor(clamp(frames, least, 24) * S.frameMs + 0.5)
     -- the blend aims where the spring will be when it ends, kept within reach of the nose (the nose then, where the
     -- camera turns with the car)
-    local noseEnd = wrap(nose + (S.noseRate or 0) * ms / 1000)
+    -- (the nose's turning speed is a tenth of a second behind, being smoothed: NOSE_LAG makes that up)
+    local T = ms / 1000
+    local acc = S.noseAcc or 0
+    acc = acc - clamp(acc, -NOSE_ACC_MIN, NOSE_ACC_MIN)  -- (less than this is as likely the estimate's own noise)
+    local noseEnd = wrap(nose + (S.noseRate or 0) * T + acc * T * (NOSE_LAG + T / 2))
     local aim
     if behind then
       aim = wrap(noseEnd + math.pi)
     elseif not cut and S.ring and not blendDue() then
       aim = sw.y  -- no blend starts this frame: nothing to aim
     else
-      aim = swingAhead(sw, S.easedAim, raw, ease, k, ms / 1000)
+      aim = swingAhead(sw, S.easedAim, raw, ease, k, ms / 1000, twRate)
       local reach = math.max(1.4, math.abs(rx) * 2.2 + 0.3)
       local around = (rigid or (S.ring and S.ring.carAxes)) and noseEnd or nose
       aim = wrap(around + clamp(wrap(aim - around), -reach, reach))
@@ -1133,6 +1166,7 @@ local function setUp(car, me)
   S.tops = gearTops(S.vmax, S.n)
   S.gear, S.rpm, S.limiting, S.cutUntil, S.prevPos, S.limCap = 1, IDLE, false, 0, nil, nil
   S.prevSpeed, S.accS, S.vx, S.vy, S.slipCos, S.reversing = nil, 0, 0, 0, 1, false
+  S.noseAcc = nil
   S.tvx, S.tvy, S.prevNose, S.noseRate, S.autoBack, S.backSince, S.stillSince, S.stopped =
     0, 0, nil, 0, false, nil, nil, nil
   S.carFrame, S.easedAim = nil, nil

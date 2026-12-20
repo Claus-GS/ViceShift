@@ -145,3 +145,22 @@ test("cam_third (config only): a third camera stands where the view is, so no ha
   ok(rms < 0.03 and p95 < 0.04, string.format("rms %.3f, p95 %.3f", rms, p95))
   eq(g.st.touchedShowing, 0, "the camera that shows is never moved by the mod")
 end)
+
+test("slow S-bends, where the camera changes between riding with the car and steady in the world, are even", function()
+  -- (each change used to take a fifth of a second, over which the view's turning swept one way and snapped back)
+  for name, how in pairs({crawl = C.bends(4, 40, 4, 10), slow = C.bends(7, 30, 3, 15)}) do
+    local g, rms, p95, n = drive({miss = 0.05}, how)
+    ok(n > 400, name .. ": the view turns: " .. n)
+    ok(rms < 0.3 and p95 < 0.45, string.format("%s: rms %.3f, p95 %.3f", name, rms, p95))
+    local short, changes = 0, 0
+    for i = 2, #g.st.blends do
+      local b = g.st.blends[i]
+      if b.rel ~= g.st.blends[i - 1].rel then
+        changes = changes + 1
+        if b.dur <= 75 then short = short + 1 end
+      end
+    end
+    ok(changes >= 4 and short >= changes * 0.7,
+      name .. ": " .. short .. " of " .. changes .. " changes took three frames or fewer")
+  end
+end)

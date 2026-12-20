@@ -175,6 +175,30 @@ stands still meanwhile. Either shows as a twitch a few times a second. So each b
 game's frames (about 200 ms; fewer while the view turns fast, so that no blend's straight line cuts more than 16
 degrees off the circle round the car), and the next is asked for on the frame nearest its end (`blendDue`).
 
+*How long a blend is.* A blend turns the view at one speed from end to end, and nothing new shows until it has
+ended. With every blend 200 ms long, a swing that started while the view was nearly still waited out that blend
+and then jumped to speed in two or three big steps: a start that felt robotic, and the same in reverse as the view
+settled back behind the car. So a camera steady in the world's axes now takes short blends while the view turns
+slowly (three frames at a standstill, the full length from 30 degrees a second: a late handover's hiccup grows
+with the view's turning speed, so at speed there are as few as before), and a swing starts within a few frames and
+builds up in small steps. A camera carried with the car keeps the long blends: the car turns that view itself.
+
+*Where a blend aims.* At where the spring will be when the blend ends, and the spring's own aim moves on
+meanwhile: with the nose, as far as the aim goes with the nose (all of it at a crawl, a tenth in a drift:
+`swingTarget`'s third value). The blends used to aim as if the aim stood still, so at low speed, where the aim is
+the nose, the view ran behind in steps. A camera carried with the car is attached for where the nose will be at
+the blend's end, and that now allows for the nose's turning speeding up or slowing (`S.noseAcc`, with a dead band
+of 0.3 rad/s2 for its own noise, and the tenth of a second the smoothed turning speed runs behind).
+
+*Changing between riding with the car and steady in the world.* That blend runs between a camera that turns with
+the car and one that doesn't, so over its length the view's turning swept from the nose's speed too fast to as
+much too slow, and snapped back at its end: in his recordings a sweep of 56 degrees a second over a fifth of a
+second, each time a swing started or ended at low speed (ten to fifteen times in thirty seconds). The blend bows
+out by the nose's turn over a quarter of its length, so it is now as short as keeps that under 0.3 degrees: one
+frame at a usual turn, which is a plain step to the right place. In the stand-in, through slow S-bends with one
+frame in twenty missed, the view's unevenness (95th percentile) fell from 70 to 80 % to 12 to 25 %; donuts and
+drift speeds measure as before.
+
 **The frame clock.** That needs the game's time to a millisecond or two, and `vh.ticks()` moves in steps of Windows'
 clock: 15.6 ms, so by it a 23 ms frame is 15, 16, 31 or 32 ms long. `frameClock` adds up the game's own frame time
 (`GET_FRAME_TIME`) instead, and checks the sum against `vh.ticks()` over every 240 frames. If the frame time isn't
