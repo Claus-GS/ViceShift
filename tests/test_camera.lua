@@ -203,3 +203,64 @@ test("the right stick looks around", function()
   ok(math.abs(yaw - 90) > 30, "turned: " .. yaw)
   fake.pad_state.rx = 0
 end)
+
+test("the right stick's resting noise doesn't move the camera", function()
+  local w = H.sim({config = CAM})
+  fake.enter(w.car)
+  w.step(60, 1)
+  local attaches = w.st.propAttaches
+  for i = 1, 60 do fake.pad_state.rx = (i % 2 == 0) and 0.12 or -0.12 w.step(1, 1) end
+  fake.pad_state.rx = 0
+  eq(w.st.propAttaches, attaches, "no re-attach from stick noise")
+end)
+
+test("cam_debug writes ten seconds of the camera's place to camdebug.csv", function()
+  local w = H.sim({config = H.with({drift_cam = true, cam_debug = true})})
+  fake.enter(w.car)
+  w.step(60 * 14, 1)
+  ok(w.logged("camdebug.csv written"), "logged")
+  local csv = fake.files["camdebug.csv"] or ""
+  ok(csv:find("^ms,dt_ms,speed"), "header")
+  local n = select(2, csv:gsub("\n", "")) - 1
+  ok(n > 500, "rows: " .. n)
+end)
+
+test("a new camera that doesn't show for its first frames isn't taken for a cutscene", function()
+  local w = H.sim({config = CAM})
+  local madeAt, frame = {}, 0
+  local real = fake.natives["CAM::IS_CAM_RENDERING"]
+  fake.natives["CAM::IS_CAM_RENDERING"] = function(c)
+    return real(c) and frame - (madeAt[c] or 0) > 20
+  end
+  local create = fake.natives["CAM::CREATE_CAMERA_WITH_PARAMS"]
+  fake.natives["CAM::CREATE_CAMERA_WITH_PARAMS"] = function(...)
+    local id = create(...)
+    madeAt[id] = frame
+    return id
+  end
+  fake.enter(w.car)
+  for _ = 1, 60 * 3 do frame = frame + 1 w.step(1, 1) end
+  -- the screen fades (a respawn, a loading screen) and comes back: the camera is made again
+  fake.natives["CAM::IS_SCREEN_FADED_OUT"] = function() return true end
+  for _ = 1, 30 do frame = frame + 1 w.step(1, 1) end
+  fake.natives["CAM::IS_SCREEN_FADED_OUT"] = function() return false end
+  for _ = 1, 60 * 4 do frame = frame + 1 w.step(1, 1) end
+  ok(not w.logged("another camera took over"), "not taken for a cutscene")
+  eq(w.st.rendering, w.st.cams[#w.st.cams], "the new camera shows")
+  ok(#w.st.cams == 2, "made twice: " .. #w.st.cams)
+end)
+
+test("a first look while the game is still loading doesn't decide that cutscenes can't be told apart", function()
+  local w = H.sim({config = CAM})
+  local loading = true
+  local real = fake.natives["CAM::IS_GAMEPLAY_CAM_RENDERING"]
+  fake.natives["CAM::IS_GAMEPLAY_CAM_RENDERING"] = function() return not loading and real() end
+  fake.enter(w.car)
+  w.step(60 * 3, 1)
+  loading = false
+  fake.enter(nil)
+  w.step(3)
+  fake.enter(w.car)
+  w.step(60 * 3, 1)
+  ok(w.logged("cutscenes and other cameras are left alone"), "learnt on the next camera")
+end)

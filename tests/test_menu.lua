@@ -15,27 +15,46 @@ local function onScreen(what)
   end
 end
 
-test("the menu fits on a 16:9 screen on both pages, with the drift camera's sliders showing", function()
+test("everything is on one page, in one column, and fits a 16:9 screen with the camera sliders", function()
   local w = H.sim({config = H.with({drift_cam = true})})
   fake.enter(w.car)
   w.step(10, 1)
   open(w)
   ok(w.label("Manual gears"), "drawn")
-  ok(w.label("Limiter: working"), "plugin status")
+  ok(w.label("Limiter on, shift buttons hidden"), "plugin status")
   ok(w.has("banshee: 6 gears, 1st to"), "this car's line")
-  onScreen("driving page")
-  fake.mouse_state = nil
-  -- the second page: by the keyboard, down to its button and Enter
-  local b = w.text(function(d) return d.text == "Camera, panel" end)
-  ok(b, "page button")
-  fake.mouse_state = {x = b.x + 0.01, y = b.y + 0.005, left = false, inside = true}
-  w.step(1, 1)
-  fake.mouse_state.left = true
-  w.step(1, 1)
-  fake.mouse_state.left = false
-  w.step(2, 1)
-  ok(w.label("Field of view"), "camera page shows")
-  onScreen("camera page")
+  for _, l in ipairs({"Gears, cars", "Drift torque", "Drift camera", "Field of view", "Gear panel", "Close (F12)"}) do
+    ok(w.label(l), "on the page: " .. l)
+  end
+  onScreen("the menu")
+  local left
+  for _, d in ipairs(fake.draws) do
+    if d.kind == "text" and (d.text == "Gears, cars" or d.text == "Close (F12)" or d.text == "Reset to config.lua") then
+      left = left or d.x
+      ok(math.abs(d.x - left) < 1e-6, "one column: " .. d.text)
+    end
+  end
+end)
+
+test("the drift camera is turned on from the menu with the keyboard alone", function()
+  local w = H.sim()
+  fake.enter(w.car)
+  w.step(10, 1)
+  open(w)
+  for _ = 1, 40 do
+    if w.st.rendering then break end
+    fake.key("DOWN", true) w.step(1, 1) fake.key("DOWN", false) w.step(1, 1)
+    local hot
+    for _, d in ipairs(fake.draws) do if d.kind == "text" and d.text == "Drift camera" then hot = d end end
+    -- Enter on each row until the camera's row turns it on (other rows' Enter is harmless here: checkboxes go back)
+    if hot then
+      fake.key("RETURN", true) w.step(1, 1) fake.key("RETURN", false) w.step(30, 1)
+      if not w.store():find('"drift_cam":true', 1, true) then
+        fake.key("RETURN", true) w.step(1, 1) fake.key("RETURN", false) w.step(1, 1)
+      end
+    end
+  end
+  ok(w.store():find('"drift_cam":true', 1, true), "turned on and kept: " .. w.store())
 end)
 
 test("opening and closing the menu changes no setting, even ones off the sliders' steps", function()

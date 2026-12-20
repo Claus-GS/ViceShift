@@ -55,4 +55,5 @@ return {
   hud_y = 0.80,
   hud_scale = 1.0,
   perf_log = false,          -- the mod's time per frame in ViceHook.log, every 30 s of driving
+  cam_debug = false,         -- true: ten seconds of the drift camera's place each tick go to camdebug.csv here
 }

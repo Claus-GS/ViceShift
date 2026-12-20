@@ -65,6 +65,7 @@ local DEFAULTS = {
   hud_y = 0.80,
   hud_scale = 1.0,
   perf_log = false,          -- a line in ViceHook.log every 30 s of driving: the mod's time per frame
+  cam_debug = false,         -- ten seconds of the drift camera's place each tick, to camdebug.csv (for bug reports)
 }
 
 -- Allowed ranges. The menu's sliders use the same, so opening the menu never changes a value by itself.
@@ -217,7 +218,7 @@ local S = {
   cam = nil, prop = nil, propL = nil, propPending = false, propFailed = false, camYaw = nil, camFov = nil,
   camCheckAt = nil, camFixed = false, renderKnown = false, renderAt = 0,
   gameplayKnown = nil, gameplayBefore = false, camWait = nil, yielded = false,
-  page = 1,
+  buttonsReach = nil,  -- the plugin saw the game read the shift buttons where it can hide them (true), or not (false)
   gameTime = nil, gameTimeAt = 0, gameTimeMoves = 0, paused = false,
 }
 local HAS = {
@@ -354,6 +355,29 @@ local function newCam(car, at, on)
   return cam
 end
 
+-- cam_debug: ten seconds of where the camera, the prop and the car are each tick, to camdebug.csv in the mod's
+-- folder, once the car moves at over 5 m/s. For finding where a judder comes from.
+local REC = nil
+local function camRecord(now, dt, pos, fx, fy, L, moved, rx)
+  if REC == false or S.speed < 5 and not REC then return end
+  REC = REC or {from = now,
+    lines = {"ms,dt_ms,speed,slide_deg,rx,want_x,want_y,moved,cam_x,cam_y,final_x,final_y,prop_x,prop_y"}}
+  local function rel(c)
+    if type(c) ~= "table" then return "," end
+    local dxx, dyy = c.x - pos.x, c.y - pos.y
+    return string.format("%.3f,%.3f", dxx * fy - dyy * fx, dxx * fx + dyy * fy)
+  end
+  local slide = math.deg(wrap(math.atan(S.vy, S.vx) - math.atan(fy, fx)))
+  REC.lines[#REC.lines + 1] = string.format("%d,%.1f,%.2f,%.1f,%.2f,%.3f,%.3f,%d,%s,%s,%s", now - REC.from, dt * 1000,
+    S.speed, slide, rx, L.x, L.y, moved and 1 or 0, rel(try("CAM::GET_CAM_COORD", S.cam)),
+    rel(try("CAM::GET_FINAL_RENDERED_CAM_COORD")), rel(try("ENTITY::GET_ENTITY_COORDS", S.prop, true)))
+  if now - REC.from > 10000 then
+    vh.write_file("camdebug.csv", table.concat(REC.lines, "\n") .. "\n")
+    vh.log(TAG .. ": camdebug.csv written (" .. (#REC.lines - 1) .. " ticks)")
+    REC = false
+  end
+end
+
 -- May the drift camera be made now? Not while another camera shows (a cutscene's), when the game says so.
 local function camAllowed(now)
   if S.camWait and now < S.camWait then return false end
@@ -388,9 +412,11 @@ local function camTick(car, pos, fv, dt, pad, now)
   end
   if not S.camYaw then S.camYaw = target end
   S.camYaw = wrap(S.camYaw + wrap(target - S.camYaw) * (1 - math.exp(-dt * cfg.cam_lag)))
-  local look = S.camYaw + (pad and pad.rx or 0) * 2.2  -- the right stick looks around
+  local rx = pad and pad.rx or 0  -- the right stick looks around, past a deadzone so its noise doesn't shake the view
+  rx = math.abs(rx) < 0.2 and 0 or (rx - (rx > 0 and 0.2 or -0.2)) / 0.8
+  local look = S.camYaw + rx * 2.2
   local dx, dy = math.cos(look), math.sin(look)
-  local back = cfg.cam_distance + clamp(S.speed, 0, 60) * 0.025
+  local back = cfg.cam_distance
   local W = {x = -dx * back, y = -dy * back, z = cfg.cam_height}  -- where the camera sits from the car, world axes
   local L = {x = W.x * fy - W.y * fx, y = W.x * fx + W.y * fy, z = W.z}  -- in the car's axes (x right, y ahead)
   local at = {x = pos.x + W.x, y = pos.y + W.y, z = pos.z + W.z}
@@ -400,10 +426,13 @@ local function camTick(car, pos, fv, dt, pad, now)
   if swing then
     if not S.prop then return makeProp(pos) end
     -- the prop rides on the car where the camera should be; the camera rides on the prop and looks at the car
-    if not S.propL or math.abs(S.propL.x - L.x) + math.abs(S.propL.y - L.y) + math.abs(S.propL.z - L.z) > 0.02 then
+    local d = S.propL and math.abs(S.propL.x - L.x) + math.abs(S.propL.y - L.y) + math.abs(S.propL.z - L.z)
+    local moved = not d or d > 0.02
+    if moved then
       try("ENTITY::ATTACH_ENTITY_TO_ENTITY", S.prop, car, 0, L, {x = 0, y = 0, z = 0}, false, false, false, false, 2)
       S.propL = L
     end
+    if cfg.cam_debug and S.cam then camRecord(now, dt, pos, fx, fy, L, moved, rx) end
     if not S.cam then
       if not newCam(car, at, S.prop) then return end
       vh.log(TAG .. ": drift camera on")
@@ -431,9 +460,9 @@ local function camTick(car, pos, fv, dt, pad, now)
     local off = cc and math.sqrt((cc.x - want.x) ^ 2 + (cc.y - want.y) ^ 2)
     local ok, r = call("CAM::IS_CAM_RENDERING", S.cam)
     S.renderKnown, S.renderAt = ok and r == true, now
-    if S.gameplayKnown == nil then
+    if S.gameplayKnown == nil and S.gameplayBefore then  -- (not before: e.g. still loading; asked again next time)
       local gok, g = call("CAM::IS_GAMEPLAY_CAM_RENDERING")
-      S.gameplayKnown = S.gameplayBefore and S.renderKnown and gok and g == false or false
+      S.gameplayKnown = S.renderKnown and gok and g == false or false
     end
     vh.log(string.format("%s: drift camera %s m from where it should be; %s", TAG,
       off and string.format("%.1f", off) or "?", S.gameplayKnown and "cutscenes and other cameras are left alone" or
@@ -444,10 +473,13 @@ local function camTick(car, pos, fv, dt, pad, now)
       camOff()
       return
     end
-  elseif S.renderKnown and now - S.renderAt >= 500 then
+  elseif not S.camCheckAt and S.renderKnown and now - S.renderAt >= 500 then
+    -- only once this camera has been checked (a new camera doesn't show in its first frames), and twice in a row
     S.renderAt = now
     local ok, r = call("CAM::IS_CAM_RENDERING", S.cam)
-    if ok and r == false then  -- another camera took over (a cutscene, the phone's camera): stand aside
+    S.notShowing = ok and r == false and (S.notShowing or 0) + 1 or 0
+    if S.notShowing >= 2 then  -- another camera took over (a cutscene, the phone's camera): stand aside
+      S.notShowing = 0
       camOff(true)
       S.yielded, S.camWait = true, now + 1000
       vh.log(TAG .. ": another camera took over: the drift camera stands aside" ..
@@ -647,6 +679,9 @@ local function gearbox(now, dt, car, pad, speed)
   if not busy then
     if up and not S.padUp and not down then S.wantUp = true end
     if down and not S.padDown and not up then S.wantDown = true end
+    if cfg.block_buttons and ((up and not S.padUp) or (down and not S.padDown)) then
+      S.padShifts = (S.padShifts or 0) + 1
+    end
   end
   S.padUp, S.padDown = up, down
   if S.wantBest then S.gear, S.wantBest, S.limiting, S.limCap = bestGear(speed), false, false, nil end
@@ -887,78 +922,62 @@ local function checkbox(key, label)
   return keep(key, vh.ui.checkbox(label, cfg[key]))
 end
 
-local function section(text)
-  vh.ui.separator()
-  vh.ui.label(text, DIM)
-end
-
-local function statusLines()
-  if S.plugin == nil then return {{"Waiting for ManualGears.asi...", DIM}} end
-  if S.plugin == false then return {{"ManualGears.asi missing: no limiter", BAD}} end
-  local t = {}
+-- One line: the worst thing wrong, else that all works.
+local function statusLine()
+  if S.plugin == nil then return {"Waiting for ManualGears.asi...", DIM} end
+  if S.plugin == false then return {"ManualGears.asi missing: no limiter", BAD} end
   if S.pluginInfo and (S.pluginInfo.version or 1) < PLUGIN_PROTOCOL then
-    t[#t + 1] = {"ManualGears.asi is old: update it", WARN}
+    return {"ManualGears.asi is old: update it", WARN}
   end
-  t[#t + 1] = S.capRefused and {"Limiter: can't cap this car", BAD} or {"Limiter: working", GOOD}
-  if cfg.block_buttons then
-    t[#t + 1] = S.hooked and {"Shift buttons hidden from game", GOOD} or {"Shift buttons not hidden (log)", WARN}
+  if S.capRefused then return {"Limiter: can't cap this car", BAD} end
+  if cfg.block_buttons and (not S.hooked or S.buttonsReach == false) then
+    return {"Limiter on; this pad's buttons can't be hidden", WARN}
   end
-  return t
+  return {"Limiter on" .. (cfg.block_buttons and ", shift buttons hidden" or ""), GOOD}
 end
 
--- Two pages, so the window fits on a 16:9 screen: driving (gearbox and feel), and the drift camera and the panel.
+-- One column that fits a 16:9 screen with everything showing, worked the same with the keyboard, the mouse or a pad.
 local function menu()
   local regear = false
-  local open = vh.ui.window(MENU, 0.04, 0.08, 0.27, function()
+  local open = vh.ui.window(MENU, 0.04, 0.04, 0.27, function()
     local on = vh.ui.checkbox("Manual gears", S.on)
     if on ~= S.on then keep("enabled", on) setOn(on) end
-    for _, l in ipairs(statusLines()) do vh.ui.label(l[1], l[2]) end
+    local st = statusLine()
+    vh.ui.label(st[1], st[2])
     if S.car and S.ready and not S.skip then
       vh.ui.label(string.format("%s: %d gears, 1st to %d %s", S.name or "This car", S.n,
         math.floor(toUnits(S.tops[1]) + 0.5), unitName()), DIM)
     elseif S.car and S.ready then
       vh.ui.label((S.name or "This vehicle") .. " stays automatic", DIM)
     end
-    if vh.ui.button(S.page == 1 and "[ Driving ]" or "Driving") then S.page = 1 end
-    vh.ui.same_line()
-    if vh.ui.button(S.page == 2 and "[ Camera, panel ]" or "Camera, panel") then S.page = 2 end
-
-    if S.page == 1 then
-      section("Gearbox")
-      regear = slider("gears", "Gears, cars") or regear
-      regear = slider("bike_gears", "Gears, bikes") or regear
-      regear = slider("spacing", "Gear spread") or regear
-      regear = slider("top_speed_scale", "Gear length") or regear
-      section("Feel")
-      slider("low_gear_torque", "Drift torque")
-      slider("shift_time", "Shift time")
-      slider("engine_braking", "Engine brake")
-      checkbox("lug", "Bog in too high a gear")
-      checkbox("protect_downshift", "Block over-rev downshift")
-      checkbox("block_buttons", "Hide shift buttons from game")
-    else
-      section("Drift camera")
-      if checkbox("drift_cam", "Drift camera") then
-        S.camWait, S.yielded = nil, false
-        if not cfg.drift_cam then camOff() end
-      end
-      if cfg.drift_cam then
-        slider("cam_swing", "Swing")
-        slider("cam_lag", "Swing speed")
-        slider("cam_distance", "Distance")
-        slider("cam_height", "Height")
-        slider("cam_fov", "Field of view")
-      end
-      section("Panel")
-      checkbox("hud", "Gear panel")
-      local mph = vh.ui.checkbox("Speed in mph", cfg.units == "mph")
-      keep("units", mph and "mph" or "kmh")
-      slider("hud_scale", "Size")
-      slider("hud_x", "Across")
-      slider("hud_y", "Down")
-    end
-
     vh.ui.separator()
+    regear = slider("gears", "Gears, cars") or regear
+    regear = slider("bike_gears", "Gears, bikes") or regear
+    regear = slider("spacing", "Gear spread") or regear
+    regear = slider("top_speed_scale", "Gear length") or regear
+    slider("low_gear_torque", "Drift torque")
+    slider("shift_time", "Shift time")
+    slider("engine_braking", "Engine brake")
+    checkbox("lug", "Bog in too high a gear")
+    checkbox("protect_downshift", "Block over-rev downshift")
+    checkbox("block_buttons", "Hide shift buttons from game")
+    vh.ui.separator()
+    if checkbox("drift_cam", "Drift camera") then
+      S.camWait, S.yielded = nil, false
+      if not cfg.drift_cam then camOff() end
+    end
+    if cfg.drift_cam then
+      slider("cam_swing", "Swing")
+      slider("cam_lag", "Swing speed")
+      slider("cam_distance", "Distance")
+      slider("cam_height", "Height")
+      slider("cam_fov", "Field of view")
+    end
+    vh.ui.separator()
+    checkbox("hud", "Gear panel")
+    local mph = vh.ui.checkbox("Speed in mph", cfg.units == "mph")
+    keep("units", mph and "mph" or "kmh")
+    slider("hud_scale", "Panel size")
     if vh.ui.button("Reset to config.lua") then
       vh.store.delete("menu")
       local was = S.on
@@ -969,7 +988,6 @@ local function menu()
       regear = true
       vh.notify(TAG .. ": back to config.lua's values")
     end
-    vh.ui.same_line()
     if vh.ui.button("Close (" .. (cfg.key_menu ~= "" and cfg.key_menu or "Esc") .. ")") then S.closeMenu = true end
   end)
   if regear then S.ready = false end  -- the gears are spread again for this car on the next frame
@@ -1060,6 +1078,20 @@ vh.on("manualgears:plugin", function(_, v)
   end
 end)
 vh.on("manualgears:cap_refused", function() S.capRefused = true end)
+-- The plugin's count of the hidden buttons' presses it kept from the game. When the pad shifted a few times while
+-- they were hidden and it kept none, the game reads this pad some other way (a DualSense that the runner reads from
+-- its HID reports): nothing can keep the buttons from it.
+vh.on("manualgears:buttons", function(_, v)
+  if type(v) ~= "table" or type(v.kept) ~= "number" then return end
+  if v.kept > 0 then
+    S.buttonsReach = true
+  elseif (S.padShifts or 0) >= 4 and S.buttonsReach == nil then
+    S.buttonsReach = false
+    vh.log(TAG .. ": the game reads this pad some other way (a DualSense read from its HID reports?): the shift " ..
+      "buttons can't be kept from it, so they still work the lights and the door. Keyboard shifting, or other " ..
+      "buttons (pad_up / pad_down in config.lua), avoid that")
+  end
+end)
 vh.on_unload(function()
   local cam = S.cam
   local ok, clean = pcall(camOff)

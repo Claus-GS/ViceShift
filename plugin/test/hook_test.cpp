@@ -74,6 +74,8 @@ int main() {
     CHECK(button(nullptr, 2) == false, "Square (bit 2) hidden from the game");
     CHECK(button(nullptr, 0) == true, "Cross still reaches the game");
     CHECK(g_viceHookCalls == 3, "ViceHook's detour still ran for each read");
+    CHECK(g_kept[1].load() == 1 && g_kept[2].load() == 1 && g_kept[0].load() == 0, "the kept presses are counted");
+    CHECK(g_reads[0].load() >= 1 && g_reads[1].load() >= 2, "the reads are counted");
     g_testNow += 399;
     CHECK(button(nullptr, 1) == false, "still hidden 0.4 s after the last state");
     g_testNow += 2;

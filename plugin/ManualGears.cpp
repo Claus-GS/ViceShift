@@ -136,10 +136,76 @@ bool hiding(int button) {
     return GetTickCount64() - g_stateAt.load(std::memory_order_relaxed) < 400;
 }
 
+// What the game read, for ViceHook.log: each button's reads, and the reads where a held button was kept from it.
+std::atomic<uint32_t> g_reads[32];
+std::atomic<uint32_t> g_kept[32];
+
 bool hkButton(void* pad, int button) {
     const SdlButtonFn next = g_next.load(std::memory_order_acquire);
     const bool down = next ? next(pad, button) : false;
-    return down && hiding(button) ? false : down;
+    if (button < 0 || button > 31) return down;
+    g_reads[button].fetch_add(1, std::memory_order_relaxed);
+    if (down && hiding(button)) {
+        g_kept[button].fetch_add(1, std::memory_order_relaxed);
+        return false;
+    }
+    return down;
+}
+
+const char* buttonName(int b) {
+    static const char* const names[] = {"Cross", "Circle", "Square", "Triangle", "Share", "PS", "Options", "L3", "R3",
+                                        "L1", "R1", "D-pad up", "D-pad down", "D-pad left", "D-pad right"};
+    return b >= 0 && b < 15 ? names[b] : "a button";
+}
+
+// Once a second: says in ViceHook.log that the game reads the pad here, the first time each hidden button was
+// pressed and kept from the game, and when the game doesn't read a button that should be hidden.
+void reportReads(ULONGLONG now) {
+    static ULONGLONG at, hiddenMs;
+    static uint32_t reads[32], kept[32];
+    static bool saidReads, saidKept[32], saidMissing;
+    if (now - at < 1000) return;
+    const ULONGLONG span = at ? now - at : 0;
+    at = now;
+    const uint32_t mask = now - g_stateAt.load(std::memory_order_relaxed) < 400 ? g_hide.load() : 0u;
+    uint32_t total = 0, hiddenReads = 0;
+    for (int b = 0; b < 32; b++) {
+        const uint32_t r = g_reads[b].load(std::memory_order_relaxed), k = g_kept[b].load(std::memory_order_relaxed);
+        const uint32_t dr = r - reads[b], dk = k - kept[b];
+        reads[b] = r, kept[b] = k;
+        total += dr;
+        if (mask & (1u << b)) hiddenReads += dr;
+        if (dk && !saidKept[b]) {
+            saidKept[b] = true;
+            log("%s pressed: kept from the game (it read %s %u times in the last second)", buttonName(b),
+                buttonName(b), dr);
+        }
+    }
+    if (!span) return;
+    // the totals for the buttons being hidden, for the Lua mod: it compares them with the presses it saw
+    static ULONGLONG emitAt;
+    if (mask && now - emitAt >= 2000 && pEmit) {
+        emitAt = now;
+        uint32_t r = 0, k = 0;
+        for (int b = 0; b < 32; b++)
+            if (mask & (1u << b)) r += reads[b], k += kept[b];
+        char json[64];
+        snprintf(json, sizeof(json), "{\"reads\":%u,\"kept\":%u}", r, k);
+        pEmit("manualgears:buttons", json);
+    }
+    if (total && !saidReads) {
+        saidReads = true;
+        log("the game reads the pad through SDL_GetGamepadButton, about %u times a second",
+            static_cast<unsigned>(total * 1000ull / span));
+    }
+    if (mask && g_hooked.load()) {
+        hiddenMs = hiddenReads ? 0 : hiddenMs + span;
+        if (hiddenMs > 15000 && !saidMissing) {
+            saidMissing = true;
+            log("for 15 s the game hasn't read the hidden buttons through SDL_GetGamepadButton: it reads them some "
+                "other way here, so they can't be kept from it");
+        }
+    }
 }
 
 // A page within 2 GB of TARGET with a jump to hkButton in it, for a 5-byte jump at TARGET to reach. The one made
@@ -324,6 +390,7 @@ void scriptMain() {
             }
         }
 
+        if (g_hooked.load()) reportReads(now);
         const Ent me = playerPed();
         const Ent car = me.valid() ? vehicleOf(me) : Ent{};
         const bool driving = car.valid() && driverOf(car) == me;
