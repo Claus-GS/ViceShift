@@ -81,7 +81,7 @@ local DEFAULTS = {
   hud_y = 0.80,
   hud_scale = 1.0,
   perf_log = false,          -- a line in ViceHook.log every 30 s of driving: the mod's time per frame
-  cam_debug = false,         -- ten seconds of the drift camera's place each tick, to camdebug.csv (for bug reports)
+  cam_debug = false,         -- thirty seconds of the drift camera and the car each tick, per car (for bug reports)
 }
 
 -- Allowed ranges. The menu's sliders use the same, so opening the menu never changes a value by itself.
@@ -542,15 +542,17 @@ local function ringAxesCheck(pos, nose)
   end
 end
 
--- cam_debug: thirty seconds of where the camera, the prop and the car are each tick, to camdebug.csv in the mod's
--- folder (written every ten seconds), once the car moves at over 5 m/s. For finding where a judder comes from.
+-- cam_debug: thirty seconds of where the camera, the prop and the car are each tick (the car's height, pitch and
+-- roll too), once the car moves at over 5 m/s, to camdebug-<car>.csv in the mod's folder (written every ten seconds),
+-- again for each car got into. For finding where a judder comes from.
 local REC = nil
 local REC_MS = 30000
 local function camRecord(now, dt, pos, fx, fy, L, moved, rx, angles)
   if REC == false or S.speed < 5 and not REC then return end
-  REC = REC or {from = now, writes = 0, lines = {"ms,dt_ms,speed,slide_deg,rx,want_x,want_y,moved,cam_x,cam_y," ..
+  REC = REC or {from = now, writes = 0, file = "camdebug-" .. tostring(S.name or "car"):gsub("[^%w_]", "") .. ".csv",
+    lines = {"ms,dt_ms,speed,slide_deg,rx,want_x,want_y,moved,cam_x,cam_y," ..
     "final_x,final_y,prop_x,prop_y,nose_deg,target_deg,spring_deg,final_yaw_deg,frame,rot_yaw_deg,rot_pitch_deg," ..
-    "final_z,aim_deg,raw_deg,rigid,tv"}}
+    "final_z,aim_deg,raw_deg,rigid,tv,car_z,cam_z,pitch,roll,ground"}}
   local function rel(c)
     if type(c) ~= "table" then return "," end
     local dxx, dyy = c.x - pos.x, c.y - pos.y
@@ -572,11 +574,16 @@ local function camRecord(now, dt, pos, fx, fy, L, moved, rx, angles)
     rt and string.format("%.2f", rot.z) or "", rt and string.format("%.2f", rot.x) or "",
     type(fc) == "table" and string.format("%.3f", fc.z - pos.z) or "", math.deg(an.aim or 0), math.deg(an.raw or 0),
     an.rigid and 1 or 0, an.tv or 0)
+  local r = try("ENTITY::GET_ENTITY_ROTATION", S.car, 2)
+  local gh = try("ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND", S.car, true)
+  REC.lines[#REC.lines] = REC.lines[#REC.lines] .. string.format(",%.3f,%s,%s,%s,%s", pos.z or 0,
+    type(fc) == "table" and string.format("%.3f", fc.z) or "", type(r) == "table" and string.format("%.2f", r.x) or "",
+    type(r) == "table" and string.format("%.2f", r.y) or "", type(gh) == "number" and string.format("%.3f", gh) or "")
   local due = math.min(REC_MS, (REC.writes + 1) * 10000)
   if now - REC.from > due then
     REC.writes = REC.writes + 1
-    vh.write_file("camdebug.csv", table.concat(REC.lines, "\n") .. "\n")
-    vh.log(TAG .. ": camdebug.csv written (" .. (#REC.lines - 1) .. " ticks)")
+    vh.write_file(REC.file, table.concat(REC.lines, "\n") .. "\n")
+    vh.log(TAG .. ": " .. REC.file .. " written (" .. (#REC.lines - 1) .. " ticks)")
     if due >= REC_MS then REC = false end
   end
 end
@@ -895,6 +902,7 @@ local function setUp(car, me)
   local key = vh.model_key and vh.model_key(car)
   local name = key and vh.model_name and vh.model_name(key)
   S.name = name
+  if cfg.cam_debug and name ~= S.recorded then REC, S.recorded = nil, name end  -- a new record for each car
   local driven = not (name and NOT_DRIVEN[name])
   S.camOk = driven
   S.skip = not driven or (name and (BICYCLES[name] or ELECTRIC[name] or SKIP[name])) or
