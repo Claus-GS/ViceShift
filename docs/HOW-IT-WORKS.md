@@ -121,7 +121,8 @@ follows, in the order it was found.
   sooner than three frames after it was attached.
 - There is no setting for any of this, at the owner's word.
 
-How it got there. A recording (Dec 20, 10:35) showed what each change did: the camera that shows is seldom just where the aim is (the end of a blend carried with the car is a
+How it got there. A recording (Dec 20, 10:35) showed what each change did: the camera that shows is seldom just
+where the aim is (the end of a blend carried with the car is a
 guess at where the nose will be a fifth of a second on, 1 to 2.5 degrees out when the nose's turning changes), and
 the change went straight to the aim in the other kind of camera within a frame: the view jumped by that much, once
 backwards against a turn of 90 degrees a second, and by 0.08 to 0.19 m in height. Now the change is a hand-over in
