@@ -58,6 +58,7 @@ local DEFAULTS = {
   hard_limiter = false,      -- without the plugin only: hold the car's speed at the limit (fights the physics)
   pad_up = "b",              -- vh.pad() button names: b = Circle, x = Square, y = Triangle, a = Cross, lb, rb, ...
   pad_down = "x",            -- "" for none
+  drift_score = true,        -- a drift score and combo counter above the gear panel (drift mode only)
   clutch = false,            -- a clutch on pad_clutch / key_clutch: hold it for no drive, let it out to kick
   clutch_kick = 1.5,         -- how hard letting the clutch out with the revs up kicks (0 = not at all)
   launch_control = true,     -- config only: standing in 1st with the brake and full throttle held, the revs hold;
@@ -113,7 +114,7 @@ local MENU_KEYS = {
   block_buttons = true, hud = true, units = true,
   hud_scale = true, hud_x = true, hud_y = true, low_gear_torque = true, engine_braking = true, drift_cam = true,
   cam_swing = true, cam_lag = true, cam_distance = true, cam_height = true, cam_fov = true,
-  race = true, clutch = true, clutch_kick = true, limiter_buzz = true,
+  race = true, clutch = true, clutch_kick = true, limiter_buzz = true, drift_score = true,
 }
 
 -- SDL_GamepadButton numbers, for the plugin (which buttons to keep from the game), and winuser.h's VK_GAMEPAD_*
@@ -1271,6 +1272,134 @@ local function hud(now)
   vh.draw.text(tostring(math.floor(toUnits(S.speed) + 0.5)), g.X(288), g.Y(32), g.H(42), 0xFFFFFFFF, 2, 2)
 end
 
+-- ---- the drift score -----------------------------------------------------------------------------------------------
+-- While the car slides (drift mode only), points run up in a chain. The slide's side changing and time spent in the
+-- chain raise a multiplier. When the slide ends the chain waits a moment for the next one; if none comes it is banked.
+-- A hit, a spin or reversing loses the chain. A small box above the gear panel shows it.
+
+local SCORE_MIN_SPEED = 8        -- m/s: slower than this is not a drift
+local SCORE_MIN_ANGLE = 12       -- degrees between the way it travels and the way the nose points
+local SCORE_MAX_ANGLE = 120
+local SCORE_SPIN = 150           -- past this angle the car has spun out: the chain is lost
+local SCORE_RATE = 10            -- points a second at 15 degrees and 10 m/s (it grows with both)
+local SCORE_SIDE_TIME = 0.4      -- seconds on one side before changing sides counts
+local SCORE_TIME_STEP = 5        -- seconds of drifting in a chain for each step of the multiplier
+local SCORE_MAX_MULT = 9
+local SCORE_GRACE = 1.2          -- seconds the chain waits after the slide ends
+local SCORE_MIN_POINTS = 50      -- a chain under this is dropped without a word
+local SCORE_SHOW = 2.5           -- seconds a banked chain stays on show
+local SCORE_LOST_SHOW = 1.5
+local SCORE_GRADES = {{10000, "LEGENDARY"}, {4000, "SUPERB"}, {1500, "GREAT"}, {500, "NICE"}}
+
+-- Clears the chain and what the box shows (the best score stays)
+local function scoreReset()
+  local best = S.score and S.score.best
+  S.score = {
+    alive = false, sliding = false, pts = 0, flips = 0, drifted = 0, side = 0, sideT = 0, grace = 0,  -- the chain
+    shown = 0, total = 0, word = "", isBest = false, lost = 0,                                       -- after it
+    best = best,
+  }
+end
+
+local function scoreBank(sc)
+  sc.alive = false
+  if sc.pts < SCORE_MIN_POINTS then return end
+  sc.total, sc.shown, sc.word = math.floor(sc.pts), SCORE_SHOW, ""
+  for _, g in ipairs(SCORE_GRADES) do
+    if sc.total >= g[1] then sc.word = g[2] break end
+  end
+  sc.isBest = sc.total > sc.best
+  if sc.isBest then
+    sc.best = sc.total
+    vh.store.set("score", {best = sc.best})
+  end
+end
+
+local function scoreLose(sc)
+  sc.alive = false
+  if sc.pts >= SCORE_MIN_POINTS then sc.lost, sc.shown = SCORE_LOST_SHOW, 0 end
+end
+
+local function scoreMult(sc)
+  return math.min(SCORE_MAX_MULT, 1 + sc.flips + math.floor(sc.drifted / SCORE_TIME_STEP))
+end
+
+-- The box sits above the gear panel, or below it when there is no room above.
+local function drawScore(sc, g)
+  local top = -52
+  if g.Y(top) < 0 then top = 112 end
+  local function box()
+    if HAS.gradient then
+      vh.draw.gradient(g.X(0), g.Y(top), g.W(300), g.H(44), 0x0A0A0ED8, 0x0A0A0E80, true, g.H(10))
+      vh.draw.gradient(g.X(0), g.Y(top), g.W(300), g.H(44), 0xFFFFFF30, 0xFFFFFF10, true, g.H(10), g.H(1.5))
+    else
+      vh.draw.rect(g.X(0), g.Y(top), g.W(300), g.H(44), 0x0A0A0EA8)
+    end
+  end
+  if sc.alive then
+    box()
+    vh.draw.text(tostring(math.floor(sc.pts)), g.X(14), g.Y(top + 6), g.H(28), 0xFFFFFFFF, 0, 2)
+    vh.draw.text("x" .. scoreMult(sc), g.X(286), g.Y(top + 9), g.H(24), 0xFFB300FF, 2, 2)
+    if sc.grace > 0 then
+      vh.draw.rect(g.X(12), g.Y(top + 38), g.W(276 * sc.grace / SCORE_GRACE), g.H(3), 0xFFB300FF)
+    end
+  elseif sc.shown > 0 then
+    box()
+    vh.draw.text(tostring(sc.total), g.X(14), g.Y(top + 6), g.H(28), 0xFFFFFFFF, 0, 2)
+    local word = sc.word
+    if sc.isBest then word = word == "" and "BEST" or (word .. " BEST") end
+    if word ~= "" then vh.draw.text(word, g.X(286), g.Y(top + 12), g.H(20), 0x6CF08AFF, 2, 2) end
+  elseif sc.lost > 0 then
+    box()
+    vh.draw.text("LOST", g.X(14), g.Y(top + 6), g.H(28), 0xFF3B30FF, 0, 2)
+  end
+end
+
+-- fv is the car's forward vector
+local function scoreTick(dt, car, fv)
+  local sc = S.score
+  if not cfg.drift_score or cfg.race then
+    if sc and (sc.alive or sc.shown > 0 or sc.lost > 0) then scoreReset() end
+    return
+  end
+  if not sc then scoreReset() sc = S.score end
+  if not sc.best then sc.best = tonumber(vh.store.get("score", {}).best) or 0 end
+  dt = clamp(dt or 0, 0, 0.1)
+  sc.shown, sc.lost = math.max(0, sc.shown - dt), math.max(0, sc.lost - dt)
+
+  local angle, side = 0, 0
+  if S.slipCos < 1 then angle = math.deg(math.acos(clamp(S.slipCos, -1, 1))) end
+  if angle > 0 then side = (S.vx * fv.y - S.vy * fv.x) >= 0 and 1 or -1 end
+  local on = S.onWheels and not S.reversing and S.speed >= SCORE_MIN_SPEED and
+             angle >= SCORE_MIN_ANGLE and angle <= SCORE_MAX_ANGLE
+
+  if sc.alive then
+    local hit = try("ENTITY::HAS_ENTITY_COLLIDED_WITH_ANYTHING", car) == true
+    if hit or angle > SCORE_SPIN or S.reversing then
+      scoreLose(sc)
+      on = false
+    end
+  end
+  if on and sc.lost <= 0 then  -- (no new chain while LOST shows: a scrape along a wall would start one each frame)
+    if not sc.alive then
+      sc.alive, sc.pts, sc.flips, sc.drifted, sc.side, sc.sideT, sc.shown = true, 0, 0, 0, 0, 0, 0
+    end
+    sc.sliding, sc.grace = true, 0
+    if side ~= sc.side then
+      if sc.side ~= 0 and sc.sideT >= SCORE_SIDE_TIME then sc.flips = sc.flips + 1 end
+      sc.side, sc.sideT = side, 0
+    end
+    sc.sideT, sc.drifted = sc.sideT + dt, sc.drifted + dt
+    sc.pts = sc.pts + angle / 15 * (S.speed / 10) * SCORE_RATE * scoreMult(sc) * dt
+  elseif sc.alive then
+    if sc.sliding then sc.sliding, sc.grace = false, SCORE_GRACE end
+    sc.grace = sc.grace - dt
+    if sc.grace <= 0 then scoreBank(sc) sc.grace = 0 end
+  end
+
+  if HAS.draw and not S.faded then drawScore(sc, panelGeometry()) end
+end
+
 -- ---- each frame ---------------------------------------------------------------------------------------------------
 
 -- The throttle and brake, 0 to 1: the pad's triggers, else the game's own controls (a keyboard, or a pad the runner
@@ -1625,6 +1754,7 @@ local function tick(now, dt)
     release(S.car, now)
     camOff()
     S.car, S.ready, S.propFailed, S.camWait, S.yielded = car, false, false, nil, false
+    scoreReset()
   end
   if not car then S.wantUp, S.wantDown = false, false return end
 
@@ -1634,6 +1764,7 @@ local function tick(now, dt)
     release(car, now)
     if S.cam or S.prop then camOff() end
     S.ready, S.wantUp, S.wantDown, S.camWait, S.yielded = false, false, false, nil, false
+    scoreReset()
     return
   end
   if not S.ready then setUp(car, me) end
@@ -1694,11 +1825,13 @@ local function tick(now, dt)
   if S.skip or not S.on then
     release(car, now)
     S.wantUp, S.wantDown = false, false
+    scoreReset()
     return
   end
   gearbox(now, dt, car, pad, speed)
   limiterBuzz(now, S.rpm >= 0.96 and S.throttle > 0.3 and S.gear < S.n and not S.clutchIn and not S.reversing,
     S.limiting and S.throttle > 0.3)
+  scoreTick(dt, car, fv)
   if cfg.hud and not S.faded then hud(now) end
 
   if cfg.perf_log and HAS.perf and S.driveMs - S.perfAt >= 30000 then
@@ -1810,6 +1943,7 @@ local function menu()
     end
     vh.ui.separator()
     checkbox("hud", "Gear panel")
+    checkbox("drift_score", "Drift score")
     if vh.ui.button("Reset to config.lua") then
       vh.store.delete("menu")
       local was = S.on

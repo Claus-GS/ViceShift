@@ -85,6 +85,10 @@ function H.sim(opts)
   N["ENTITY::GET_ENTITY_FORWARD_VECTOR"] = function() return {x = st.fwd.x, y = st.fwd.y, z = 0} end
   N["ENTITY::GET_ENTITY_COORDS"] = function(e) return {x = e.pos.x, y = e.pos.y, z = e.pos.z} end
   N["VEHICLE::IS_VEHICLE_ON_ALL_WHEELS"] = function() return st.wheels end
+  N["ENTITY::HAS_ENTITY_COLLIDED_WITH_ANYTHING"] = function()  -- st.hit: it hit something this frame
+    st.hitChecks = (st.hitChecks or 0) + 1
+    return st.hit == true
+  end
   N["VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE"] = function(_, p) st.power, st.powerSets = p, st.powerSets + 1 end
   N["VEHICLE::SET_VEHICLE_FORWARD_SPEED"] = function(_, s) st.speed, st.setSpeeds = s, st.setSpeeds + 1 end
   N["PAD::IS_CONTROL_PRESSED"] = function(_, h)
