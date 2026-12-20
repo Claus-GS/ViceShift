@@ -97,7 +97,10 @@ blend starts a frame before this one ends, so the swing never pauses. The offset
 view holds steady while the car swings in it. A check after the first blends compares where the camera is with both
 readings and goes over to the car's axes if the game reads it that way. The look direction follows a critically
 damped spring (stiffness `cam_lag`, solved exactly, so it can't overshoot), aimed at the travel direction; each blend
-aims where the spring will be when the blend ends.
+aims where the spring will be when the blend ends. The swing (`cam_swing` times the slide, at most 80 degrees) fades
+in between 4 and 12 m/s, and the spring is up to 2.5 times stiffer below that, so at a crawl the camera follows the
+nose as the game's own does; it fades out between 80 and 150 degrees of slide, so a spin or backing up turns the aim
+smoothly back behind the nose.
 
 **"prop".** The camera is made once, attached to a small prop (`prop_am_bag_clutch_01a`, made invisible and without
 collision), and pointed at the car with `POINT_CAM_AT_ENTITY`. To swing it, the mod attaches the prop to the car at a

@@ -538,6 +538,20 @@ local function camRecord(now, dt, pos, fx, fy, L, moved, rx, angles)
   end
 end
 
+-- Where the drift camera looks along, from the car's nose and its travel (VX, VY): behind where the car is going in
+-- a slide. The swing fades in with speed, so at a crawl the camera stays behind the nose as the game's own does
+-- (the travel is no guide there), and fades out over a wide band as the car turns past sideways (a spin, or backing
+-- up), so the aim never jumps. The same for every car. Also returns how much of the swing applies (0 to 1, by speed).
+local function swingTarget(nose, vx, vy)
+  local v = math.sqrt(vx * vx + vy * vy)
+  if v < 0.5 then return nose, 0 end
+  local slide = wrap(math.atan(vy, vx) - nose)
+  local ws = clamp((v - 4) / 8, 0, 1)
+  ws = ws * ws * (3 - 2 * ws)
+  local wd = clamp((2.62 - math.abs(slide)) / 1.22, 0, 1)  -- all of it to 80 degrees, none past 150
+  return wrap(nose + clamp(slide, -1.4, 1.4) * cfg.cam_swing * ws * wd), ws
+end
+
 -- May the drift camera be made now? Not while another camera shows (a cutscene's), when the game says so.
 local function camAllowed(now)
   if S.camWait and now < S.camWait then return false end
@@ -582,13 +596,7 @@ local function camTick(car, pos, fv, dt, pad, now)
     S.noseRate = (S.noseRate or 0) + (rate - (S.noseRate or 0)) * math.min(1, dt * 10)
   end
   S.prevNose = nose
-  -- where the car is going: its own heading at low speed or backwards, its travel direction in a slide
-  local hv = math.sqrt(S.vx * S.vx + S.vy * S.vy)
-  local target = nose
-  if hv > 2.5 and not S.reversing then
-    local slide = clamp(wrap(math.atan(S.vy, S.vx) - nose), -1.4, 1.4)
-    target = nose + slide * cfg.cam_swing
-  end
+  local target = (swingTarget(nose, S.vx, S.vy))
   if not S.camYaw then S.camYaw = target end
   S.camYaw = wrap(S.camYaw + wrap(target - S.camYaw) * (1 - math.exp(-dt * cfg.cam_lag)))
   local rx = pad and pad.rx or 0  -- the right stick looks around, past a deadzone so its noise doesn't shake the view
@@ -601,24 +609,22 @@ local function camTick(car, pos, fv, dt, pad, now)
   local at = {x = pos.x + W.x, y = pos.y + W.y, z = pos.z + W.z}
   if cfg.cam_method == "blend" then
     if not S.ring and not camAllowed(now) then return end
-    -- where to look from: behind where the car is going (its travel, from a quick estimate), the right stick added
-    local tw = nose
-    local th = math.sqrt(S.tvx * S.tvx + S.tvy * S.tvy)
-    if th > 2.5 and not S.reversing then
-      tw = nose + clamp(wrap(math.atan(S.tvy, S.tvx) - nose), -1.4, 1.4) * cfg.cam_swing
-    end
+    -- where to look from (from a quick travel estimate: the spring smooths it), the right stick added. At a crawl the
+    -- camera follows the nose more tightly (up to 2.5 times as stiff), as the game's own does.
+    local tw, ws = swingTarget(nose, S.tvx, S.tvy)
     tw = wrap(tw + rx * 2.2)
+    local k = cfg.cam_lag * (1 + 1.5 * (1 - ws))
     local sw = S.swing
     if not S.ring or not sw then
       sw = {y = tw, v = 0}
       S.swing = sw
     else
-      sw.y, sw.v = spring(sw.y, sw.v, tw, cfg.cam_lag, dt)
+      sw.y, sw.v = spring(sw.y, sw.v, tw, k, dt)
     end
     -- the blend aims where the spring will be when it ends, kept within reach of the nose (where the game reads the
     -- offset in the car's axes, the nose then, as the camera turns with it)
     local noseEnd = wrap(nose + (S.noseRate or 0) * BLEND_MS / 1000)
-    local aim = (spring(sw.y, sw.v, tw, cfg.cam_lag, BLEND_MS / 1000))
+    local aim = (spring(sw.y, sw.v, tw, k, BLEND_MS / 1000))
     local reach = math.max(1.4, math.abs(rx) * 2.2 + 0.3)
     local around = S.ring and S.ring.carAxes and noseEnd or nose
     aim = wrap(around + clamp(wrap(aim - around), -reach, reach))

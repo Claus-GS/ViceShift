@@ -352,7 +352,7 @@ end)
 test("blend: the swing never overshoots, even with the stiffest setting and long frames", function()
   local w = H.sim({config = H.with({drift_cam = true, cam_lag = 12})})
   fake.enter(w.car)
-  w.step(60, 1)
+  w.step(60 * 4, 1)  -- up to speed, where the whole swing applies
   fake.frame_ms = 100  -- a game running at 10 frames a second
   w.st.travel = {x = 0, y = 1}
   w.st.fwd = {x = -math.sqrt(0.5), y = math.sqrt(0.5)}
@@ -388,4 +388,57 @@ test("blend: where the game reads the offset in the car's axes, the camera goes 
   w.step(60 * 4, 1)
   ok(w.logged("the game reads the camera's offset in the car's axes"), "found out")
   ok(math.abs(w.st.yawOf() - 45) < 6, "behind the car all the same: " .. w.st.yawOf())
+end)
+
+-- Holds the car at SPEED (m/s) going north with its nose SLIDE degrees off to the left, and returns where the
+-- camera looks from after 3 s (degrees, 90 = north).
+local function heldSlide(w, speed, slide)
+  local a = math.rad(90 + slide)
+  w.st.travel = {x = 0, y = 1}
+  w.st.fwd = {x = math.cos(a), y = math.sin(a)}
+  for _ = 1, 60 * 3 do
+    w.st.speed = speed
+    w.step(1, 0)
+  end
+  return w.st.yawOf()
+end
+
+test("at a crawl the drift camera stays behind the nose, like the game's own; the swing grows with speed", function()
+  local w = H.sim({config = CAM})
+  fake.enter(w.car)
+  w.step(30, 0)
+  local slow = heldSlide(w, 3, 40)
+  ok(math.abs(slow - 130) < 3, "at 3 m/s it looks along the nose (130): " .. slow)
+  local mid = heldSlide(w, 8, 40)
+  ok(mid < 130 - 3 and mid > 100, "at 8 m/s it swings part way: " .. mid)
+  local fast = heldSlide(w, 20, 40)
+  ok(math.abs(fast - (130 - 40 * 0.75)) < 3, "at 20 m/s the whole swing (100): " .. fast)
+end)
+
+test("a spin past sideways turns the camera's aim smoothly, without a jump", function()
+  local w = H.sim({config = H.with({drift_cam = true, cam_debug = true})})
+  fake.enter(w.car)
+  w.step(10, 0)
+  heldSlide(w, 15, 60)
+  for slide = 60, 175, 1 do  -- the nose comes round a degree a frame, the car keeps going
+    local a = math.rad(90 + slide)
+    w.st.fwd = {x = math.cos(a), y = math.sin(a)}
+    w.st.speed = 15
+    w.step(1, 0)
+  end
+  for _ = 1, 60 * 6 do w.st.speed = 15 w.step(1, 0) end
+  local csv = fake.files["camdebug.csv"]
+  ok(csv, "recorded")
+  local prev, worst, n = nil, 0, 0
+  for line in csv:gmatch("[^\n]+") do
+    local cols = {}
+    for c in line:gmatch("[^,]*") do cols[#cols + 1] = c end
+    local t = tonumber(cols[16])  -- target_deg
+    if t and tonumber(cols[1]) >= 500 then  -- (past the first moments, while the travel estimate settles)
+      if prev then worst = math.max(worst, math.abs((t - prev + 180) % 360 - 180)) end
+      prev, n = t, n + 1
+    end
+  end
+  ok(n > 100, "ticks: " .. n)
+  ok(worst < 4, string.format("the aim moves at most %.1f degrees in a tick", worst))
 end)
