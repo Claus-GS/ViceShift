@@ -23,7 +23,7 @@ VODKA and larp with ViceHook 0.24.0.
 
 1. **The limiter**: the gear's top speed. In a slide the revs run ahead of the road speed (`spin`: with the throttle
    in and the car sliding, the driven wheels turn faster than the car moves), so the rev bar and the limiter's buzz
-   its buzz come sooner; the cap stays, so the wheels keep spinning. In race mode the cap in a slide is the gear's
+   come sooner; the cap stays, so the wheels keep spinning. In race mode the cap in a slide is the gear's
    top divided by `spin`, but never below the current speed: wheelspin on the limiter gains nothing, and isn't braked.
 2. **A downshift past the limit** (when over-rev protection is off): the cap comes down from the current speed at
    `downshift_braking` m/s per second, never all at once.

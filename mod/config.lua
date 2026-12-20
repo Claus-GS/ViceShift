@@ -19,7 +19,7 @@ return {
 
   -- Feel
   race = false,              -- race mode, for grip driving: no extra pull below, and wheelspin that reaches the
-                             -- limiter gains no more speed. Off (drift): in a slide the limiter only sounds sooner
+                             -- limiter gains no more speed. Off (drift): in a slide the limiter only comes sooner
   low_gear_torque = 1.4,     -- extra pull of a short gear over the game's automatic, for holding revs in a drift
                              -- (1.0 = none, up to 2.5; drift mode only)
   lug = true,                -- too high a gear for the speed bogs
