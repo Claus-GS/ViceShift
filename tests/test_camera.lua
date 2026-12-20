@@ -159,7 +159,7 @@ test("where the game can't say which camera shows, the drift camera keeps to its
   fake.natives["CAM::IS_GAMEPLAY_CAM_RENDERING"] = function() return false end
   fake.natives["CAM::IS_CAM_RENDERING"] = function() return false end
   fake.enter(w.car)
-  w.step(60 * 3, 1)
+  w.step(60 * 4, 1)  -- (it asks for a second and a half first, once)
   ok(w.logged("can't stand aside for cutscenes"), "said")
   eq(w.starts(), 1, "the camera works all the same")
   w.step(60 * 3, 1)
@@ -700,4 +700,41 @@ test("a swing starts at once, in small steps: short blends while the view turns 
   ok(grew, "and they get longer as the view picks up speed")
   for i = from + 1, #b do longest = math.max(longest, b[i].dur) end
   ok(longest >= 150, "to near the full length at this swing's fastest: " .. longest .. " ms")
+end)
+
+test("after a reload the camera waits for the game's own camera, and still stands aside for cutscenes", function()
+  local w = H.sim({config = CAM})
+  fake.enter(w.car)
+  w.step(60 * 3, 1)
+  eq(w.count("cutscenes and other cameras are left alone"), 1, "learnt")
+  -- the game needs a few frames after the old camera goes before it says its own camera shows
+  local real, wait = fake.natives["CAM::IS_GAMEPLAY_CAM_RENDERING"], 12
+  fake.natives["CAM::IS_GAMEPLAY_CAM_RENDERING"] = function()
+    if wait > 0 then wait = wait - 1 return false end
+    return real()
+  end
+  fake.reload()
+  w.step(60 * 3, 1)
+  ok(w.st.rendering and w.st.alive[w.st.rendering], "showing again")
+  eq(w.count("cutscenes and other cameras are left alone"), 2, "learnt again after the reload")
+  ok(not w.logged("can't stand aside for cutscenes"), "not taken for a game that can't say")
+  w.cutscene(true)
+  w.step(60 * 2, 1)
+  eq(w.st.rendering, 99, "the cutscene keeps the screen")
+  w.cutscene(false)
+  w.step(60 * 2, 1)
+  ok(w.st.rendering and w.st.alive[w.st.rendering], "back after the cutscene")
+end)
+
+test("a game that never says its own camera shows delays the drift camera once only", function()
+  local w = H.sim({config = CAM})
+  fake.natives["CAM::IS_GAMEPLAY_CAM_RENDERING"] = function() return false end
+  fake.enter(w.car)
+  w.step(60 * 3, 1)
+  eq(w.starts(), 1, "made after the wait")
+  fake.enter(nil)
+  w.step(3)
+  fake.enter(w.car)
+  w.step(12, 1)
+  eq(w.starts(), 2, "made at once the second time")
 end)

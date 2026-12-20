@@ -1114,6 +1114,17 @@ local function camAllowed(now)
     return false  -- the game can't say when its own camera is back: wait for the next car
   elseif S.gameplayKnown == nil then
     local ok, g = call("CAM::IS_GAMEPLAY_CAM_RENDERING")
+    -- (Not the game's own camera just now: this mod's camera from before a reload, on its way out, or the game still
+    -- loading. Asked again for a second and a half, once: after a reload the game used to be taken for one that
+    -- can't say when its own camera shows, and the camera didn't stand aside for cutscenes until the next car.)
+    if ok and g == false and not S.askedOut then
+      S.askSince = S.askSince or now
+      if now - S.askSince < 1500 then
+        S.camWait = now + 50
+        return false
+      end
+    end
+    S.askedOut = S.askSince ~= nil
     S.gameplayBefore = ok and g == true
   end
   S.camWait, S.yielded = nil, false
@@ -1286,11 +1297,12 @@ local function camTick(car, pos, fv, dt, pad, now)
       frames = math.min(frames, math.floor(3 + (frames - 3) * clamp((rigid and rr or wr) / BLEND_FULL, 0, 1)))
     end
     -- A blend from a camera carried round with the car to one steady in the world (or back) bows out by the nose's
-    -- turn over a quarter of its length: such a blend is short enough to bow no more than BLEND_BOW.
+    -- turn over a quarter of its length: such a blend is short enough to bow no more than BLEND_BOW, but never
+    -- shorter than three frames (HAND.FRAMES: the game draws a change of kind made in a frame as a camera cut).
     local R0, least = S.ring, 3
     if R0 and (rigid or R0.carAxes) ~= R0.rel[R0.active] then
       local bow = math.abs(S.noseRate or 0) * S.frameMs / 4000
-      if bow * frames > BLEND_BOW then frames, least = math.floor(BLEND_BOW / bow), 1 end
+      if bow * frames > BLEND_BOW then frames = math.max(HAND.FRAMES, math.floor(BLEND_BOW / bow)) end
       if soft then frames, least = clamp(frames, HAND.PREP, HAND.SOFT_LEN), HAND.PREP end
     end
     if hand ~= nil then frames, least = HAND.PREP, HAND.PREP end
