@@ -137,47 +137,61 @@ end)
 
 -- ---- the limiter's buzz
 
-test("on the limiter the pad buzzes in short pulses; not off it, and not with the buzz off", function()
-  local function buzzes(w, frames, throttle)
-    local n = 0
-    for _ = 1, frames do
-      for _, name in ipairs(w.calls(throttle)) do if name == "PAD::SET_CONTROL_SHAKE" then n = n + 1 end end
-    end
-    return n
-  end
+local function shakes()
+  local held, stops = {}, 0
+  for _, c in ipairs(fake.called("PAD::SET_CONTROL_SHAKE")) do if c.args[2] >= 1000 then held[#held + 1] = c end end
+  for _ in ipairs(fake.called("PAD::STOP_CONTROL_SHAKE")) do stops = stops + 1 end
+  return held, stops
+end
+
+test("from the shift point the pad rumbles without a break, at 180, until the shift; not with the buzz off", function()
   local w = H.sim()
   fake.enter(w.car)
   w.step(60 * 12, 1)
-  local on = buzzes(w, 60, 1)
-  ok(on >= 7 and on <= 9, "about eight pulses a second on the limiter: " .. on)
-  for _, c in ipairs(fake.called("PAD::SET_CONTROL_SHAKE")) do
-    ok(c.args[3] == 255, "at full strength: " .. tostring(c.args[3]))
+  local held, stops = shakes()
+  ok(#held >= 1, "it rumbles on the limiter")
+  eq(stops, 0, "and nothing stops it while the throttle is in")
+  for _, c in ipairs(held) do
+    eq(c.args[3], 180, "the pad's strong side, at the top of the slider")
+    eq(c.args[2], 3000, "one long shake, not pulses")
   end
-  w.step(30, 0)
-  eq(buzzes(w, 60, 0), 0, "none off the throttle")
+  -- held for five more seconds: renewed before it runs out, no more often than that
+  local before = #held
+  w.step(60 * 5, 1)
+  held, stops = shakes()
+  ok(#held - before >= 1 and #held - before <= 2, "renewed about every 2.6 s: " .. (#held - before) .. " in 5 s")
+  eq(stops, 0, "still no gap")
+  -- the shift ends it at once
+  w.press("b")
+  w.step(3, 1)
+  local _, after = shakes()
+  eq(after, 1, "the upshift stops the rumble")
   fake.reset()
   local q = H.sim({config = H.with({limiter_buzz = false})})
   fake.enter(q.car)
   q.step(60 * 12, 1)
-  eq(buzzes(q, 60, 1), 0, "none with the buzz off")
+  eq(#fake.called("PAD::SET_CONTROL_SHAKE"), 0, "none with the buzz off")
 end)
 
-test("at the shift point the pad gives one firm tap, before the limiter's pulses: once a gear", function()
-  local w = H.sim()
+test("the rumble stops off the throttle, starts again in the next gear, and the slider sets its strength", function()
+  local w = H.sim({config = H.with({buzz_strength = 1.5})})
   fake.enter(w.car)
-  local taps = 0
   w.step(60 * 12, 1)
-  for _, c in ipairs(fake.called("PAD::SET_CONTROL_SHAKE")) do if c.args[2] >= 120 then taps = taps + 1 end end
-  ok(taps >= 1, "a tap: " .. taps)
-  local first = fake.called("PAD::SET_CONTROL_SHAKE")[1]
-  ok(first and first.args[2] >= 120, "the tap comes first, then the pulses")
-  -- up a gear and back to the shift point: one more tap
-  local before = taps
+  local held = shakes()
+  ok(#held >= 1, "it rumbles")
+  eq(held[1].args[3], 90, "half the slider is half the number")
+  w.step(60, 0)
+  local _, stops = shakes()
+  eq(stops, 1, "off the throttle it stops, once")
+  local n = #held
+  w.step(60, 0)
+  held, stops = shakes()
+  eq(#held, n, "and stays quiet")
+  eq(stops, 1, "without stopping it again")
   w.press("b")
   for _ = 1, 60 * 10 do w.step(1, 1) end
-  taps = 0
-  for _, c in ipairs(fake.called("PAD::SET_CONTROL_SHAKE")) do if c.args[2] >= 120 then taps = taps + 1 end end
-  ok(taps == before + 1, "one more tap in the next gear: " .. before .. " then " .. taps)
+  held = shakes()
+  ok(#held > n, "at the next gear's shift point it rumbles again")
 end)
 
 -- ---- the phone

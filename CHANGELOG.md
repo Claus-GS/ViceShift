@@ -21,10 +21,10 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   a keyboard). Held, the engine is out of gear: no drive (the car coasts), the revs follow the throttle up to the
   limiter, and a shift is instant. Let out with the revs above the wheels', it kicks: a moment of extra power,
   stronger the bigger the gap (`clutch_kick`). L1 is kept from the game while the clutch is on.
-- **The pad tells you when to shift** (`limiter_buzz`): a firm tap as the needle reaches the shift point, then
-  full-strength pulses, on and off, while you're on the limiter with the throttle in. **Shift rumble** in the menu
-  (`buzz_strength`, 2 as it comes; 0 is off) says how much: at 2 a long tap, then a near-steady rumble from the
-  shift point until you shift, hard to miss; at 1 a short tap and a throb on the limiter only.
+- **The pad tells you when to shift** (`limiter_buzz`): from the shift point, with the throttle in and a gear left
+  to go up to, the pad rumbles without a break until you shift up (or lift). One held rumble, not pulses, on the
+  pad's heavy left motor (`buzz_peak = 180`, config only: the game's rumble number at full strength). **Shift
+  rumble** in the menu (`buzz_strength`, 3 as it comes, the strongest; 0 is off) sets how strong.
 - **Engine braking that slows the car** (`engine_braking`, 1.5 m/s per second at the top of first; less in higher
   gears and at lower revs, none in a deep slide; 0 = off). GTA VI's speed cap stops a car's drive but doesn't slow
   it, so engine braking is now a small push against the car each frame instead. `ViceHook.log` says what it asked

@@ -243,14 +243,14 @@ test("the pad's rumble is one slider in the menu: its strength, kept, and 0 turn
   w.step(10, 1)
   open(w)
   ok(w.label("Shift rumble"), "the slider")
-  for _ = 1, 30 do  -- down to it: one step left is 1.75
+  for _ = 1, 30 do  -- down to it: one step left is 2.75
     fake.key("DOWN", true) w.step(1, 1) fake.key("DOWN", false) w.step(1, 1)
     fake.key("LEFT", true) w.step(1, 1) fake.key("LEFT", false) w.step(1, 1)
-    if w.store():find('"buzz_strength":1.75', 1, true) then break end
+    if w.store():find('"buzz_strength":2.75', 1, true) then break end
     fake.key("RIGHT", true) w.step(1, 1) fake.key("RIGHT", false) w.step(1, 1)
   end
-  ok(w.store():find('"buzz_strength":1.75', 1, true), "kept: " .. w.store())
-  for _ = 1, 8 do fake.key("LEFT", true) w.step(1, 1) fake.key("LEFT", false) w.step(1, 1) end
+  ok(w.store():find('"buzz_strength":2.75', 1, true), "kept: " .. w.store())
+  for _ = 1, 12 do fake.key("LEFT", true) w.step(1, 1) fake.key("LEFT", false) w.step(1, 1) end
   ok(w.store():find('"limiter_buzz":false', 1, true), "all the way left turns it off: " .. w.store())
   fake.key("RIGHT", true) w.step(1, 1) fake.key("RIGHT", false) w.step(1, 1)
   ok(w.store():find('"limiter_buzz":true', 1, true), "and a step right turns it on again: " .. w.store())

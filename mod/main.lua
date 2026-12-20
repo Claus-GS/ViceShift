@@ -76,9 +76,9 @@ local DEFAULTS = {
   pad_menu = "ls+rs",        -- config only: these pad buttons held together for half a second do too; "" for none
   key_toggle = "",           -- a straight on/off key too, if wanted
   block_buttons = true,      -- keep the shift buttons from the game while in manual (needs the plugin)
-  limiter_buzz = true,       -- the pad buzzes on the limiter
-  buzz_strength = 2.0,       -- how much of it (1 = a tap at the shift point and a throb on the limiter; 2 = a long
-                             -- tap, then a near-steady rumble from the shift point until you shift)
+  limiter_buzz = true,       -- the pad rumbles, held, from the shift point until you shift up
+  buzz_strength = 3.0,       -- how strong ("Shift rumble" in the menu): 3 is the whole of buzz_peak
+  buzz_peak = 180,           -- config only: the game's rumble number at full strength (180 is the pad's strong side)
   drift_cam = false,         -- the drift chase camera
   cam_swing = 0.9,           -- how far the camera follows the slide instead of the car's nose (0 to 1)
   cam_lag = 5.0,             -- how quickly it swings round: lower is lazier
@@ -110,7 +110,7 @@ local RANGES = {
   low_gear_torque = {1, 2.5}, cam_swing = {0, 1}, cam_lag = {1, 12}, cam_distance = {2.5, 12},
   cam_height = {0.5, 4}, cam_fov = {40, 100}, clutch_kick = {0, 3}, launch_boost = {1, 3},
   left_foot_brake = {0, 8},
-  buzz_strength = {0.25, 3},
+  buzz_strength = {0.25, 3}, buzz_peak = {1, 255},
   hud_x = {0, 0.95}, hud_y = {0, 0.95}, hud_scale = {0.5, 2},
 }
 local CHOICES = {units = {kmh = true, mph = true}, cam_method = {blend = true, prop = true, fixed = true}}
@@ -339,6 +339,12 @@ for _, b in ipairs({"up", "down", "left", "right", "a", "b", "x", "y"}) do
 end
 
 -- Gives the car and the buttons back to the game.
+-- Ends the held shift rumble (see limiterBuzz).
+local function buzzStop()
+  if S.buzzing then try("PAD::STOP_CONTROL_SHAKE", 0) end
+  S.buzzing, S.buzzOff = false, nil
+end
+
 local function release(car, now)
   if car and S.powered then
     local ok, exists = call("ENTITY::DOES_ENTITY_EXIST", car)
@@ -348,6 +354,7 @@ local function release(car, now)
   S.stalled, S.stallSince, S.crankUntil, S.launchArmed, S.launchSince, S.launching = false, nil, nil, false, nil, false
   S.shock, S.hbHeld, S.hbSince, S.pushed, S.twisted, S.ebFrom = nil, false, nil, nil, false, nil
   S.lfb, S.lfFrom = false, nil
+  buzzStop()
   local hide = (S.menuOpen and not S.paused) and MENU_HIDE or 0
   if S.sentCap ~= 0 or S.sentHide ~= hide then sendState(now or vh.ticks(), 0, hide, true) end
 end
@@ -1851,23 +1858,25 @@ end
 
 -- ---- the limiter's buzz -------------------------------------------------------------------------------------------
 
--- The pad's rumble, at full strength. NEAR: the needle has reached the shift point (where the gear panel's bar
--- blinks) with the throttle in and a gear left to go up to: one firm tap, time to shift up. ON: on the limiter with
--- the throttle in: pulses eight times a second. buzz_strength ("Shift rumble" in the menu) makes the tap and the
--- pulses that much longer, and above 1 the pulses start at the shift point and go on until the shift: at 2 (as it
--- comes) a long tap and then a near-steady rumble, hard to miss; at 1 a tap, then a throb on the limiter only.
+-- The pad's rumble: one held rumble, not pulses. NEAR: the needle has reached the shift point (where the gear
+-- panel's bar blinks) with the throttle in and a gear left to go up to. ON: on the limiter with the throttle in.
+-- While either holds the pad rumbles without a break, and it stops with the shift (or as the revs fall). The game
+-- takes a length with each shake, so a long one is asked for and renewed before it runs out; every new shake is felt
+-- as a beat, so there are as few as can be. The number is buzz_peak at the top of the "Shift rumble" slider
+-- (buzz_strength 3) and less below: 180 is the heavy motor in the pad's left grip, and 255 landed on the light one.
+local BUZZ_MS, BUZZ_RENEW, BUZZ_LINGER = 3000, 2600, 150
 local function limiterBuzz(now, near, on)
-  if not cfg.limiter_buzz then return end
-  local k = cfg.buzz_strength
-  if near and not S.cued then
-    S.cued, S.buzzAt = true, now + 60  -- the pulses wait for the tap
-    try("PAD::SET_CONTROL_SHAKE", 0, math.floor(140 * k + 0.5), 255)
-  elseif S.rpm < 0.9 then
-    S.cued = false
-  end
-  if (on or (near and k > 1)) and now - S.buzzAt >= 125 then
-    S.buzzAt = now
-    try("PAD::SET_CONTROL_SHAKE", 0, math.floor(math.min(115, 60 * k) + 0.5), 255)
+  if cfg.limiter_buzz and (near or on) then
+    S.buzzOff = nil
+    if not S.buzzing or S.buzzGear ~= S.gear or now - S.buzzAt >= BUZZ_RENEW then
+      S.buzzing, S.buzzAt, S.buzzGear = true, now, S.gear
+      try("PAD::SET_CONTROL_SHAKE", 0, BUZZ_MS,
+        clamp(math.floor(cfg.buzz_peak * cfg.buzz_strength / 3 + 0.5), 1, 255))
+    end
+  elseif S.buzzing then
+    -- a shift or falling revs stop it at once; a flicker of the limiter doesn't make a gap
+    S.buzzOff = S.buzzOff or now
+    if not cfg.limiter_buzz or S.buzzGear ~= S.gear or S.rpm < 0.9 or now - S.buzzOff >= BUZZ_LINGER then buzzStop() end
   end
 end
 
