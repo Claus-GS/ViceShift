@@ -3,6 +3,7 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:  # the Actions tab's "Run workflow": makes the tag for mod/manifest.ini's version
 
 permissions:
   contents: write
@@ -18,13 +19,17 @@ jobs:
           sudo apt-get install -y -q lua5.4 lua-check g++-mingw-w64-x86-64 binutils-mingw-w64-x86-64 zip
       - name: Build, lint and test
         run: scripts/build.sh
-      - name: The tag matches the version
+      - name: The version, and the tag matches it
+        id: version
         run: |
           v=$(sed -n 's/^version *= *\([0-9.]*\).*/\1/p' mod/manifest.ini)
-          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME, manifest $v"; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME, manifest $v"; exit 1; }
+          fi
+          echo "v=$v" >> "$GITHUB_OUTPUT"
       - name: Release notes from CHANGELOG.md
         run: |
-          v=${GITHUB_REF_NAME#v}
+          v=${{ steps.version.outputs.v }}
           awk -v v="$v" '$0 ~ "^## " v {on=1; next} /^## / {on=0} on' CHANGELOG.md > build/notes.md
           {
             echo
@@ -36,6 +41,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          v=${GITHUB_REF_NAME#v}
-          gh release create "$GITHUB_REF_NAME" "dist/ManualGears-$v.zip" "dist/ManualGears-$v.zip.sha256" \
-            --title "Manual Gears $v" --notes-file build/notes.md
+          v=${{ steps.version.outputs.v }}
+          gh release create "v$v" "dist/ManualGears-$v.zip" "dist/ManualGears-$v.zip.sha256" \
+            --target "$GITHUB_SHA" --title "Manual Gears $v" --notes-file build/notes.md

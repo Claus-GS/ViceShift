@@ -26,6 +26,27 @@ the slide, like the chase cams in Assetto Corsa or Forza.
   stay automatic.
 - About 0.3 ms a frame.
 
+## Help wanted: test it, improve it
+
+Manual Gears is young, and it's built on a game whose insides are still being mapped. It needs more people driving it
+in more cars and on more setups, and people making it better. **Testers and contributors are very welcome.**
+
+- **Test it** and say what feels wrong or breaks: [open an issue](../../issues/new/choose) with the car, your runner
+  and pad, and the `Manual Gears` / `ManualGears.asi` lines from `ViceHook.log`. For a camera problem, set
+  `cam_debug = true` in `config.lua`, drive for ten seconds, and attach the `camdebug.csv` it writes.
+- **Improve it**: pull requests of any size are welcome: fixes, tuning, features, docs.
+  [CONTRIBUTING.md](CONTRIBUTING.md) says how to build it and run the tests without the game.
+
+**Where it's going: full simulator support.** The goal is to drive GTA VI like a sim:
+
+- steering wheels, pedals (a real clutch pedal), H-pattern and sequential shifters and handbrakes;
+- force feedback;
+- the game's own gearbox found in memory, so the engine sound follows your gear and the automatic stops shifting
+  underneath;
+- per-car gearing and tuning, and a camera that keeps clear of walls.
+
+If you can help with any of these, open an issue or a pull request.
+
 ## Requirements
 
 - GTA VI (PC build 1.0.2.1) under a runner that ViceHook supports: VODKA, larp, VIctory or darner.
@@ -152,7 +173,8 @@ scripts/build.sh
 
 It checks the versions agree, lints, runs the offline tests (`lua5.4 tools/test.lua`, no game needed, using
 ViceHook's stand-in game) and the plugin's hook test, builds `ManualGears.asi`, and writes
-`dist/ManualGears-<version>.zip`. GitHub Actions runs the same on every push, and makes the release for a `v*` tag.
+`dist/ManualGears-<version>.zip`. GitHub Actions runs the same on every push and pull request; its Release workflow
+(run from the Actions tab, or for a pushed `v*` tag) publishes the zip. [CONTRIBUTING.md](CONTRIBUTING.md) has more.
 
 The plugin is one file, `plugin/ManualGears.cpp`, with no dependencies beyond Windows. Releases are built with
 MinGW-w64; MSVC is untested but should work with `cl /std:c++17 /O2 /LD /EHsc plugin\ManualGears.cpp

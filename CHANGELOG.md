@@ -2,6 +2,9 @@
 
 ## 1.4.0 (2026-12-20)
 
+**Testers and contributors wanted.** Drive it in your cars and say how it feels, or send a pull request: see
+*Help wanted* in the README. The goal is full simulator support (wheels, pedals, shifters, force feedback).
+
 - **Race mode** (menu, or `race = true`): for grip driving. No extra pull in low gears, wheelspin that reaches the
   limiter gains no more speed (without braking the car), and the game's own camera: the drift camera is for drift
   mode only.
