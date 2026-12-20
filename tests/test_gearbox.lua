@@ -399,6 +399,60 @@ test("a frame costs few natives and draws, and the panel stays on screen", funct
   end
 end)
 
+test("the bar's track is tinted where amber and red begin, and the bar blinks at the shift point", function()
+  local w = H.sim()
+  fake.enter(w.car)
+  w.step(30, 1)
+  local tint = {}
+  for _, l in pairs(fake.layers) do
+    for _, d in ipairs(type(l) == "table" and (l.draws or l) or {}) do if d.kind == "rect" then tint[d.color] = d end end
+  end
+  ok(tint[0xFFB30048] and tint[0xFF3B3058], "amber and red on the track")
+  ok(math.abs(tint[0xFFB30048].x + tint[0xFFB30048].w - tint[0xFF3B3058].x) < 1e-9, "red starts where amber ends")
+  local function blinks(frames)
+    local n = 0
+    for _ = 1, frames do
+      w.step(1, 1)
+      for _, d in ipairs(fake.draws) do if d.kind == "rect" and d.color == 0x58C8FFFF then n = n + 1 break end end
+    end
+    return n
+  end
+  w.step(60 * 6, 1)  -- on first gear's limiter
+  ok(blinks(60) > 10, "blinks at the top of a gear")
+end)
+
+test("in the top gear the bar stays red at the top instead of blinking: there's nothing to shift to", function()
+  local w = H.sim({vmax = 90})  -- a car faster than the gears: 324 km/h
+  fake.enter(w.car)
+  H.upTo(w, 6)
+  local guard = 0
+  while w.st.speed < H.T[6] * 1.01 and guard < 60 * 60 do w.step(1, 1) guard = guard + 1 end
+  ok(w.st.speed >= H.T[6], "past the top gear's speed: " .. w.kmh())
+  local blue, red = 0, 0
+  for _ = 1, 60 do
+    w.step(1, 1)
+    for _, d in ipairs(fake.draws) do
+      if d.kind == "rect" and d.color == 0x58C8FFFF then blue = blue + 1 end
+      if d.kind == "rect" and d.color == 0xFF3B30FF then red = red + 1 end
+    end
+  end
+  eq(blue, 0, "no blinking")
+  eq(red, 60, "red every frame")
+end)
+
+test("after a shift the gear's number swells a little and settles", function()
+  local w = H.sim()
+  fake.enter(w.car)
+  w.step(60, 1)
+  local function size() return w.text(function(d) return d.font == 2 and d.align == 0 end).size end
+  local usual = size()
+  w.press("b")
+  w.step(1, 1)
+  ok(size() > usual * 1.05, "bigger just after: " .. size() / usual)
+  w.step(30, 1)
+  eq(size(), usual, "back to its size")
+end)
+
 test("mph shows on the panel", function()
   local w = H.sim({config = H.with({units = '"mph"'})})
   fake.enter(w.car)

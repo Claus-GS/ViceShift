@@ -92,8 +92,8 @@ local DEFAULTS = {
 -- Allowed ranges. The menu's sliders use the same, so opening the menu never changes a value by itself.
 local RANGES = {
   gears = {2, 10}, bike_gears = {2, 10}, spacing = {0.4, 1.2}, top_speed_scale = {0.5, 1.5},
-  shift_time = {0, 0.5}, power = {1, 5}, engine_braking = {0, 6}, downshift_braking = {1, 30}, low_gear_torque = {1, 2.5}, cam_swing = {0, 1},
-  cam_lag = {1, 12}, cam_distance = {2.5, 12}, cam_height = {0.5, 4}, cam_fov = {40, 100}, clutch_kick = {0, 3},
+  shift_time = {0, 0.5}, power = {1, 5}, engine_braking = {0, 6}, downshift_braking = {1, 30},
+  low_gear_torque = {1, 2.5}, cam_swing = {0, 1}, cam_lag = {1, 12}, cam_distance = {2.5, 12}, cam_height = {0.5, 4}, cam_fov = {40, 100}, clutch_kick = {0, 3},
   hud_x = {0, 0.95}, hud_y = {0, 0.95}, hud_scale = {0.5, 2},
 }
 local CHOICES = {units = {kmh = true, mph = true}, cam_method = {blend = true, prop = true, fixed = true}}
@@ -233,7 +233,8 @@ local S = {
   powered = false,                 -- this mod set the car's power above 1
   cutUntil = 0, shiftSpeed = 0, limiting = false, limCap = nil, accRef = 4.0, accS = 0, prevSpeed = nil,
   speed = 0, rpm = 0.13, reversing = false, slipCos = 1, onWheels = true, vx = 0, vy = 0, tvx = 0, tvy = 0,
-  prevPos = nil, lastNow = nil, clock = nil, frameMs = 1000 / 60, clockBy = 1, clockN = 0, clockOff = 0, frames = 0, faded = false,
+  prevPos = nil, lastNow = nil, frames = 0, faded = false,
+  clock = nil, frameMs = 1000 / 60, clockBy = 1, clockN = 0, clockOff = 0,  -- the frame clock (frameClock)
   padUp = false, padDown = false, wantUp = false, wantDown = false, wantBest = false,
   flash = nil, flashUntil = 0,
   viceMenu = false, menuOpen = false, failed = false,
@@ -984,7 +985,9 @@ end
 
 -- ---- gears ---------------------------------------------------------------------------------------------------------
 
-local function flash(kind, now) S.flash, S.flashUntil = kind, now + (kind == "rev" and 700 or 250) end
+local function flash(kind, now)
+  S.flash, S.flashAt, S.flashUntil = kind, now, now + (kind == "rev" and 700 or 250)
+end
 
 -- The top gear's limit on every car: 68.6 m/s, 247 km/h (the Elegy's own top speed, the car the feel was tuned on)
 local GEAR_TOP = 68.6
@@ -1067,9 +1070,15 @@ end
 -- ---- the panel -----------------------------------------------------------------------------------------------------
 -- What doesn't change from frame to frame (the box, the bar's track and its segment gaps, the units) is recorded in two
 -- layers once, and drawn each frame with one call each.
+--
+-- The rev bar has 24 segments: white, then amber from where a shift up is worth it, then red. The track under them
+-- is tinted the same, faintly, so the amber and the red are in sight before the needle gets there. At the shift
+-- point the whole bar blinks blue (not in the top gear: there is nothing to shift to).
 
 local P = {sig = nil, under = nil, over = nil}
 local SEGS = 24
+local AMBER, RED = 17 / SEGS, 21 / SEGS  -- on segment edges
+local POP_MS = 160  -- after a shift the gear's number swells a little and settles
 
 local function panelGeometry()
   local sw, sh = 1920, 1080
@@ -1089,11 +1098,14 @@ end
 
 local function drawUnder(g)
   if HAS.gradient then
-    vh.draw.gradient(g.X(0), g.Y(0), g.W(300), g.H(104), 0x0A0A0ED0, 0x0A0A0E70, true, g.H(10))
+    vh.draw.gradient(g.X(0), g.Y(0), g.W(300), g.H(104), 0x0A0A0ED8, 0x0A0A0E80, true, g.H(10))
+    vh.draw.gradient(g.X(0), g.Y(0), g.W(300), g.H(104), 0xFFFFFF30, 0xFFFFFF10, true, g.H(10), g.H(1.5))
   else
     vh.draw.rect(g.X(0), g.Y(0), g.W(300), g.H(104), 0x0A0A0EA8)
   end
-  vh.draw.rect(g.X(12), g.Y(12), g.W(276), g.H(14), 0xFFFFFF24)
+  vh.draw.rect(g.X(12), g.Y(12), g.W(276 * AMBER), g.H(14), 0xFFFFFF24)
+  vh.draw.rect(g.X(12 + 276 * AMBER), g.Y(12), g.W(276 * (RED - AMBER)), g.H(14), 0xFFB30048)
+  vh.draw.rect(g.X(12 + 276 * RED), g.Y(12), g.W(276 * (1 - RED)), g.H(14), 0xFF3B3058)
   vh.draw.text(cfg.units == "mph" and "MPH" or "KM/H", g.X(288), g.Y(78), g.H(15), 0xFFFFFFA0, 2, 3)
 end
 
@@ -1117,30 +1129,40 @@ local function hud(now)
   end
   local r = clamp(S.rpm, 0, 1)
   local lit = math.floor(r * SEGS + 0.5) / SEGS
-  local blink = r >= 0.96 and (now // 70) % 2 == 0
+  local blink = r >= 0.96 and (S.gear < S.n or S.limiting) and not S.reversing and (now // 70) % 2 == 0
   local function span(a, b, c)
     if b > a then vh.draw.rect(g.X(12 + 276 * a), g.Y(12), g.W(276 * (b - a)), g.H(14), c) end
   end
   if blink then
     span(0, lit, 0x58C8FFFF)
   else
-    span(0, math.min(lit, 0.70), 0xF2F2F2FF)
-    span(0.70, math.min(lit, 0.88), 0xFFB300FF)
-    span(0.88, lit, 0xFF3B30FF)
+    span(0, math.min(lit, AMBER), 0xF2F2F2FF)
+    span(AMBER, math.min(lit, RED), 0xFFB300FF)
+    span(RED, lit, 0xFF3B30FF)
   end
   if HAS.layers then vh.draw.layer(P.over, 0, 0) else drawOver(g) end
-  local gc = 0xFFFFFFFF
+  local gc, size = 0xFFFFFFFF, 66
   if now < S.flashUntil then
     gc = S.flash == "up" and 0x6CF08AFF or (S.flash == "down" and 0xFFB300FF or 0xFF3B30FF)
+    local since = now - (S.flashAt or now)
+    if (S.flash == "up" or S.flash == "down") and since < POP_MS then
+      size = size + 8 * (1 - since / POP_MS) ^ 2
+    end
   end
-  vh.draw.text(S.reversing and "R" or tostring(S.gear), g.X(16), g.Y(30), g.H(66), gc, 0, 2)
-  if not S.reversing then vh.draw.text("/" .. S.n, g.X(58), g.Y(70), g.H(18), 0xFFFFFF80, 0, 3) end
+  -- the number swells about its middle (it is 0.56 of its height wide, a digit of this font)
+  local gear = S.reversing and "R" or tostring(S.gear)
+  local grow = size - 66
+  vh.draw.text(gear, g.X(16 - grow * 0.28 * #gear), g.Y(30 - grow * 0.5), g.H(size), gc, 0, 2)
+  if not S.reversing then
+    vh.draw.text("/" .. S.n, g.X(S.gear >= 10 and 98 or 61), g.Y(70), g.H(18), 0xFFFFFF80, 0, 3)
+  end
+  local sx = S.gear >= 10 and not S.reversing and 130 or 92
   if now < S.flashUntil and S.flash == "rev" then
-    vh.draw.text("REV LIMIT", g.X(92), g.Y(78), g.H(15), 0xFF3B30FF, 0, 3)
+    vh.draw.text("REV LIMIT", g.X(sx), g.Y(78), g.H(15), 0xFF3B30FF, 0, 3)
   elseif S.limiting then
-    vh.draw.text("LIMITER", g.X(92), g.Y(78), g.H(15), 0xFF3B30C0, 0, 3)
+    vh.draw.text("LIMITER", g.X(sx), g.Y(78), g.H(15), 0xFF3B30C0, 0, 3)
   elseif S.clutchIn then
-    vh.draw.text("CLUTCH", g.X(92), g.Y(78), g.H(15), 0x58C8FFC0, 0, 3)
+    vh.draw.text("CLUTCH", g.X(sx), g.Y(78), g.H(15), 0x58C8FFC0, 0, 3)
   end
   vh.draw.text(tostring(math.floor(toUnits(S.speed) + 0.5)), g.X(288), g.Y(32), g.H(42), 0xFFFFFFFF, 2, 2)
 end
@@ -1502,14 +1524,17 @@ local function menu()
     local st = statusLine()
     vh.ui.label(st[1], st[2])
     if S.car and S.ready and not S.skip then
-      vh.ui.label(string.format("%s: %d gears, 1st to %d %s", S.name or "This car", S.n,
-        math.floor(toUnits(S.tops[1]) + 0.5), unitName()), DIM)
+      -- each gear's top speed, so the gears' sliders show what they do as they move (too many to list: the ends)
+      local tops = {}
+      for i = 1, S.n do tops[i] = tostring(math.floor(toUnits(S.tops[i]) + 0.5)) end
+      if S.n > 7 then tops = {S.n .. " gears, " .. tops[1], "...", tops[S.n]} end
+      vh.ui.label(string.format("%s: %s %s", S.name or "This car", table.concat(tops, ", "), unitName()), DIM)
     elseif S.car and S.ready then
       vh.ui.label((S.name or "This vehicle") .. " stays automatic", DIM)
     end
     vh.ui.separator()
     checkbox("race", "Race mode (no drift torque)")
-    regear = slider("gears", "Gears, cars") or regear
+    regear = slider("gears", "Gears") or regear
     regear = slider("spacing", "Gear spread") or regear
     regear = slider("top_speed_scale", "Gear length") or regear
     if not cfg.race then slider("low_gear_torque", "Drift torque") end

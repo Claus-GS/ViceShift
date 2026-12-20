@@ -22,19 +22,27 @@ test("everything is on one page, in one column, and fits a 16:9 screen with the 
   open(w)
   ok(w.label("Manual gears"), "drawn")
   ok(w.label("Limiter on, shift buttons hidden"), "plugin status")
-  ok(w.has("banshee: 6 gears, 1st to"), "this car's line")
-  for _, l in ipairs({"Race mode (no drift torque)", "Gears, cars", "Drift torque", "Clutch on L1", "Clutch kick",
+  ok(w.label("banshee: 64, 108, 147, 182, 215, 247 km/h"), "this car's line: each gear's top speed")
+  for _, l in ipairs({"Race mode (no drift torque)", "Gears", "Drift torque", "Clutch on L1", "Clutch kick",
     "Limiter buzz", "Drift camera", "Field of view", "Gear panel", "Close (F12)"}) do
     ok(w.label(l), "on the page: " .. l)
   end
   onScreen("the menu")
   local left
   for _, d in ipairs(fake.draws) do
-    if d.kind == "text" and (d.text == "Gears, cars" or d.text == "Close (F12)" or d.text == "Reset to config.lua") then
+    if d.kind == "text" and (d.text == "Gears" or d.text == "Close (F12)" or d.text == "Reset to config.lua") then
       left = left or d.x
       ok(math.abs(d.x - left) < 1e-6, "one column: " .. d.text)
     end
   end
+end)
+
+test("the car's line lists each gear's top speed, or the ends when there are too many", function()
+  local w = H.sim({config = H.with({gears = 10})})
+  fake.enter(w.car)
+  w.step(10, 1)
+  open(w)
+  ok(w.label("banshee: 10 gears, 44, ..., 247 km/h"), "ten gears: " .. tostring((w.has("banshee:") or {}).text))
 end)
 
 test("the drift camera is turned on from the menu with the keyboard alone", function()
@@ -93,7 +101,7 @@ test("a slider moved in the menu is kept, rounded, and regears the car", functio
   fake.enter(w.car)
   w.step(10, 1)
   open(w)
-  for _ = 1, 30 do  -- down to "Gears, cars"
+  for _ = 1, 30 do  -- down to "Gears"
     fake.key("DOWN", true) w.step(1, 1) fake.key("DOWN", false) w.step(1, 1)
     if w.store():find("gears", 1, true) then break end
     fake.key("RIGHT", true) w.step(1, 1) fake.key("RIGHT", false) w.step(1, 1)
