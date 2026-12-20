@@ -73,6 +73,11 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   lean, so it is the same on every car, and a bump or a squat doesn't reach the view) and sits where it would on
   the flat.
 - Each time the menu opens, the cursor is on its top row.
+- **No twitch where the camera changes between riding with the car and steady in the world.** At each change the
+  view went straight to the aim in the other kind of camera: a jump of a degree or two in one frame, sometimes
+  backwards, and up to 0.2 m in height (recorded). The change is now a hand-over in place: the other camera is put
+  exactly where the view is (as high and as far off, turned on by what the view turns in a frame), and the blends
+  that follow ease it to the aim.
 - The menu is still one column on one page: it starts a little higher and has lost the line under its head.
 - **Working the menu with a pad no longer reaches the game.** While the F12 menu is open the d-pad and the face
   buttons steer it but are kept from the game, so the d-pad doesn't open the phone and Circle doesn't work the lights

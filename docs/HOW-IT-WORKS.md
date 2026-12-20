@@ -106,6 +106,18 @@ kick use the same fade, with their own strength and length.
 otherwise feel weak. The mod raises the car's power (`SET_VEHICLE_CHEAT_POWER_INCREASE`) by how much shorter the
 chosen gear is than the one the automatic would use, up to `low_gear_torque`. Race mode leaves the game's own power.
 
+**Changing between riding with the car and steady in the world.** A recording (Dec 20, 10:35) showed what each
+change did: the camera that shows is seldom just where the aim is (the end of a blend carried with the car is a
+guess at where the nose will be a fifth of a second on, 1 to 2.5 degrees out when the nose's turning changes), and
+the change went straight to the aim in the other kind of camera within a frame: the view jumped by that much, once
+backwards against a turn of 90 degrees a second, and by 0.08 to 0.19 m in height. Now the change is a hand-over in
+place (`handOver`): the other camera is attached where the showing one is, as high and as far off (through the
+game's own reading of how the car stands: `GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS`, for the world's three
+directions when going from the car's axes to the world's), turned on by what the view turns in a frame (the
+swing's own speed, not the nose's), the view goes over in one frame, and the next blend starts from there. In the
+stand-in's slow S-bends the biggest frame-to-frame step of the view's turning fell from 110 to 48 degrees a second
+(from 331 to 62 with 30 % of frames missed).
+
 **The camera on hills.** The camera's place is worked out level in the world. On a hill that is wrong: a recording
 on a 6 to 10 degree slope (Dec 20) showed the camera a metre too high over the road behind a climbing car for as
 long as the climb lasted, and its height swinging between 1.37 and 2.06 m within three seconds while the car turned

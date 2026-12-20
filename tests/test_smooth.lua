@@ -215,3 +215,29 @@ test("a drift on a hillside keeps its height over the road too, and its turning 
   ok(rms < frms * 1.2 + 0.01, string.format("turning as even: %.4f against %.4f on the flat", rms, frms))
 end)
 
+-- The biggest change of the view's turning speed from one frame to the next (degrees a second), from frame FROM on.
+local function worstStep(g, from)
+  local s, worst, last = g.seen, 0, nil
+  for k = from, #s do
+    local rate = ((s[k].yaw - s[k - 1].yaw + 180) % 360 - 180) / math.max(1, s[k].t - s[k - 1].t) * 1000
+    if last then worst = math.max(worst, math.abs(rate - last)) end
+    last = rate
+  end
+  return worst
+end
+
+test("a change between riding with the car and steady in the world leaves no step in the view", function()
+  -- (the view used to go straight to the aim in the other kind of camera: a jump of a degree or two, in one frame)
+  for name, o in pairs({crawl = {C.bends(4, 40, 4, 10), 0.05, 80}, slow = {C.bends(7, 30, 3, 15), 0.3, 120}}) do
+    local g = drive({miss = o[2]}, o[1])
+    local changes = 0
+    for i = 2, #g.st.blends do
+      if g.st.blends[i].rel ~= g.st.blends[i - 1].rel then changes = changes + 1 end
+    end
+    ok(changes >= 6, name .. ": it changes over: " .. changes)
+    local worst = worstStep(g, 130)
+    ok(worst < o[3], string.format("%s: the view's turning never steps by more than %d deg/s in a frame: %.1f",
+      name, o[3], worst))
+  end
+end)
+

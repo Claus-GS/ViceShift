@@ -670,6 +670,71 @@ local function blendDue()
   return not R or S.clock >= R.endAt - S.frameMs * (R.cams[3] and 1.25 or 0.5)
 end
 
+-- The change between a camera carried with the car and one steady in the world. The camera that shows is seldom
+-- just where the aim is (a blend's end is a guess at where the nose will be, a fifth of a second on), and going
+-- straight to the aim in the other kind of camera made the view jump at every change: a degree or two sideways,
+-- sometimes backwards, and up to 0.2 m in height (recorded, Dec 20). So the change is a hand-over in place: the
+-- other camera is attached where the view is, as high and as far off as it is (worked out through the game's own
+-- reading of how the car stands, lean and all), turned on by what the view turns in a frame (the swing's own
+-- speed: a camera left to ride with the car for that frame would turn with the nose instead, a step the other
+-- way in a slide). The view goes over to it in that frame with nothing to see, and the blends that follow ease it
+-- to the aim as they always do. REL: the kind changed to. Returns false
+-- when the game won't say where things are (then the change is a short blend, as before).
+local function handOver(car, pos, nose, rel)
+  local R = S.ring
+  local a, b = R.active, R.from
+  if not pos or b == a then return false end
+  local step = (S.noseRate or 0) * S.frameMs / 1000  -- the car turns this much by the frame the change shows on
+  local turn = (S.swing and S.swing.v or S.noseRate or 0) * S.frameMs / 1000  -- and the view this much
+  local cs, sn = math.cos(turn), math.sin(turn)
+  local att, W
+  if rel then
+    -- steady in the world now: where the view will be, in the axes of a car turned on by a frame
+    local w = R.att[a]
+    W = {x = w.x * cs - w.y * sn, y = w.x * sn + w.y * cs, z = w.z}
+    local c2, s2 = math.cos(step), math.sin(step)
+    local o = try("ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS", car,
+      {x = pos.x + W.x * c2 + W.y * s2, y = pos.y - W.x * s2 + W.y * c2, z = pos.z + W.z})
+    if type(o) ~= "table" or type(o.x) ~= "number" or type(o.y) ~= "number" or type(o.z) ~= "number" then
+      return false
+    end
+    att = {x = o.x, y = o.y, z = o.z}
+  else
+    -- carried with the car now: where that is in the world's axes (the car's own axes as the game has them: where
+    -- the world's three directions lie in the car's), turned on by what the view turns in a frame
+    local t, m = R.att[a], {}
+    for i, e in ipairs({{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}) do
+      local o = try("ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS", car,
+        {x = pos.x + e[1], y = pos.y + e[2], z = pos.z + e[3]})
+      if type(o) ~= "table" or type(o.x) ~= "number" or type(o.y) ~= "number" or type(o.z) ~= "number" then
+        return false
+      end
+      m[i] = o.x * t.x + o.y * t.y + o.z * t.z
+    end
+    W = {x = m[1] * cs - m[2] * sn, y = m[1] * sn + m[2] * cs, z = m[3]}
+    att = W
+  end
+  local d = math.sqrt(W.x * W.x + W.y * W.y)
+  if d ~= d or d < 0.5 or d > 40 or math.abs(W.z) > 20 then return false end
+  local yaw = math.atan(-W.y, -W.x)
+  local phi = wrap(yaw - (nose + step))
+  local aimed = aimAt()
+  try("CAM::ATTACH_CAM_TO_ENTITY", R.cams[b], car, att, rel)
+  if R.aimZ[b] ~= aimed.z then
+    try("CAM::POINT_CAM_AT_ENTITY", R.cams[b], car, aimed, true)
+    R.aimZ[b] = aimed.z
+  end
+  local ms = math.max(1, math.floor(S.frameMs + 0.5))
+  try("CAM::SET_CAM_ACTIVE_WITH_INTERP", R.cams[b], R.cams[a], ms, 0, 0)
+  R.yaw[b], R.phi[b], R.rel[b], R.att[b] = yaw, phi, rel, att
+  R.off[b] = rel and {x = d * math.sin(phi), y = -d * math.cos(phi), z = camH()} or att
+  if rel then R.lean, R.levelAt = nil, S.clock end
+  R.active, R.from = b, a
+  R.startAt, R.dur, R.endAt = S.clock, ms, S.clock + ms
+  S.cam, S.blendFrom, S.handed = R.cams[b], 1, (S.handed or 0) + 1
+  return true
+end
+
 local function blendTick(car, yaw, nose, noseEnd, now, rest, rigid, cut, ms, pos)
   local R = S.ring
   if not R then
@@ -706,6 +771,7 @@ local function blendTick(car, yaw, nose, noseEnd, now, rest, rigid, cut, ms, pos
   else
     apart = wrap(yaw - R.yaw[a])
   end
+  if rel ~= R.rel[a] and not cut and handOver(car, pos, nose, rel) then return true end
   local resting = rest and math.abs(apart) < (rel and REST_CAR or REST) and not changed and not cut and
     (rel or math.abs(off.z - R.off[a].z) < LEVEL_EPS)  -- (the road's slope has moved a camera in the world's axes)
   -- where it is attached: the offset itself, or riding with the car, the same place with the body's lean taken out
