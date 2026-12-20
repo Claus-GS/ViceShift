@@ -77,6 +77,8 @@ local DEFAULTS = {
   key_toggle = "",           -- a straight on/off key too, if wanted
   block_buttons = true,      -- keep the shift buttons from the game while in manual (needs the plugin)
   limiter_buzz = true,       -- the pad buzzes on the limiter
+  buzz_strength = 2.0,       -- config only: how much of it (1 = a tap at the shift point and a throb on the limiter;
+                             -- 2 = a long tap, then a near-steady rumble from the shift point until you shift)
   drift_cam = false,         -- the drift chase camera
   cam_swing = 0.9,           -- how far the camera follows the slide instead of the car's nose (0 to 1)
   cam_lag = 5.0,             -- how quickly it swings round: lower is lazier
@@ -108,6 +110,7 @@ local RANGES = {
   low_gear_torque = {1, 2.5}, cam_swing = {0, 1}, cam_lag = {1, 12}, cam_distance = {2.5, 12},
   cam_height = {0.5, 4}, cam_fov = {40, 100}, clutch_kick = {0, 3}, launch_boost = {1, 3},
   left_foot_brake = {0, 8},
+  buzz_strength = {0.5, 3},
   hud_x = {0, 0.95}, hud_y = {0, 0.95}, hud_scale = {0.5, 2},
 }
 local CHOICES = {units = {kmh = true, mph = true}, cam_method = {blend = true, prop = true, fixed = true}}
@@ -1850,18 +1853,21 @@ end
 
 -- The pad's rumble, at full strength. NEAR: the needle has reached the shift point (where the gear panel's bar
 -- blinks) with the throttle in and a gear left to go up to: one firm tap, time to shift up. ON: on the limiter with
--- the throttle in: short pulses eight times a second, on and off, so it throbs like a limiter rather than humming.
+-- the throttle in: pulses eight times a second. buzz_strength (config only) makes the tap and the pulses that much
+-- longer, and above 1 the pulses start at the shift point and go on until the shift: at 2 (as it comes) a long tap
+-- and then a near-steady rumble, hard to miss; at 1 a tap, then a throb on the limiter only.
 local function limiterBuzz(now, near, on)
   if not cfg.limiter_buzz then return end
+  local k = cfg.buzz_strength
   if near and not S.cued then
-    S.cued, S.buzzAt = true, now + 60  -- the limiter's pulses wait for the tap
-    try("PAD::SET_CONTROL_SHAKE", 0, 140, 255)
+    S.cued, S.buzzAt = true, now + 60  -- the pulses wait for the tap
+    try("PAD::SET_CONTROL_SHAKE", 0, math.floor(140 * k + 0.5), 255)
   elseif S.rpm < 0.9 then
     S.cued = false
   end
-  if on and now - S.buzzAt >= 125 then
+  if (on or (near and k > 1)) and now - S.buzzAt >= 125 then
     S.buzzAt = now
-    try("PAD::SET_CONTROL_SHAKE", 0, 60, 255)
+    try("PAD::SET_CONTROL_SHAKE", 0, math.floor(math.min(115, 60 * k) + 0.5), 255)
   end
 end
 

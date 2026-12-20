@@ -55,6 +55,8 @@ return {
   key_clutch = "",           -- a keyboard key too, e.g. "C" or "0x10" (Shift); "" for none
 
   limiter_buzz = true,       -- the pad taps at the shift point and throbs on the limiter (also in the menu)
+  buzz_strength = 2.0,       -- how much of it: 1 = a tap at the shift point and a throb on the limiter; 2 = a long
+                             -- tap, then a near-steady rumble from the shift point until you shift (0.5 to 3)
   hard_limiter = false,      -- only if ViceShift.asi is missing: holds the car's speed at the limit by setting
                              -- it, which fights the physics (kills slides)
 
