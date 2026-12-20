@@ -69,6 +69,8 @@ return {
   cam_swing = 0.9,           -- 0 = always behind the nose, 1 = always behind where the car is going
   cam_lag = 5.0,             -- how quickly it swings round (1 lazy to 12 tight)
   cam_distance = 5.5,        -- metres behind (2.5 to 12)
+  cam_follow_road = true,    -- on a hill the camera keeps its height over the road, uphill, downhill and across
+                             -- (false: level in the world, so high over the road behind a car that climbs)
   cam_height = 1.6,          -- metres up (0.5 to 4), kept the same above the road on low and high cars
   cam_fov = 62.0,            -- field of view (40 to 100)
   cam_method = "blend",      -- "blend" (swings with the slide; the smoothest), "prop" (swings, on a hidden prop)

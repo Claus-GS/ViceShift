@@ -106,6 +106,18 @@ kick use the same fade, with their own strength and length.
 otherwise feel weak. The mod raises the car's power (`SET_VEHICLE_CHEAT_POWER_INCREASE`) by how much shorter the
 chosen gear is than the one the automatic would use, up to `low_gear_torque`. Race mode leaves the game's own power.
 
+**The camera on hills.** The camera's place is worked out level in the world. On a hill that is wrong: a recording
+on a 6 to 10 degree slope (Dec 20) showed the camera a metre too high over the road behind a climbing car for as
+long as the climb lasted, and its height swinging between 1.37 and 2.06 m within three seconds while the car turned
+slowly on the slope (a camera carried with the car was levelled against a lean that changed with every degree of
+the turn). So the height goes with the road (`cam_follow_road`): the mod learns the road's rise per metre east and
+north from where the car's own position goes, each step correcting the slope along the way driven over about four
+metres (no quicker than a third of a second), what it knows across the way fading over thirty metres, nothing learnt
+with a wheel off the ground. The body's lean has no part in it, so it is the same on every car and a bump, a squat
+or a dive doesn't reach the view. In the stand-in the camera stays within 4 cm of its place over the road on
+slopes of 5 to 8 degrees, climbing, descending, across, in a slow turn, a donut and a drift (level: 0.4 to 0.8 m
+off).
+
 **The limiter's buzz.** One held rumble through `PAD::SET_CONTROL_SHAKE`, from the moment the needle reaches the
 shift point (where the bar blinks) with the throttle in and a gear left to go up to, or the car is on the limiter,
 until the shift: `PAD::STOP_CONTROL_SHAKE` ends it at once on a gear change or when the revs fall below 90 %, and

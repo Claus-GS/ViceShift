@@ -66,6 +66,13 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   at once: the gears, the drift camera, the gear panel, the rumble and the score, with the buttons back with the
   game. The menu still opens (F12, or L3 + R3) to turn it on again, as it was. "Manual gears" and "Drift camera"
   keep their own switches. To make room, the plugin's line under them shows only when something is wrong.
+- **The camera keeps its height over the road on hills** (`cam_follow_road`, config only). It used to sit level
+  in the world: behind a car that climbs it ended up a metre too high over the road, looking down on the roof, for
+  as long as the hill lasted, and too low behind one that descends; and turning slowly on a slope its height swung
+  by a third of a metre either way. Now it learns the road's slope from where the car drives (not from the body's
+  lean, so it is the same on every car, and a bump or a squat doesn't reach the view) and sits where it would on
+  the flat.
+- Each time the menu opens, the cursor is on its top row.
 - The menu is still one column on one page: it starts a little higher and has lost the line under its head.
 - **Working the menu with a pad no longer reaches the game.** While the F12 menu is open the d-pad and the face
   buttons steer it but are kept from the game, so the d-pad doesn't open the phone and Circle doesn't work the lights

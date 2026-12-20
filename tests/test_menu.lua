@@ -292,3 +292,19 @@ test("the top switch turns everything off at once (gears, camera, panel), and on
   ok(w.st.rendering, "and the drift camera")
   ok(w.label("Manual gears") == nil, "the menu is closed")
 end)
+
+test("every time the menu opens the cursor is on the top row, wherever it was left", function()
+  local w = H.sim()
+  fake.enter(w.car)
+  w.step(10, 1)
+  open(w)
+  for _ = 1, 5 do fake.key("DOWN", true) w.step(1, 1) fake.key("DOWN", false) w.step(1, 1) end
+  open(w)  -- closed, the cursor five rows down
+  w.step(5, 1)
+  open(w)
+  ok(w.label("Manual gears"), "open again, the whole page")
+  fake.key("RETURN", true) w.step(1, 1) fake.key("RETURN", false) w.step(2, 1)
+  ok(fake.noted("Vice Shift OFF"), "Enter is on the top switch")
+  ok(not fake.noted("Manual gears OFF"), "and on nothing else")
+end)
+

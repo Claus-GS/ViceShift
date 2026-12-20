@@ -84,6 +84,7 @@ local DEFAULTS = {
   cam_swing = 0.9,           -- how far the camera follows the slide instead of the car's nose (0 to 1)
   cam_lag = 5.0,             -- how quickly it swings round: lower is lazier
   cam_distance = 5.5,        -- metres behind
+  cam_follow_road = true,    -- config only: on a hill the camera keeps its height over the road (false: level)
   cam_height = 1.6,          -- metres up, from the middle of a car that sits at the usual height: on a lower or
                              -- higher car the camera keeps the same height above the road
   cam_fov = 62.0,            -- field of view, degrees
@@ -544,6 +545,52 @@ local function swingAhead(sw, eased, raw, ease, k, t, rate)
   return y, v
 end
 
+-- The road's slope. The camera's place is worked out level in the world, which on a hill puts it too high over the
+-- road behind a car that climbs (looking down on its roof) and too low behind one that descends, for as long as the
+-- hill lasts; and a car turning slowly on a slope leans a different way every moment, which a camera carried with
+-- it had to chase. So the camera's height goes with the road: the road's rise for each metre east and north
+-- (S.grade), learnt from where the car itself goes (how much it climbs for each step it drives: the body's lean,
+-- different on every car, has no part in it). Each step corrects the slope along the way driven, over about
+-- GRADE_LEN metres (and no quicker than GRADE_RATE), so a bump doesn't reach the view; across the way driven, what
+-- was learnt fades over GRADE_FADE metres; nothing is learnt with a wheel off the ground. Kept in the world's
+-- axes, so a car turning on a steady slope changes nothing. roadRise: how much higher the road is X, Y metres from
+-- the car.
+local GRADE_LEN, GRADE_RATE, GRADE_FADE = 4, 3, 30  -- metres, a second, metres
+local GRADE_MAX = 0.6                                -- (31 degrees)
+local function roadRise(x, y)
+  local G = S.grade
+  if not G then return 0 end
+  return clamp(G.x * x + G.y * y, -GRADE_MAX * cfg.cam_distance, GRADE_MAX * cfg.cam_distance)
+end
+
+local function gradeTick(pos, dt)
+  if not cfg.cam_follow_road or not pos or type(pos.z) ~= "number" then S.grade = nil return end
+  local G = S.grade
+  if not G then
+    S.grade = {x = 0, y = 0, at = {x = pos.x, y = pos.y, z = pos.z}, t = 0}
+    return
+  end
+  G.t = G.t + dt
+  local dx, dy, dz = pos.x - G.at.x, pos.y - G.at.y, pos.z - G.at.z
+  local d2 = dx * dx + dy * dy
+  if not S.onWheels or d2 > 25 then  -- in the air, or put somewhere else: nothing to learn from that step
+    G.at, G.t = {x = pos.x, y = pos.y, z = pos.z}, 0
+    if d2 > 25 then G.x, G.y = 0, 0 end
+    return
+  end
+  if d2 < 0.01 then return end  -- a tenth of a metre at a time
+  local d = math.sqrt(d2)
+  local a = 1 - math.exp(-math.min(d / GRADE_LEN, G.t * GRADE_RATE))
+  local e = clamp(dz, -d, d) - (G.x * dx + G.y * dy)
+  local gx, gy = G.x + a * e * dx / d2, G.y + a * e * dy / d2
+  local ux, uy = dx / d, dy / d
+  local along = gx * ux + gy * uy
+  local k = math.exp(-d / GRADE_FADE)
+  G.x = clamp(along * ux + (gx - along * ux) * k, -GRADE_MAX, GRADE_MAX)
+  G.y = clamp(along * uy + (gy - along * uy) * k, -GRADE_MAX, GRADE_MAX)
+  G.at, G.t = {x = pos.x, y = pos.y, z = pos.z}, 0
+end
+
 -- Where a camera sits to look along YAW (world radians): an offset in the world's axes, or with REL (the camera rides
 -- turning with the car, or the game reads every offset that way: R.carAxes), the same place in the axes of a car
 -- whose nose points along NOSE. The second value is that REL, for ATTACH_CAM_TO_ENTITY's isRelative.
@@ -553,7 +600,8 @@ local function ringOffset(yaw, nose, rel)
     local phi = wrap(yaw - nose)
     return {x = d * math.sin(phi), y = -d * math.cos(phi), z = h}, true
   end
-  return {x = -d * math.cos(yaw), y = -d * math.sin(yaw), z = h}, false
+  local x, y = -d * math.cos(yaw), -d * math.sin(yaw)
+  return {x = x, y = y, z = h + roadRise(x, y)}, false
 end
 
 local function ringCam(car, off, rel, active)
@@ -608,8 +656,9 @@ local LEVEL_AHEAD = 50   -- ms: the camera is attached for where the lean will b
 local function levelOffset(car, pos, nose, off)
   if not pos then return off end
   local sn, cn = math.sin(nose), math.cos(nose)
+  local wx, wy = off.x * sn + off.y * cn, -off.x * cn + off.y * sn
   local o = try("ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS", car,
-    {x = pos.x + off.x * sn + off.y * cn, y = pos.y - off.x * cn + off.y * sn, z = pos.z + off.z})
+    {x = pos.x + wx, y = pos.y + wy, z = pos.z + off.z + roadRise(wx, wy)})
   if type(o) ~= "table" or type(o.x) ~= "number" or type(o.y) ~= "number" or type(o.z) ~= "number" then return off end
   local far = math.sqrt((o.x - off.x) ^ 2 + (o.y - off.y) ^ 2 + (o.z - off.z) ^ 2)
   if far ~= far or far > 1.5 then return off end  -- (15 degrees of lean at 5.5 m) on its side or its roof: as it is
@@ -657,7 +706,8 @@ local function blendTick(car, yaw, nose, noseEnd, now, rest, rigid, cut, ms, pos
   else
     apart = wrap(yaw - R.yaw[a])
   end
-  local resting = rest and math.abs(apart) < (rel and REST_CAR or REST) and not changed and not cut
+  local resting = rest and math.abs(apart) < (rel and REST_CAR or REST) and not changed and not cut and
+    (rel or math.abs(off.z - R.off[a].z) < LEVEL_EPS)  -- (the road's slope has moved a camera in the world's axes)
   -- where it is attached: the offset itself, or riding with the car, the same place with the body's lean taken out
   local att = off
   if rel and (not resting or S.clock - (R.levelAt or 0) >= LEVEL_MS) then
@@ -1166,7 +1216,7 @@ local function setUp(car, me)
   S.tops = gearTops(S.vmax, S.n)
   S.gear, S.rpm, S.limiting, S.cutUntil, S.prevPos, S.limCap = 1, IDLE, false, 0, nil, nil
   S.prevSpeed, S.accS, S.vx, S.vy, S.slipCos, S.reversing = nil, 0, 0, 0, 1, false
-  S.noseAcc = nil
+  S.noseAcc, S.grade = nil, nil
   S.tvx, S.tvy, S.prevNose, S.noseRate, S.autoBack, S.backSince, S.stillSince, S.stopped =
     0, 0, nil, 0, false, nil, nil, nil
   S.carFrame, S.easedAim = nil, nil
@@ -2106,6 +2156,7 @@ local function tick(now, dt)
 
   local pad = HAS.pad and vh.pad() or nil
   standAside(now, car, speed, pad)
+  gradeTick(pos, dt)
   if S.faded or S.aside then
     if S.cam or S.prop then camOff() end
   else
@@ -2194,6 +2245,15 @@ end
 local function menu()
   local regear = false
   local open = vh.ui.window(MENU, 0.04, 0.02, 0.27, function()
+    -- ViceHook keeps a window's cursor where it was left, and has no call to move it. But a cursor whose row is
+    -- can't be stood on moves to the next row that can: so the first frame of each opening has the top row and
+    -- empty rows below it, and the cursor is on the top row.
+    if S.menuTop then
+      S.menuTop = false
+      vh.ui.checkbox("Vice Shift (everything)", cfg.mod_on)
+      for _ = 1, 27 do vh.ui.label("") end  -- (empty rows, so the window keeps its length for that frame)
+      return
+    end
     -- the top switch: everything (gears, camera, panel, rumble, score) off at once, and on again as it was
     local all = vh.ui.checkbox("Vice Shift (everything)", cfg.mod_on)
     if all ~= cfg.mod_on then
@@ -2285,6 +2345,7 @@ end
 local function toggleMenu()
   if not HAS.ui then return vh.notify(TAG .. ": this ViceHook has no in-game windows (needs 0.12 or newer)") end
   S.menuOpen = not S.menuOpen
+  S.menuTop = S.menuOpen  -- the cursor starts on the top row every time
   vh.ui.focus(S.menuOpen and MENU or nil)
 end
 
@@ -2510,6 +2571,6 @@ if cfg.clutch then
 end
 vh.log(string.format("%s %s loaded: %s, %d gears (bikes %d), %s up / %s down%s%s, %s opens the menu", TAG, VERSION,
   not cfg.mod_on and "switched off in the menu" or S.on and "manual" or "automatic", cfg.gears,
-  cfg.bike_gears,
-  PAD_NAME[cfg.pad_up] or "no button", PAD_NAME[cfg.pad_down] or "no button", clutchSaid, cfg.race and ", race mode" or "",
+  cfg.bike_gears, PAD_NAME[cfg.pad_up] or "no button", PAD_NAME[cfg.pad_down] or "no button", clutchSaid,
+  cfg.race and ", race mode" or "",
   cfg.key_menu ~= "" and cfg.key_menu or "no key"))

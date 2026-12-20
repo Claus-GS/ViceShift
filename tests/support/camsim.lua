@@ -119,6 +119,7 @@ function C.world(H, opts)
       local dx, dy = car.pos.x - at.x, car.pos.y - at.y
       local d = math.sqrt(dx * dx + dy * dy)
       g.seen[#g.seen + 1] = {t = g.T, yaw = math.deg(math.atan(dy, dx)), h = at.z - car.pos.z, d = d,
+        x = at.x - car.pos.x, y = at.y - car.pos.y,
         tilt = math.deg(math.atan(at.z - car.pos.z - aimZ, d)), frame = g.frames}
       g.last = at
       g.lastRot = {x = -math.atan(at.z - car.pos.z - aimZ, d), y = 0, z = math.atan(dy, dx)}
@@ -235,6 +236,19 @@ function C.body(drive, lean, shake)
     t = t + dt
     g.st.pitch = math.rad(lean) * math.sin(t * 2.1) + math.rad(shake) * (rnd() * 2 - 1)
     g.st.roll = math.rad(lean) * math.cos(t * 1.3) + math.rad(shake) * (rnd() * 2 - 1)
+  end
+end
+
+-- A drive on a hillside: the ground rises GX for each metre east and GY for each metre north. The car's height
+-- follows the ground, and so does the way its body stands on it (nose up facing uphill).
+function C.hill(drive, gx, gy)
+  return function(g, dt)
+    drive(g, dt)
+    local st, car = g.st, g.car
+    car.pos.z = gx * car.pos.x + gy * car.pos.y
+    local f = st.fwd
+    st.pitch = math.atan(gx * f.x + gy * f.y)
+    st.roll = -math.atan(gx * f.y - gy * f.x)
   end
 end
 

@@ -164,3 +164,54 @@ test("slow S-bends, where the camera changes between riding with the car and ste
       name .. ": " .. short .. " of " .. changes .. " changes took three frames or fewer")
   end
 end)
+
+-- How far the camera's height is from where it belongs over the road (a hillside rising GX east and GY north):
+-- the worst and the mean over the frames from FROM on.
+local function offRoad(g, gx, gy, from)
+  local worst, sum, n = 0, 0, 0
+  for k = from, #g.seen do
+    local v = g.seen[k]
+    local e = math.abs(v.h - (1.6 + gx * v.x + gy * v.y))
+    worst, sum, n = math.max(worst, e), sum + e, n + 1
+  end
+  return worst, sum / math.max(n, 1)
+end
+
+test("on a hill the camera keeps its height over the road: climbing, descending and across the slope", function()
+  local gy = math.tan(math.rad(8))
+  for name, hill in pairs({climbing = {0, gy}, descending = {0, -gy}, across = {gy, 0}}) do
+    local g = drive({}, C.hill(C.weave(15, 0, 4), hill[1], hill[2]))
+    ok(g.st.camRel[g.st.active] == false, name .. ": in the world's axes at speed")
+    local worst, mean = offRoad(g, hill[1], hill[2], 200)
+    ok(worst < 0.12 and mean < 0.05, string.format("%s: within %.3f m of its place over the road (mean %.3f)",
+      name, worst, mean))
+    local level = drive({config = H.with({drift_cam = true, cam_follow_road = false})},
+      C.hill(C.weave(15, 0, 4), hill[1], hill[2]))
+    local _, flat = offRoad(level, hill[1], hill[2], 200)
+    if name ~= "across" then ok(flat > 0.6, name .. ": level in the world it is far off: " .. flat) end
+  end
+end)
+
+test("turning slowly and in a donut on a slope the camera's height stays with the road, without swinging", function()
+  local gx, gy = math.tan(math.rad(5)), math.tan(math.rad(4))
+  for name, how in pairs({donut = function() return C.circle(4, 7, 40) end,
+                          slow = function() return C.circle(15, 5, 0) end}) do
+    local g = drive({}, C.hill(how(), gx, gy), 1300)
+    ok(g.st.camRel[g.st.active] == true, name .. ": riding with the car")
+    local worst, mean = offRoad(g, gx, gy, 500)
+    ok(worst < 0.15 and mean < 0.05, string.format("%s: within %.3f m of its place over the road (mean %.3f)",
+      name, worst, mean))
+    eq(g.st.touchedShowing, 0, name .. ": and the camera that shows is never touched for it")
+  end
+end)
+
+test("a drift on a hillside keeps its height over the road too, and its turning is as even as on the flat", function()
+  local gx, gy = math.tan(math.rad(6)), math.tan(math.rad(-3))
+  local flat, frms = drive({}, C.circle(25, 14, 30))
+  local g, rms = drive({}, C.hill(C.circle(25, 14, 30), gx, gy))
+  ok(flat and g.st.camRel[g.st.active] == false, "in the world's axes")
+  local worst, mean = offRoad(g, gx, gy, 300)
+  ok(worst < 0.15 and mean < 0.06, string.format("within %.3f m of its place over the road (mean %.3f)", worst, mean))
+  ok(rms < frms * 1.2 + 0.01, string.format("turning as even: %.4f against %.4f on the flat", rms, frms))
+end)
+
