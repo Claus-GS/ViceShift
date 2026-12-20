@@ -1,0 +1,217 @@
+-- The stand-in world for Manual Gears' offline tests (tests/*.lua load it with dofile).
+--
+-- A small physics model stands in for the car: throttle times power, minus drag. Power below 1 is ignored, as in
+-- GTA VI. A stand-in for ManualGears.asi applies the speed cap the mod asks for one frame later, as the plugin does,
+-- and keeps the cap on the car's whole speed (sideways too), as the game's physics cap does.
+--
+-- The cameras follow the game's rules as far as the mod relies on them: one script camera renders at a time (the last
+-- one RENDER_SCRIPT_CAMS turned on), an attached camera's offset is read in the car's own axes, and a cutscene can
+-- take the screen (w.cutscene(true)).
+
+local H = {}
+
+local function readFile(p)
+  local f = io.open(p, "rb")
+  if not f then return nil end
+  local t = f:read("a")
+  f:close()
+  return t
+end
+H.CONFIG = assert(readFile("mod/config.lua"), "run the tests from the repository's root")
+H.DT = 1 / 60
+local KEY, PROP = 0xB1, 0xABC
+
+function H.joaat(s)
+  local h = 0
+  for c in s:lower():gmatch(".") do
+    h = (h + c:byte()) & 0xFFFFFFFF
+    h = (h + (h << 10)) & 0xFFFFFFFF
+    h = h ~ (h >> 6)
+  end
+  h = (h + (h << 3)) & 0xFFFFFFFF
+  h = h ~ (h >> 11)
+  return (h + (h << 15)) & 0xFFFFFFFF
+end
+local ACCELERATE, BRAKE = H.joaat("INPUT_VEH_ACCELERATE"), H.joaat("INPUT_VEH_BRAKE")
+
+-- A config.lua with some lines changed: H.with({drift_cam = true, cam_method = '"fixed"'})
+function H.with(changes, base)
+  local text = base or H.CONFIG
+  for k, v in pairs(changes) do
+    local n
+    text, n = text:gsub("(\n%s*" .. k .. " = )[^,\n]+", "%1" .. tostring(v))
+    assert(n == 1, "config.lua has no line for " .. k)
+  end
+  return text
+end
+
+local function tops(vmax, n, spacing)
+  local t = {}
+  for i = 1, n do t[i] = vmax * (i / n) ^ (spacing or 0.75) end
+  return t
+end
+H.tops = tops
+H.T = tops(74.35, 6)
+
+function H.sim(opts)
+  opts = opts or {}
+  fake.frame_ms = 16
+  fake.files["config.lua"] = opts.config or H.CONFIG
+  if opts.store then fake.files["store.json"] = opts.store end
+  fake.models[KEY] = {name = opts.name or "banshee", kind = "vehicle"}
+  fake.models[PROP] = {name = "prop_am_bag_clutch_01a", kind = "object"}
+  local car = fake.vehicle(KEY, {x = 0, y = 0, z = 0}, 0)
+  local st = {speed = 0, power = 1, vmax = opts.vmax or 74.35, accel = 9, wheels = true, bike = opts.bike == true,
+    setSpeeds = 0, powerSets = 0, driver = true, lateral = 0, cap = 0, hide = 0, states = 0,
+    plugin = opts.plugin ~= false, fwd = {x = 0, y = 1},
+    cams = {}, alive = {}, rendering = nil, renderOffs = 0, fovSets = 0, camAttaches = 0, propAttaches = 0,
+    propDeleted = 0, propDetached = 0, destroyed = 0}
+  local N = fake.natives
+  N["VEHICLE::GET_PED_IN_VEHICLE_SEAT"] = function(v, seat)
+    if v == car and seat == -1 and st.driver then return fake.player end
+  end
+  N["PED::IS_PED_SITTING_IN_ANY_VEHICLE"] = function() return fake.player_vehicle ~= nil end
+  N["PED::IS_PED_ON_ANY_BIKE"] = function() return st.bike end
+  N["VEHICLE::GET_VEHICLE_ESTIMATED_MAX_SPEED"] = function() return st.vmax end
+  N["ENTITY::GET_ENTITY_SPEED"] = function() return math.sqrt(st.speed ^ 2 + st.lateral ^ 2) end
+  N["ENTITY::GET_ENTITY_FORWARD_VECTOR"] = function() return {x = st.fwd.x, y = st.fwd.y, z = 0} end
+  N["ENTITY::GET_ENTITY_COORDS"] = function(e) return {x = e.pos.x, y = e.pos.y, z = e.pos.z} end
+  N["VEHICLE::IS_VEHICLE_ON_ALL_WHEELS"] = function() return st.wheels end
+  N["VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE"] = function(_, p) st.power, st.powerSets = p, st.powerSets + 1 end
+  N["VEHICLE::SET_VEHICLE_FORWARD_SPEED"] = function(_, s) st.speed, st.setSpeeds = s, st.setSpeeds + 1 end
+  N["PAD::IS_CONTROL_PRESSED"] = function(_, h)
+    return (h == ACCELERATE and st.keyThrottle == true) or (h == BRAKE and st.keyBrake == true)
+  end
+
+  -- cameras
+  local nextCam = 7
+  N["CAM::CREATE_CAMERA_WITH_PARAMS"] = function(_, at, _, fov)
+    local id = nextCam
+    nextCam = nextCam + 1
+    st.cams[#st.cams + 1] = id
+    st.alive[id], st.camAt, st.fov, st.active = true, at, fov, id
+    return id
+  end
+  N["CAM::DOES_CAM_EXIST"] = function(c) return st.alive[c] == true end
+  N["CAM::RENDER_SCRIPT_CAMS"] = function(on)
+    if on then st.rendering = st.active else st.rendering, st.renderOffs = nil, st.renderOffs + 1 end
+  end
+  N["CAM::IS_CAM_RENDERING"] = function(c) return st.rendering == c end
+  N["CAM::IS_GAMEPLAY_CAM_RENDERING"] = function() return st.rendering == nil end
+  N["CAM::DESTROY_CAM"] = function(c) st.alive[c], st.destroyed = nil, st.destroyed + 1 end
+  N["CAM::SET_CAM_FOV"] = function(_, f) st.fov, st.fovSets = f, st.fovSets + 1 end
+  N["CAM::SET_CAM_COORD"] = function() st.camMoved = true end
+  N["CAM::ATTACH_CAM_TO_ENTITY"] = function(_, e, off)
+    st.camAttaches = st.camAttaches + 1
+    if e == car then st.camOff, st.camOnProp = off, false else st.camOnProp = true end
+  end
+  N["ENTITY::ATTACH_ENTITY_TO_ENTITY"] = function(_, _, _, off)
+    st.propOff, st.propAttaches = off, st.propAttaches + 1
+  end
+  N["ENTITY::DELETE_ENTITY"] = function() st.propDeleted = st.propDeleted + 1 end
+  N["ENTITY::DETACH_ENTITY"] = function() st.propDetached = st.propDetached + 1 end
+  -- where the game puts the camera: its offset read in the car's own axes (x right, y ahead)
+  function st.placed()
+    local o = st.camOnProp and st.propOff or st.camOff
+    if not o then return nil end
+    local f = st.fwd
+    return {x = car.pos.x + o.x * f.y + o.y * f.x, y = car.pos.y - o.x * f.x + o.y * f.y, z = car.pos.z + o.z}
+  end
+  N["CAM::GET_CAM_COORD"] = function() return st.placed() or {x = 0, y = 0, z = 0} end
+
+  fake.load("mod")
+  local hello = opts.pluginJson or '{"version":2,"build":"1.3.0","hooked":true}'
+  if st.plugin then fake.event("manualgears:plugin", hello) end
+
+  local seen = 0
+  local function plugin()  -- what the mod sent since the last frame
+    for i = seen + 1, #fake.emitted do
+      local e = fake.emitted[i]
+      if e.name == "manualgears:state" and st.plugin then
+        st.cap = tonumber(e.json:match('"cap":([%d%.e%-]+)')) or 0
+        st.hide = tonumber(e.json:match('"hide":(%d+)')) or 0
+        st.states = st.states + 1
+      end
+    end
+    seen = #fake.emitted
+  end
+
+  local w = {car = car, st = st}
+  function w.step(n, throttle, brake)
+    for _ = 1, n or 1 do
+      local t = throttle or 0
+      if st.keyThrottle then t = 1 end
+      local pad = fake.pad_state or {}
+      pad.rt, pad.lt = st.keyThrottle and 0 or (throttle or 0), brake or 0
+      fake.pad_state = pad
+      local p = math.max(1, st.power)
+      local a
+      if (brake or 0) > 0 and st.speed > 0 then a = -12 * brake
+      elseif (brake or 0) > 0 and st.speed <= 0.05 then a = -4 * brake
+      else
+        local v = math.abs(st.speed)
+        local resist = math.min(0.3 + 0.004 * v ^ 1.5, v / H.DT) * (st.speed >= 0 and 1 or -1)
+        a = t * st.accel * p * math.max(0, 1 - (math.max(st.speed, 0) / st.vmax) ^ 2) - resist
+      end
+      st.speed = st.speed + a * H.DT
+      if st.holdLateral then st.lateral = st.holdLateral end  -- a drift that the driver holds
+      if st.cap > 0 then
+        local total = math.sqrt(st.speed ^ 2 + st.lateral ^ 2)
+        if total > st.cap then
+          local k = st.cap / total
+          st.speed, st.lateral = st.speed * k, st.lateral * k
+        end
+      end
+      local d = st.travel or st.fwd  -- where it goes: the nose, or (in a slide) somewhere else
+      car.pos.x = car.pos.x + (d.x * st.speed + d.y * st.lateral) * H.DT
+      car.pos.y = car.pos.y + (d.y * st.speed - d.x * st.lateral) * H.DT
+      fake.frame(1)
+      plugin()
+    end
+  end
+  function w.press(button)
+    fake.pad_state = fake.pad_state or {}
+    fake.pad_state[button] = true
+    w.step(2, fake.pad_state.rt)
+    fake.pad_state[button] = false
+    w.step(1, fake.pad_state.rt)
+  end
+  -- a cutscene's camera takes the screen (true) or gives it back (false)
+  function w.cutscene(on)
+    if on then st.rendering = 99 else st.rendering = nil end
+  end
+  function w.text(pred)
+    for _, d in ipairs(fake.draws) do if d.kind == "text" and pred(d) then return d end end
+  end
+  function w.label(s) return w.text(function(d) return d.text == s end) end
+  function w.has(s) return w.text(function(d) return type(d.text) == "string" and d.text:find(s, 1, true) end) end
+  function w.gear() local d = w.text(function(d) return d.font == 2 and d.align == 0 end) return d and d.text end
+  function w.kmh() return st.speed * 3.6 end
+  function w.logged(pattern)
+    for _, l in ipairs(fake.logs) do if tostring(l):find(pattern, 1, true) then return true end end
+    return false
+  end
+  -- the natives called in one more frame
+  function w.calls(throttle)
+    local before = #fake.calls
+    w.step(1, throttle)
+    local t = {}
+    for i = before + 1, #fake.calls do local c = fake.calls[i] if c.name then t[#t + 1] = c.name end end
+    return t
+  end
+  function w.store() return fake.files["store.json"] or "" end
+  return w
+end
+
+-- Drives through the gears to gear G at full throttle, shifting at 97 % of each gear's top.
+function H.upTo(w, g, T)
+  T = T or H.T
+  while tonumber(w.gear() or 1) < g do
+    local at = tonumber(w.gear() or 1)
+    local guard = 0
+    while w.st.speed < T[at] * 0.97 and guard < 60 * 30 do w.step(1, 1) guard = guard + 1 end
+    w.press("b")
+  end
+end
+
+return H

@@ -1,0 +1,205 @@
+-- The drift camera: made once and left alone (no per-frame camera changes, which grain DLSS), the swing through the
+-- hidden prop, the fixed fallback, cutscenes, reloads.
+local H = dofile("tests/support/sim.lua")
+local CAM = H.with({drift_cam = true})
+
+local function camYaw(w)
+  local at = w.st.placed()
+  return math.deg(math.atan(w.car.pos.y - at.y, w.car.pos.x - at.x))  -- 90 = up +y
+end
+
+test("prop (the default): the camera rides on a hidden prop that swings round the car", function()
+  local w = H.sim({config = CAM})
+  fake.enter(w.car)
+  w.step(60 * 2, 1)
+  eq(#w.st.cams, 1, "one camera")
+  eq(w.st.camOnProp, true, "the camera is on the prop")
+  eq(w.st.rendering, w.st.cams[1], "it shows")
+  ok(w.logged("drift camera on"), "logged")
+  local at = w.st.placed()
+  ok(at.y < w.car.pos.y - 3 and math.abs(at.x - w.car.pos.x) < 1, "behind the car")
+  local attaches = w.st.propAttaches
+  -- the nose turns 45 degrees left, but the car keeps going straight: a slide
+  w.st.travel = {x = 0, y = 1}
+  w.st.fwd = {x = -math.sqrt(0.5), y = math.sqrt(0.5)}
+  w.step(60 * 2, 1)
+  ok(w.st.propAttaches > attaches, "the prop moves for the swing")
+  local yaw = camYaw(w)
+  ok(yaw > 95 and yaw < 130, "swung between the travel (90) and the nose (135), nearer the travel: " .. yaw)
+  eq(#w.st.cams, 1, "the camera itself never made again")
+  fake.enter(nil)
+  w.step(3)
+  eq(w.st.rendering, nil, "off when out")
+  ok(w.st.propDetached >= 1, "prop let go")
+end)
+
+test("the camera itself is never touched frame to frame (that grains the picture)", function()
+  local w = H.sim({config = CAM})
+  fake.enter(w.car)
+  w.step(60 * 3, 1)
+  w.st.travel = {x = 0, y = 1}
+  w.st.fwd = {x = -0.5, y = math.sqrt(0.75)}
+  local fov, attaches = w.st.fovSets, w.st.camAttaches
+  for _ = 1, 120 do
+    for _, name in ipairs(w.calls(1)) do
+      ok(not name:find("^CAM::SET_CAM") and name ~= "CAM::ATTACH_CAM_TO_ENTITY" and name ~= "CAM::POINT_CAM_AT_COORD",
+        "no camera change in a frame: " .. name)
+    end
+  end
+  eq(w.st.fovSets, fov, "field of view untouched")
+  eq(w.st.camAttaches, attaches, "camera not attached again")
+  ok(not w.st.camMoved, "never placed")
+end)
+
+test("fixed: attached once straight behind the car, no prop, no swing", function()
+  local w = H.sim({config = H.with({drift_cam = true, cam_method = '"fixed"'})})
+  fake.enter(w.car)
+  w.step(60 * 2, 1)
+  eq(w.st.camOnProp, false, "on the car")
+  eq(w.st.propAttaches, 0, "no prop")
+  ok(w.logged("fixed behind the car"), "logged")
+  local attaches = w.st.camAttaches
+  w.st.travel = {x = 0, y = 1}
+  w.st.fwd = {x = -math.sqrt(0.5), y = math.sqrt(0.5)}
+  w.step(60, 1)
+  eq(w.st.camAttaches, attaches, "not attached again")
+  ok(math.abs(camYaw(w) - 135) < 5, "straight behind the nose: " .. camYaw(w))
+end)
+
+test("when the prop can't be made, the camera rides on the car instead", function()
+  local w = H.sim({config = CAM})
+  fake.refuse[0xABC] = true
+  fake.enter(w.car)
+  w.step(60, 1)
+  ok(w.logged("prop couldn't be made"), "logged")
+  eq(#w.st.cams, 1, "a camera all the same")
+  eq(w.st.camOnProp, false, "on the car")
+  eq(w.st.rendering, w.st.cams[1], "showing")
+end)
+
+test("a field of view, distance or height changed in the menu is applied once", function()
+  local w = H.sim({config = H.with({drift_cam = true, cam_method = '"fixed"'})})
+  fake.enter(w.car)
+  w.step(60, 1)
+  local fov, attaches = w.st.fovSets, w.st.camAttaches
+  fake.files["store.json"] = '{"menu":{"drift_cam":true,"cam_fov":80,"cam_distance":7}}'
+  fake.reload()
+  w.step(30, 1)
+  eq(w.st.fov, 80, "new field of view")
+  ok(w.st.fovSets - fov <= 1, "set once")
+  local placed = w.st.placed()
+  ok(math.abs((w.car.pos.y - placed.y) - 7) < 0.5, "7 m behind")
+  ok(w.st.camAttaches - attaches <= 1, "attached once")
+end)
+
+test("a cutscene's camera takes over: the drift camera stands aside, and comes back after", function()
+  local w = H.sim({config = CAM})
+  fake.enter(w.car)
+  w.step(60 * 3, 1)
+  ok(w.logged("cutscenes and other cameras are left alone"), "the game says when its camera shows")
+  local first = w.st.cams[1]
+  w.cutscene(true)
+  w.step(60, 1)
+  eq(w.st.rendering, 99, "the cutscene keeps the screen")
+  eq(w.st.renderOffs, 0, "the cutscene's camera wasn't turned off")
+  ok(not w.st.alive[first], "the drift camera went")
+  ok(w.logged("stands aside until the game's own camera is back"), "logged")
+  w.step(60 * 3, 1)
+  eq(#w.st.cams, 1, "not made again during the cutscene")
+  w.cutscene(false)
+  w.step(60, 1)
+  eq(#w.st.cams, 2, "made again after it")
+  eq(w.st.rendering, w.st.cams[2], "showing again")
+end)
+
+test("a camera already showing when the drift camera would start: it waits", function()
+  local w = H.sim({config = CAM})
+  fake.enter(w.car)
+  w.step(60 * 3, 1)  -- learns the game says when its own camera shows
+  fake.enter(nil)
+  w.step(2)
+  w.cutscene(true)
+  fake.enter(w.car)
+  w.step(60, 1)
+  eq(w.st.rendering, 99, "left alone")
+  eq(#w.st.cams, 1, "no new camera")
+  w.cutscene(false)
+  w.step(60, 1)
+  eq(#w.st.cams, 2, "made once the game's camera is back")
+end)
+
+test("where the game can't say which camera shows, the drift camera keeps to itself", function()
+  local w = H.sim({config = CAM})
+  fake.natives["CAM::IS_GAMEPLAY_CAM_RENDERING"] = function() return false end
+  fake.natives["CAM::IS_CAM_RENDERING"] = function() return false end
+  fake.enter(w.car)
+  w.step(60 * 3, 1)
+  ok(w.logged("can't stand aside for cutscenes"), "said")
+  eq(#w.st.cams, 1, "the camera works all the same")
+  w.step(60 * 3, 1)
+  eq(#w.st.cams, 1, "and isn't made again and again")
+end)
+
+test("a faded screen drops the camera, and it comes back after", function()
+  local w = H.sim({config = CAM})
+  fake.enter(w.car)
+  w.step(60, 1)
+  fake.natives["CAM::IS_SCREEN_FADED_OUT"] = function() return true end
+  w.step(30, 1)
+  eq(w.st.rendering, nil, "off while faded")
+  fake.natives["CAM::IS_SCREEN_FADED_OUT"] = function() return false end
+  w.step(60, 1)
+  ok(w.st.rendering ~= nil, "back")
+end)
+
+test("a reload whose clean-up was refused: the next start removes the old camera and prop", function()
+  local w = H.sim({config = CAM})
+  fake.enter(w.car)
+  w.step(60 * 2, 1)
+  local old = w.st.cams[1]
+  local prop = fake.spawned[#fake.spawned]
+  eq(fake.entity_tags[prop], "manual-gears drift camera", "the prop is tagged as ours")
+  -- the game refuses natives while the mod unloads
+  local names, saved = {"CAM::RENDER_SCRIPT_CAMS", "CAM::DESTROY_CAM", "ENTITY::DOES_ENTITY_EXIST"}, {}
+  for i, n in ipairs(names) do
+    saved[i] = fake.natives[n]
+    fake.natives[n] = function() error("called outside a script fiber: refused") end
+  end
+  fake.files["store.json"] = '{"menu":{"drift_cam":false}}'
+  fake.reload()  -- on_unload runs with natives refused
+  for i, n in ipairs(names) do fake.natives[n] = saved[i] end
+  ok(w.st.alive[old], "left behind by the reload")
+  w.step(3, 1)
+  ok(not w.st.alive[old], "the old camera is gone")
+  eq(w.st.rendering, nil, "the game's camera is back")
+  ok(w.st.propDetached >= 1, "the tagged prop went too")
+end)
+
+test("turning the drift camera off in the menu drops it at once", function()
+  local w = H.sim({config = CAM})
+  fake.enter(w.car)
+  w.step(60, 1)
+  fake.files["store.json"] = '{"menu":{"drift_cam":false}}'
+  fake.reload()
+  w.step(2)
+  eq(w.st.rendering, nil, "rendering stopped")
+  ok(w.st.destroyed >= 1, "camera destroyed")
+end)
+
+test("boats and aircraft get no drift camera", function()
+  local w = H.sim({config = CAM, name = "seashark"})
+  fake.enter(w.car)
+  w.step(60, 1)
+  eq(#w.st.cams, 0, "none")
+end)
+
+test("the right stick looks around", function()
+  local w = H.sim({config = CAM})
+  fake.enter(w.car)
+  w.step(60, 1)
+  fake.pad_state.rx = 0.7
+  w.step(60, 1)
+  local yaw = camYaw(w)
+  ok(math.abs(yaw - 90) > 30, "turned: " .. yaw)
+  fake.pad_state.rx = 0
+end)

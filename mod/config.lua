@@ -1,0 +1,58 @@
+-- Manual Gears: starting values. The in-game menu (F12) changes most of these too, and what you change there is kept
+-- on top of this file ("Reset to config.lua" in the menu goes back to it). Save this file while the game runs and the
+-- mod reloads. Leave a line out to get its default. Speeds are in metres per second (km/h divided by 3.6).
+return {
+  enabled = true,            -- start in manual
+
+  -- Gears
+  gears = 6,                 -- cars (2 to 10)
+  bike_gears = 5,            -- motorbikes and quads (2 to 10)
+  gears_by_model = {         -- per model, by its spawn-list name (ViceHook.log names each car you get in)
+    -- banshee = 7,
+  },
+  skip_models = {            -- these stay automatic
+    -- "bus", "mule",
+  },
+  unknown_models = true,     -- vehicles ViceHook's lists don't name get gears too
+  spacing = 0.75,            -- gear spread: lower = shorter, punchier low gears (0.4 to 1.2)
+  top_speed_scale = 1.0,     -- 0.9 makes every gear a bit shorter, 1.1 a bit longer (0.5 to 1.5)
+
+  -- Feel
+  low_gear_torque = 1.4,     -- extra pull of a short gear over the game's automatic, for holding revs in a drift
+                             -- (1.0 = none, up to 2.5)
+  lug = true,                -- too high a gear for the speed bogs
+  protect_downshift = true,  -- refuse a downshift that would over-rev (the gear flashes red)
+  downshift_braking = 7.0,   -- with that off: how fast the limit comes down after a downshift past it (m/s per s)
+  shift_time = 0.12,         -- seconds without drive on each shift (0 = instant, up to 0.5)
+  engine_braking = 0.0,      -- slowing off the throttle, most in first (m/s per s, e.g. 1.5; up to 6); 0 = off
+  power = 1.0,               -- engine power on top of that (1.0 = the game's own; only above 1 does anything)
+  hard_limiter = false,      -- only if ManualGears.asi is missing: holds the car's speed at the limit by setting
+                             -- it, which fights the physics (kills slides)
+
+  -- Drift camera (also in the menu)
+  drift_cam = false,
+  cam_swing = 0.75,          -- 0 = always behind the nose, 1 = always behind where the car is going
+  cam_lag = 4.0,             -- how quickly it swings round (1 lazy to 12 tight)
+  cam_distance = 5.5,        -- metres behind (2.5 to 12)
+  cam_height = 1.6,          -- metres up (0.5 to 4)
+  cam_fov = 62.0,            -- field of view (40 to 100)
+  cam_method = "prop",       -- "prop" (swings with the slide) or "fixed" (always straight behind)
+
+  -- Keys and buttons (pad: b = Circle, x = Square, y = Triangle, a = Cross, lb = L1, rb = R1, ls = L3, rs = R3,
+  -- up / down / left / right = the d-pad; "" for none)
+  pad_up = "b",
+  pad_down = "x",
+  key_menu = "F12",          -- opens the menu
+  key_toggle = "",           -- a straight on/off key too, if you want one
+  key_up = "PAGEUP",         -- keyboard shifting, "" for none
+  key_down = "PAGEDOWN",
+  block_buttons = true,      -- keep the shift buttons from the game while in manual (needs ManualGears.asi)
+
+  -- Display
+  hud = true,
+  units = "kmh",             -- or "mph"
+  hud_x = 0.80,              -- where the panel's top left corner sits, 0 to 0.95 of the screen
+  hud_y = 0.80,
+  hud_scale = 1.0,
+  perf_log = false,          -- the mod's time per frame in ViceHook.log, every 30 s of driving
+}

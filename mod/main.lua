@@ -1,0 +1,1078 @@
+-- Manual Gears: a sequential manual gearbox and a drift camera for GTA VI story mode.
+-- https://github.com/Claus-GS/manual-gears (MIT licence)
+--
+-- A ViceHook Lua mod (it runs under ViceLua or ViceMenu), with a small native plugin beside it, ManualGears.asi.
+-- Circle shifts up and Square shifts down (Xbox: B and X), like Forza's manual. F12 opens the in-game menu.
+--
+-- How it drives. GTA VI has no known native for its gearbox, so this gearbox is simulated on top of the game's own
+-- automatic one. GTA VI's driving ignores a script's control blocks and any engine power below normal, so the limits
+-- go through the car's own physics speed cap instead, which the plugin sets (ViceHook's VH_HANDLING_SPEED_CAP):
+--   * each gear has a top speed, its rev limiter: there the car gains no more speed, its physics otherwise untouched.
+--   * a downshift that would over-rev is refused; with that off the cap comes down gently, like engine braking.
+--   * a gear too high for the speed bogs: the cap only lets the car speed up slowly.
+--   * each shift holds the speed for shift_time, the gap in drive of a real shift.
+--   * a short gear pulls harder than the game's automatic would (low_gear_torque, through the game's power multiplier,
+--     which does work above 1), so you can hold 2nd or 3rd and keep the rear wheels spinning through a drift.
+--   * the plugin also keeps Circle and Square from the game while manual is on, so they don't work the headlights or
+--     the door. They come back when manual is off, you get out, a menu is open, or the game pauses.
+--   * the engine sound still follows the game's own automatic gearbox.
+-- The drift camera is a scripted chase camera that swings with the slide: it looks along where the car is going more
+-- than where it points, like the chase cams of Assetto Corsa or Forza.
+
+local VERSION = "1.3.0"
+local TAG = "Manual Gears"
+local MENU = "Manual Gears " .. VERSION     -- the in-game window's title
+local OWNER = "manual-gears drift camera"  -- the tag on the camera's hidden prop (vh.entity_owner)
+local PLUGIN_PROTOCOL = 2                  -- what ManualGears.asi should say in "manualgears:plugin"
+
+-- ---- settings ------------------------------------------------------------------------------------------------------
+
+local DEFAULTS = {
+  enabled = true,            -- start in manual
+  gears = 6,                 -- gears for cars
+  bike_gears = 5,            -- gears for motorbikes and quads
+  gears_by_model = {},       -- { banshee = 7, sanchez = 6 }: by spawn-list name
+  skip_models = {},          -- { "mule", "bus" }: these stay automatic
+  unknown_models = true,     -- vehicles ViceHook's spawn lists don't name get gears too
+  spacing = 0.75,            -- gear spread: lower = shorter, punchier low gears
+  top_speed_scale = 1.0,     -- scales the game's own top-speed estimate the gears are spread over
+  fallback_top_speed = 50.0, -- m/s, when the game gives no estimate
+  lug = true,                -- a gear too high for the speed bogs
+  protect_downshift = true,  -- refuse a downshift that would pass the rev limiter
+  shift_time = 0.12,         -- seconds without drive on each shift
+  downshift_braking = 7.0,   -- m/s per second the cap comes down at after a downshift past it
+  engine_braking = 0.0,      -- m/s per second of slowing off the throttle in first, less in higher gears; 0 = off
+  low_gear_torque = 1.4,     -- most extra pull a low gear gives over the game's automatic (1.0 = none)
+  power = 1.0,               -- engine power on top (1.0 = the game's own; only above 1 does anything)
+  hard_limiter = false,      -- without the plugin only: hold the car's speed at the limit (fights the physics)
+  pad_up = "b",              -- vh.pad() button names: b = Circle, x = Square, y = Triangle, a = Cross, lb, rb, ...
+  pad_down = "x",            -- "" for none
+  key_up = "PAGEUP",         -- keyboard; "" for none
+  key_down = "PAGEDOWN",
+  key_menu = "F12",          -- opens and closes the menu
+  key_toggle = "",           -- a straight on/off key too, if wanted
+  block_buttons = true,      -- keep the shift buttons from the game while in manual (needs the plugin)
+  drift_cam = false,         -- the drift chase camera
+  cam_swing = 0.75,          -- how far the camera follows the slide instead of the car's nose (0 to 1)
+  cam_lag = 4.0,             -- how quickly it swings round: lower is lazier
+  cam_distance = 5.5,        -- metres behind
+  cam_height = 1.6,          -- metres up
+  cam_fov = 62.0,            -- field of view, degrees
+  cam_method = "prop",       -- "prop": rides on a hidden prop the mod moves round the car (swings); "fixed": no swing
+  hud = true,
+  units = "kmh",             -- "kmh" or "mph"
+  hud_x = 0.80,              -- the panel's top left corner, 0 to 1 of the screen
+  hud_y = 0.80,
+  hud_scale = 1.0,
+  perf_log = false,          -- a line in ViceHook.log every 30 s of driving: the mod's time per frame
+}
+
+-- Allowed ranges. The menu's sliders use the same, so opening the menu never changes a value by itself.
+local RANGES = {
+  gears = {2, 10}, bike_gears = {2, 10}, spacing = {0.4, 1.2}, top_speed_scale = {0.5, 1.5},
+  fallback_top_speed = {10, 150}, shift_time = {0, 0.5}, power = {1, 5}, engine_braking = {0, 6},
+  downshift_braking = {1, 30}, low_gear_torque = {1, 2.5}, cam_swing = {0, 1}, cam_lag = {1, 12},
+  cam_distance = {2.5, 12}, cam_height = {0.5, 4}, cam_fov = {40, 100},
+  hud_x = {0, 0.95}, hud_y = {0, 0.95}, hud_scale = {0.5, 2},
+}
+local CHOICES = {units = {kmh = true, mph = true}, cam_method = {prop = true, fixed = true}}
+
+-- What the menu changes, kept with vh.store on top of config.lua's values
+local MENU_KEYS = {
+  enabled = true, gears = true, bike_gears = true, spacing = true, top_speed_scale = true, shift_time = true,
+  lug = true, protect_downshift = true, block_buttons = true, hud = true, units = true,
+  hud_scale = true, hud_x = true, hud_y = true, low_gear_torque = true, engine_braking = true, drift_cam = true,
+  cam_swing = true, cam_lag = true, cam_distance = true, cam_height = true, cam_fov = true,
+}
+
+-- SDL_GamepadButton numbers, for the plugin (which buttons to keep from the game), and winuser.h's VK_GAMEPAD_*
+-- codes, for vh.input_claim.
+local SDL_BUTTON = {a = 0, b = 1, x = 2, y = 3, back = 4, start = 6, ls = 7, rs = 8, lb = 9, rb = 10, up = 11,
+  down = 12, left = 13, right = 14}
+local PAD_VK = {a = 0xC3, b = 0xC4, x = 0xC5, y = 0xC6, rb = 0xC7, lb = 0xC8, up = 0xCB, down = 0xCC, left = 0xCD,
+  right = 0xCE, start = 0xCF, back = 0xD0, ls = 0xD1, rs = 0xD2}
+local PAD_NAME = {a = "Cross", b = "Circle", x = "Square", y = "Triangle", lb = "L1", rb = "R1", up = "D-pad up",
+  down = "D-pad down", left = "D-pad left", right = "D-pad right", start = "Options", back = "Share", ls = "L3",
+  rs = "R3"}
+
+local function accept(cfg, k, v, from)
+  local d = DEFAULTS[k]
+  if d == nil then
+    vh.log(TAG .. ": " .. from .. ": unknown setting " .. tostring(k) .. " (ignored)")
+  elseif type(v) ~= type(d) then
+    vh.log(TAG .. ": " .. from .. ": " .. k .. " should be a " .. type(d) .. " (ignored)")
+  elseif v ~= v then
+    vh.log(TAG .. ": " .. from .. ": " .. k .. " is not a number (ignored)")
+  elseif CHOICES[k] and not CHOICES[k][v] then
+    vh.log(TAG .. ": " .. from .. ": " .. k .. " can't be \"" .. v .. "\" (ignored)")
+  else
+    local r = RANGES[k]
+    if r then v = math.max(r[1], math.min(r[2], v)) end
+    cfg[k] = v
+  end
+end
+
+local function loadConfig()
+  local cfg = {}
+  for k, v in pairs(DEFAULTS) do cfg[k] = v end
+  local text = vh.read_file("config.lua")
+  if text then
+    local chunk, err = load(text, "=config.lua", "t", {math = math})
+    local ok, t = false, err
+    if chunk then ok, t = pcall(chunk) end
+    if ok and type(t) == "table" then
+      for k, v in pairs(t) do accept(cfg, k, v, "config.lua") end
+    else
+      vh.notify(TAG .. ": config.lua has a mistake, using the defaults")
+      vh.log(TAG .. ": config.lua: " .. tostring(t))
+    end
+  end
+  local menu = vh.store.get("menu", {})
+  if type(menu) == "table" then
+    for k, v in pairs(menu) do if MENU_KEYS[k] then accept(cfg, k, v, "menu") end end
+  end
+  cfg.gears, cfg.bike_gears = math.floor(cfg.gears), math.floor(cfg.bike_gears)
+  for _, k in ipairs({"pad_up", "pad_down"}) do
+    if cfg[k] ~= "" and not SDL_BUTTON[cfg[k]] then
+      vh.log(TAG .. ": " .. k .. " \"" .. cfg[k] .. "\" isn't a pad button name (b, x, y, a, lb, rb, up, ...)")
+      cfg[k] = DEFAULTS[k]
+    end
+  end
+  if cfg.pad_up ~= "" and cfg.pad_up == cfg.pad_down then
+    vh.log(TAG .. ": pad_up and pad_down are the same button: back to Circle and Square")
+    cfg.pad_up, cfg.pad_down = DEFAULTS.pad_up, DEFAULTS.pad_down
+  end
+  return cfg
+end
+
+local cfg = loadConfig()
+
+-- ---- vehicles that keep the automatic ----------------------------------------------------------------------------
+
+local function set(list)
+  local s = {}
+  for _, n in ipairs(list) do if type(n) == "string" then s[n] = true end end
+  return s
+end
+local BICYCLES = set({"aphid", "bmx", "cruiser", "crusher", "eboost", "erode", "lombike", "mobilityscooter", "nimbe",
+  "scorcher", "tribike", "wheelchair"})
+-- From ViceHook's spawn lists (GTA VI 1.0.2.1): boats, aircraft, trains. No gears and no drift camera.
+local NOT_DRIVEN = set({
+  "cretacean", "fortune", "hemming", "inflatableflamingo", "inflatabletowring", "kayak", "marquis", "bombora",
+  "dinghy", "lurepredator", "skivvy", "tao", "blade500", "clarion", "nepa", "rhode", "speeder700gt", "squalo", "azure",
+  "seashark", "sedna", "airgator", "seacab", "flatdeck", "pontoon", "calder", "dibnah", "seaenchantress", "shasa",
+  "torlan", "yakuruna",
+  "216cstreamer", "buzzard", "dodo", "duster", "duster2", "dzy", "dzy200", "dzy80", "jet", "jet2", "mallard",
+  "mammatus", "maverick", "nimbus", "seasparrow", "shamal", "supervolito", "swift", "volatus",
+  "airmule", "freight", "freightcar", "freightgrain", "metromule", "metrotrain2", "tankercar", "train", "traincar2",
+})
+local ELECTRIC = set({"raiden", "schutzen"})      -- one gear, like Forza's EVs: left automatic
+local QUADS = set({"blast", "blazer4", "verus"})  -- bike gears
+local SKIP = set(type(cfg.skip_models) == "table" and cfg.skip_models or {})
+
+-- ---- natives -------------------------------------------------------------------------------------------------------
+
+-- A native that may be missing on this game build or runner: three failures in a row stop it for this run (logged
+-- once), never the mod.
+local failures, broken = {}, {}
+local function try(name, ...)
+  if broken[name] then return nil end
+  local ok, r = pcall(vh.native, name, ...)
+  if ok then failures[name] = nil return r end
+  local n = (failures[name] or 0) + 1
+  failures[name] = n
+  if n == 1 then vh.log(TAG .. ": " .. name .. " failed: " .. tostring(r)) end
+  if n >= 3 then
+    broken[name] = true
+    vh.log(TAG .. ": " .. name .. " is not used again this run")
+  end
+  return nil
+end
+
+-- A native whose failure only matters to the caller (clean-up, where it may be refused during a reload).
+local function call(name, ...)
+  local ok, r = pcall(vh.native, name, ...)
+  return ok, r
+end
+
+local INPUT_ACCELERATE = vh.joaat("INPUT_VEH_ACCELERATE")
+local INPUT_BRAKE = vh.joaat("INPUT_VEH_BRAKE")
+
+-- ---- state ---------------------------------------------------------------------------------------------------------
+
+local S = {
+  on = cfg.enabled,
+  car = nil, ready = false, skip = false, camOk = false, name = nil, bike = false,
+  gear = 1, n = 6, tops = {}, vmax = 0,
+  powered = false,                 -- this mod set the car's power above 1
+  cutUntil = 0, shiftSpeed = 0, limiting = false, limCap = nil, accRef = 4.0, accS = 0, prevSpeed = nil,
+  speed = 0, rpm = 0.13, reversing = false, slipCos = 1, onWheels = true, vx = 0, vy = 0,
+  prevPos = nil, lastNow = nil, frames = 0, faded = false,
+  padUp = false, padDown = false, wantUp = false, wantDown = false, wantBest = false,
+  flash = nil, flashUntil = 0,
+  viceMenu = false, menuOpen = false, failed = false,
+  plugin = nil, pluginInfo = nil, hooked = false, capRefused = false, sentCap = -1, sentHide = -1, sentAt = 0,
+  backstopSaid = false, driveMs = 0, perfAt = 0,
+  -- the drift camera
+  cam = nil, prop = nil, propL = nil, propPending = false, propFailed = false, camYaw = nil, camFov = nil,
+  camCheckAt = nil, camFixed = false, renderKnown = false, renderAt = 0,
+  gameplayKnown = nil, gameplayBefore = false, camWait = nil, yielded = false,
+  page = 1,
+  gameTime = nil, gameTimeAt = 0, gameTimeMoves = 0, paused = false,
+}
+local HAS = {
+  draw = vh.has("draw.rect"), gradient = vh.has("draw.gradient"), layers = vh.has("layer_begin"),
+  phone = vh.has("phone.is_open"), pad = vh.has("pad"), screen = vh.has("screen"), ui = vh.has("ui.window"),
+  perf = vh.has("perf"), owner = vh.has("entity_owner"), owned = vh.has("entities_owned"),
+  claim = vh.has("input_claim"), game_time = vh.has("game_time"),
+}
+local IDLE = 0.13
+local SLIP = {0.60, 0.35, 0.20, 0.12}  -- the clutch lets each low gear rev this far off the line
+
+local function clamp(x, a, b) if x < a then return a elseif x > b then return b end return x end
+local function wrap(a) return (a + math.pi) % (2 * math.pi) - math.pi end
+local function toUnits(ms) return ms * (cfg.units == "mph" and 2.23694 or 3.6) end
+local function unitName() return cfg.units == "mph" and "mph" or "km/h" end
+
+-- ---- the plugin: the speed cap and the hidden buttons --------------------------------------------------------------
+
+local function sendState(now, cap, hide, force)
+  cap = cap or 0
+  if force or math.abs(cap - S.sentCap) > 0.01 or hide ~= S.sentHide or now - S.sentAt >= 200 then
+    vh.emit("manualgears:state", {cap = cap + 0.0, hide = hide})
+    S.sentCap, S.sentHide, S.sentAt = cap, hide, now
+  end
+end
+
+local function hideMask()
+  local m = 0
+  for _, b in ipairs({cfg.pad_up, cfg.pad_down}) do
+    local n = SDL_BUTTON[b]
+    if n then m = m | (1 << n) end
+  end
+  return m
+end
+
+-- Gives the car and the buttons back to the game.
+local function release(car, now)
+  if car and S.powered then
+    local ok, exists = call("ENTITY::DOES_ENTITY_EXIST", car)
+    if ok and exists then call("VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE", car, 1.0) end
+  end
+  S.powered, S.limiting, S.limCap = false, false, nil
+  if S.sentCap ~= 0 or S.sentHide ~= 0 then sendState(now or vh.ticks(), 0, 0, true) end
+end
+
+-- ---- the drift camera ----------------------------------------------------------------------------------------------
+--
+-- A game camera that a script moves or changes every frame makes the game treat every frame as a camera cut: the
+-- picture goes grainy (DLSS starts over each frame) and stutters. So the camera is made once and then left alone.
+-- It rides on a small hidden prop ("prop"), and the mod moves the prop round the car for the swing; the game carries
+-- both with the car every frame it draws. Without the prop it rides on the car itself, behind it, without the swing
+-- ("fixed"). When another camera takes over (a cutscene, the phone's camera), the drift camera stands aside and comes
+-- back once the game's own camera is back.
+
+local PROP_MODEL = "prop_am_bag_clutch_01a"  -- small; hidden and without collision once made
+
+-- Deletes an entity of ours. DELETE_ENTITY takes a pointer to the entity, so its two cells go in a buffer.
+local function deleteEntity(e)
+  local a, b = (type(e) == "string" and e or tostring(e)):match("entity%s+(%S+):(%S+)")
+  local function hex(t) return t and math.tointeger(tonumber((t:gsub("^0[xX]", "")), 16)) end
+  local ha, hb = hex(a), hex(b)
+  if not (ha and hb) then return false end
+  local buf = vh.buffer(16)
+  buf:set_i64(0, ha)
+  buf:set_i64(8, hb)
+  return (call("ENTITY::DELETE_ENTITY", buf))
+end
+
+local function propGone(e)
+  local ok, exists = call("ENTITY::DOES_ENTITY_EXIST", e)
+  if not ok then return false end
+  if exists then
+    call("ENTITY::DETACH_ENTITY", e, false, false)
+    return deleteEntity(e)
+  end
+  return true
+end
+
+-- Ends the drift camera. LEAVE_RENDER: another camera is showing, so the game's rendering is left as it is.
+-- Returns false when a native was refused (as can happen while the mod reloads).
+local function camOff(leaveRender)
+  local clean = true
+  if S.cam then
+    local showing = true
+    if S.renderKnown then
+      local ok, r = call("CAM::IS_CAM_RENDERING", S.cam)
+      showing = not ok or r ~= false
+    end
+    if showing and not leaveRender then
+      clean = call("CAM::RENDER_SCRIPT_CAMS", false, false, 0, true, false, 0) and clean
+    end
+    clean = call("CAM::DESTROY_CAM", S.cam, false) and clean
+  end
+  if S.prop then clean = propGone(S.prop) and clean end
+  S.cam, S.prop, S.propL, S.camYaw, S.camFov, S.camCheckAt, S.camFixed = nil, nil, nil, nil, nil, nil, false
+  return clean
+end
+
+local function makeProp(pos)
+  if S.propPending then return end
+  S.propPending = true
+  local below = {x = pos.x, y = pos.y, z = pos.z - 10}
+  vh.after(0, function()
+    local key = vh.find_model(PROP_MODEL)
+    local obj = key and vh.spawn_object(key, below)
+    S.propPending = false
+    if not obj then
+      S.propFailed = true
+      vh.log(TAG .. ": the drift camera's prop couldn't be made: the camera rides on the car, without the swing")
+      return
+    end
+    if HAS.owner then pcall(vh.entity_owner, obj, OWNER) end
+    try("ENTITY::SET_ENTITY_VISIBLE", obj, false)
+    try("ENTITY::SET_ENTITY_COLLISION", obj, false, false, false)
+    if S.prop or S.cam or not cfg.drift_cam or S.car == nil then propGone(obj) return end
+    S.prop = obj
+  end)
+end
+
+local function newCam(car, at, on)
+  local cam = try("CAM::CREATE_CAMERA_WITH_PARAMS", vh.joaat("DEFAULT_SCRIPTED_CAMERA"), at, {x = 0, y = 0, z = 0},
+    cfg.cam_fov, true, 2)
+  if type(cam) ~= "number" or cam < 0 then
+    cfg.drift_cam = false
+    vh.notify(TAG .. ": the drift camera couldn't be made")
+    vh.log(TAG .. ": CREATE_CAMERA_WITH_PARAMS gave " .. tostring(cam) .. ": the drift camera is off")
+    return nil
+  end
+  try("CAM::ATTACH_CAM_TO_ENTITY", cam, on, on == car and {x = 0, y = -cfg.cam_distance, z = cfg.cam_height} or
+    {x = 0, y = 0, z = 0}, true)
+  try("CAM::POINT_CAM_AT_ENTITY", cam, car, {x = 0, y = 0, z = 0.7}, true)
+  try("CAM::RENDER_SCRIPT_CAMS", true, false, 0, true, false, 0)
+  S.cam, S.camFov, S.camCheckAt = cam, cfg.cam_fov, vh.ticks() + 1500
+  return cam
+end
+
+-- May the drift camera be made now? Not while another camera shows (a cutscene's), when the game says so.
+local function camAllowed(now)
+  if S.camWait and now < S.camWait then return false end
+  if S.gameplayKnown then
+    local ok, g = call("CAM::IS_GAMEPLAY_CAM_RENDERING")
+    if ok and g == false then S.camWait = now + 500 return false end
+  elseif S.yielded then
+    return false  -- the game can't say when its own camera is back: wait for the next car
+  elseif S.gameplayKnown == nil then
+    local ok, g = call("CAM::IS_GAMEPLAY_CAM_RENDERING")
+    S.gameplayBefore = ok and g == true
+  end
+  S.camWait, S.yielded = nil, false
+  return true
+end
+
+local function camTick(car, pos, fv, dt, pad, now)
+  if not (cfg.drift_cam and S.camOk and pos and fv) then
+    if S.cam or S.prop then camOff() end
+    return
+  end
+  local fl = math.sqrt(fv.x * fv.x + fv.y * fv.y)
+  if fl < 0.1 then return end
+  local fx, fy = fv.x / fl, fv.y / fl
+  local nose = math.atan(fy, fx)
+  -- where the car is going: its own heading at low speed or backwards, its travel direction in a slide
+  local hv = math.sqrt(S.vx * S.vx + S.vy * S.vy)
+  local target = nose
+  if hv > 2.5 and not S.reversing then
+    local slide = clamp(wrap(math.atan(S.vy, S.vx) - nose), -1.4, 1.4)
+    target = nose + slide * cfg.cam_swing
+  end
+  if not S.camYaw then S.camYaw = target end
+  S.camYaw = wrap(S.camYaw + wrap(target - S.camYaw) * (1 - math.exp(-dt * cfg.cam_lag)))
+  local look = S.camYaw + (pad and pad.rx or 0) * 2.2  -- the right stick looks around
+  local dx, dy = math.cos(look), math.sin(look)
+  local back = cfg.cam_distance + clamp(S.speed, 0, 60) * 0.025
+  local W = {x = -dx * back, y = -dy * back, z = cfg.cam_height}  -- where the camera sits from the car, world axes
+  local L = {x = W.x * fy - W.y * fx, y = W.x * fx + W.y * fy, z = W.z}  -- in the car's axes (x right, y ahead)
+  local at = {x = pos.x + W.x, y = pos.y + W.y, z = pos.z + W.z}
+  local swing = cfg.cam_method == "prop" and not S.propFailed
+  if not S.cam and not camAllowed(now) then return end
+
+  if swing then
+    if not S.prop then return makeProp(pos) end
+    -- the prop rides on the car where the camera should be; the camera rides on the prop and looks at the car
+    if not S.propL or math.abs(S.propL.x - L.x) + math.abs(S.propL.y - L.y) + math.abs(S.propL.z - L.z) > 0.02 then
+      try("ENTITY::ATTACH_ENTITY_TO_ENTITY", S.prop, car, 0, L, {x = 0, y = 0, z = 0}, false, false, false, false, 2)
+      S.propL = L
+    end
+    if not S.cam then
+      if not newCam(car, at, S.prop) then return end
+      vh.log(TAG .. ": drift camera on")
+    end
+  else
+    if S.prop then propGone(S.prop) S.prop, S.propL = nil, nil end
+    if not S.cam then
+      if not newCam(car, at, car) then return end
+      S.camFixed = {d = cfg.cam_distance, h = cfg.cam_height}
+      vh.log(TAG .. ": drift camera on (fixed behind the car, no swing)")
+    elseif S.camFixed and (S.camFixed.d ~= cfg.cam_distance or S.camFixed.h ~= cfg.cam_height) then
+      try("CAM::ATTACH_CAM_TO_ENTITY", S.cam, car, {x = 0, y = -cfg.cam_distance, z = cfg.cam_height}, true)
+      S.camFixed = {d = cfg.cam_distance, h = cfg.cam_height}  -- changed in the menu: once
+    end
+  end
+  if S.camFov ~= cfg.cam_fov then  -- changed in the menu: once
+    try("CAM::SET_CAM_FOV", S.cam, cfg.cam_fov)
+    S.camFov = cfg.cam_fov
+  end
+
+  if S.camCheckAt and now > S.camCheckAt then
+    S.camCheckAt = nil  -- once: is the camera where it should be, and does the game say when it shows?
+    local cc = try("CAM::GET_CAM_COORD", S.cam)
+    local want = swing and at or {x = pos.x - fx * cfg.cam_distance, y = pos.y - fy * cfg.cam_distance}
+    local off = cc and math.sqrt((cc.x - want.x) ^ 2 + (cc.y - want.y) ^ 2)
+    local ok, r = call("CAM::IS_CAM_RENDERING", S.cam)
+    S.renderKnown, S.renderAt = ok and r == true, now
+    if S.gameplayKnown == nil then
+      local gok, g = call("CAM::IS_GAMEPLAY_CAM_RENDERING")
+      S.gameplayKnown = S.gameplayBefore and S.renderKnown and gok and g == false or false
+    end
+    vh.log(string.format("%s: drift camera %s m from where it should be; %s", TAG,
+      off and string.format("%.1f", off) or "?", S.gameplayKnown and "cutscenes and other cameras are left alone" or
+      "the game doesn't say when its own camera shows, so the camera can't stand aside for cutscenes"))
+    if swing and off and off > 3 + S.speed * 0.1 then
+      vh.log(TAG .. ": the prop doesn't carry the camera here: no swing")
+      S.propFailed = true
+      camOff()
+      return
+    end
+  elseif S.renderKnown and now - S.renderAt >= 500 then
+    S.renderAt = now
+    local ok, r = call("CAM::IS_CAM_RENDERING", S.cam)
+    if ok and r == false then  -- another camera took over (a cutscene, the phone's camera): stand aside
+      camOff(true)
+      S.yielded, S.camWait = true, now + 1000
+      vh.log(TAG .. ": another camera took over: the drift camera stands aside" ..
+        (S.gameplayKnown and " until the game's own camera is back" or " until you next get in a car"))
+    end
+  end
+end
+
+-- What a reload left behind: a camera whose clean-up was refused, and props tagged as ours.
+local function cleanLeftovers()
+  local lo = vh.kept("leftovers")
+  if lo then vh.keep("leftovers", false) end
+  if type(lo) == "table" and type(lo.cam) == "number" then
+    local ok, exists = call("CAM::DOES_CAM_EXIST", lo.cam)
+    if ok and exists then
+      local rok, showing = call("CAM::IS_CAM_RENDERING", lo.cam)
+      if not rok or showing ~= false then call("CAM::RENDER_SCRIPT_CAMS", false, false, 0, true, false, 0) end
+      call("CAM::DESTROY_CAM", lo.cam, false)
+    end
+  end
+  if HAS.owned then
+    local ok, list = pcall(vh.entities_owned, OWNER)
+    if ok and type(list) == "table" then
+      for _, e in ipairs(list) do propGone(e) end
+    end
+  end
+end
+
+-- ---- gears ---------------------------------------------------------------------------------------------------------
+
+local function flash(kind, now) S.flash, S.flashUntil = kind, now + (kind == "rev" and 700 or 250) end
+
+-- The speed each gear tops out at (its rev limiter): the top gear has the car's own top speed.
+local function gearTops(vmax, n)
+  local t = {}
+  for i = 1, n do t[i] = vmax * (i / n) ^ cfg.spacing end
+  return t
+end
+
+-- The lowest gear with room above the speed: where the mod starts when it takes over a moving car.
+local function bestGear(speed)
+  for g = 1, S.n do if speed < S.tops[g] * 0.85 then return g end end
+  return S.n
+end
+
+local function setUp(car, me)
+  local key = vh.model_key and vh.model_key(car)
+  local name = key and vh.model_name and vh.model_name(key)
+  S.name = name
+  local driven = not (name and NOT_DRIVEN[name])
+  S.camOk = driven
+  S.skip = not driven or (name and (BICYCLES[name] or ELECTRIC[name] or SKIP[name])) or
+           (not name and not cfg.unknown_models)
+  S.bike = try("PED::IS_PED_ON_ANY_BIKE", me) == true or (name and QUADS[name]) == true
+  local own = name and type(cfg.gears_by_model) == "table" and cfg.gears_by_model[name]
+  local n = type(own) == "number" and own == own and math.floor(own) or (S.bike and cfg.bike_gears or cfg.gears)
+  S.n = clamp(n, 1, 10)
+  local v = try("VEHICLE::GET_VEHICLE_ESTIMATED_MAX_SPEED", car)
+  if type(v) ~= "number" or v ~= v or v < 5 or v > 200 then v = cfg.fallback_top_speed end
+  S.vmax = v * cfg.top_speed_scale
+  S.tops = gearTops(S.vmax, S.n)
+  S.gear, S.rpm, S.limiting, S.cutUntil, S.prevPos, S.limCap = 1, IDLE, false, 0, nil, nil
+  S.prevSpeed, S.accS, S.vx, S.vy, S.slipCos, S.reversing = nil, 0, 0, 0, 1, false
+  S.wantUp, S.wantDown, S.wantBest = false, false, true  -- start in the gear that fits the speed
+  S.ready = true
+  local t = {}
+  for i, top in ipairs(S.tops) do t[i] = string.format("%d", math.floor(top * 3.6 + 0.5)) end
+  vh.log(string.format("%s: %s, %s, %d gears, top speeds %s km/h", TAG, name or "unknown model",
+    S.skip and "left automatic" or (S.bike and "bike" or "car"), S.n, table.concat(t, "/")))
+end
+
+-- How hard gear G pulls at X, the share of that gear's range it's at (0 to 1).
+local function pull(x, g)
+  if not cfg.lug then return 1 end
+  local xe = math.max(x, SLIP[g] or 0.08)
+  return clamp(0.15 + (xe - 0.08) / 0.32 * 0.85, 0.15, 1)
+end
+
+local function shiftUp(now)
+  if S.gear >= S.n then return flash("top", now) end
+  S.gear = S.gear + 1
+  S.cutUntil, S.shiftSpeed = now + cfg.shift_time * 1000, S.speed
+  flash("up", now)
+end
+
+local function shiftDown(now)
+  if S.gear <= 1 then return flash("bottom", now) end
+  local g = S.gear - 1
+  if cfg.protect_downshift and not S.reversing and S.speed > S.tops[g] * 1.02 then return flash("rev", now) end
+  S.gear = g
+  S.cutUntil, S.shiftSpeed = now + cfg.shift_time * 1000, S.speed
+  flash("down", now)
+end
+
+local function setOn(on)
+  if on == S.on then return end
+  S.on = on
+  if on then S.wantBest = true else release(S.car) end
+  vh.notify(on and "Manual gears ON" or "Manual gears OFF (automatic)")
+end
+
+-- ---- the panel -----------------------------------------------------------------------------------------------------
+-- What doesn't change from frame to frame (the box, the bar's track and its segment gaps, the units) is recorded in two
+-- layers once, and drawn each frame with one call each.
+
+local P = {sig = nil, under = nil, over = nil}
+local SEGS = 24
+
+local function panelGeometry()
+  local sw, sh = 1920, 1080
+  if HAS.screen then
+    local w, h = vh.screen()
+    if w and h and h > 0 then sw, sh = w, h end
+  end
+  local ar, k = sw / sh, cfg.hud_scale
+  local g = {}
+  function g.X(px) return cfg.hud_x + px / 1080 * k / ar end  -- panel pixels at 1080p to screen fractions
+  function g.Y(px) return cfg.hud_y + px / 1080 * k end
+  function g.W(px) return px / 1080 * k / ar end
+  function g.H(px) return px / 1080 * k end
+  g.sig = string.format("%d %d %.3f %.3f %.3f %s", sw, sh, cfg.hud_x, cfg.hud_y, k, cfg.units)
+  return g
+end
+
+local function drawUnder(g)
+  if HAS.gradient then
+    vh.draw.gradient(g.X(0), g.Y(0), g.W(300), g.H(104), 0x0A0A0ED0, 0x0A0A0E70, true, g.H(10))
+  else
+    vh.draw.rect(g.X(0), g.Y(0), g.W(300), g.H(104), 0x0A0A0EA8)
+  end
+  vh.draw.rect(g.X(12), g.Y(12), g.W(276), g.H(14), 0xFFFFFF24)
+  vh.draw.text(cfg.units == "mph" and "MPH" or "KM/H", g.X(288), g.Y(78), g.H(15), 0xFFFFFFA0, 2, 3)
+end
+
+local function drawOver(g)  -- the gaps between the bar's segments
+  local segW = (276 - (SEGS - 1) * 2) / SEGS
+  for i = 1, SEGS - 1 do vh.draw.rect(g.X(12 + i * (segW + 2) - 2), g.Y(12), g.W(2), g.H(14), 0x0C0C10FF) end
+end
+
+local function hud(now)
+  if not HAS.draw then return end
+  local g = panelGeometry()
+  if HAS.layers then
+    if g.sig ~= P.sig then
+      P.under = vh.layer_begin(P.under) drawUnder(g) vh.layer_end()
+      P.over = vh.layer_begin(P.over) drawOver(g) vh.layer_end()
+      P.sig = g.sig
+    end
+    vh.draw.layer(P.under, 0, 0)
+  else
+    drawUnder(g)
+  end
+  local r = clamp(S.rpm, 0, 1)
+  local lit = math.floor(r * SEGS + 0.5) / SEGS
+  local blink = r >= 0.96 and (now // 70) % 2 == 0
+  local function span(a, b, c)
+    if b > a then vh.draw.rect(g.X(12 + 276 * a), g.Y(12), g.W(276 * (b - a)), g.H(14), c) end
+  end
+  if blink then
+    span(0, lit, 0x58C8FFFF)
+  else
+    span(0, math.min(lit, 0.70), 0xF2F2F2FF)
+    span(0.70, math.min(lit, 0.88), 0xFFB300FF)
+    span(0.88, lit, 0xFF3B30FF)
+  end
+  if HAS.layers then vh.draw.layer(P.over, 0, 0) else drawOver(g) end
+  local gc = 0xFFFFFFFF
+  if now < S.flashUntil then
+    gc = S.flash == "up" and 0x6CF08AFF or (S.flash == "down" and 0xFFB300FF or 0xFF3B30FF)
+  end
+  vh.draw.text(S.reversing and "R" or tostring(S.gear), g.X(16), g.Y(30), g.H(66), gc, 0, 2)
+  if not S.reversing then vh.draw.text("/" .. S.n, g.X(58), g.Y(70), g.H(18), 0xFFFFFF80, 0, 3) end
+  if now < S.flashUntil and S.flash == "rev" then
+    vh.draw.text("REV LIMIT", g.X(92), g.Y(78), g.H(15), 0xFF3B30FF, 0, 3)
+  elseif S.limiting then
+    vh.draw.text("LIMITER", g.X(92), g.Y(78), g.H(15), 0xFF3B30C0, 0, 3)
+  end
+  vh.draw.text(tostring(math.floor(toUnits(S.speed) + 0.5)), g.X(288), g.Y(32), g.H(42), 0xFFFFFFFF, 2, 2)
+end
+
+-- ---- each frame ---------------------------------------------------------------------------------------------------
+
+-- The throttle and brake, 0 to 1: the pad's triggers, else the game's own controls (a keyboard, or a pad the runner
+-- reads in a way ViceHook doesn't see).
+local function pedals(pad, speed)
+  local throttle = pad and pad.rt or 0
+  local brake = pad and pad.lt or 0
+  if throttle < 0.05 and try("PAD::IS_CONTROL_PRESSED", 0, INPUT_ACCELERATE) == true then throttle = 1 end
+  if brake < 0.05 and speed < 1.5 and try("PAD::IS_CONTROL_PRESSED", 0, INPUT_BRAKE) == true then brake = 1 end
+  return throttle, brake
+end
+
+local function gearbox(now, dt, car, pad, speed)
+  local busy = S.viceMenu or S.menuOpen or (HAS.phone and vh.phone.is_open())
+  local up = pad and cfg.pad_up ~= "" and pad[cfg.pad_up] == true or false
+  local down = pad and cfg.pad_down ~= "" and pad[cfg.pad_down] == true or false
+  if not busy then
+    if up and not S.padUp and not down then S.wantUp = true end
+    if down and not S.padDown and not up then S.wantDown = true end
+  end
+  S.padUp, S.padDown = up, down
+  if S.wantBest then S.gear, S.wantBest, S.limiting, S.limCap = bestGear(speed), false, false, nil end
+  if S.wantUp then shiftUp(now) end
+  if S.wantDown then shiftDown(now) end
+  S.wantUp, S.wantDown = false, false
+
+  local g, n = S.gear, S.n
+  local top = S.tops[g]
+  local throttle, brake = pedals(pad, speed)
+  local x = speed / top
+  -- sliding with the throttle in, the wheels turn faster than the car moves: the revs run ahead of the road speed
+  local spin = 1
+  if S.onWheels and not S.reversing then spin = 1 + 1.5 * throttle * clamp(1 - S.slipCos, 0, 0.3) end
+  x = x * spin
+
+  -- how quickly this car really speeds up in a good gear, for the bog
+  local a = S.prevSpeed and (speed - S.prevSpeed) / dt or 0
+  S.prevSpeed = speed
+  S.accS = S.accS + (a - S.accS) * math.min(1, dt * 8)
+  if throttle > 0.8 and S.onWheels and not S.reversing and x > 0.4 and x < 0.97 and now >= S.cutUntil then
+    S.accRef = math.max(S.accRef * (1 - 0.05 * dt), math.min(S.accS, 20))
+  end
+
+  -- the cap: the limiter, then a downshift's braking, the bog, the shift's gap, engine braking
+  local cap
+  local free = S.reversing or (speed < 1.0 and brake > 0.2 and throttle < 0.1)
+  if not free then
+    if g < n then
+      local limit = top / spin
+      if not S.limCap or limit >= S.limCap then
+        S.limCap = limit
+      else
+        S.limCap = math.max(limit, math.min(S.limCap, speed + 0.5) - cfg.downshift_braking * dt)
+      end
+      cap = S.limCap
+    else
+      S.limCap = nil
+    end
+    if S.onWheels then
+      local p = pull(x, g)
+      if p < 0.999 and throttle > 0.05 then
+        cap = math.min(cap or math.huge, speed + math.max(0.3, p * S.accRef) * dt * 1.5)
+      end
+      if now < S.cutUntil then cap = math.min(cap or math.huge, math.max(speed, S.shiftSpeed)) end
+      if cfg.engine_braking > 0 and throttle < 0.05 and speed > 3 then
+        local share = n > 1 and (n - g) / (n - 1) * 0.8 + 0.2 or 1
+        cap = math.min(cap or math.huge, speed - cfg.engine_braking * share * clamp(x, 0, 1) * dt)
+      end
+    end
+  else
+    S.limCap = nil
+  end
+  if cap then cap = math.max(cap, 0.05) end
+  S.limiting = g < n and x >= 0.995
+  local hide = (cfg.block_buttons and not busy) and hideMask() or 0
+  sendState(now, cap, hide)
+
+  -- a short gear pulls harder than the game's automatic would here (that one keeps about 65 % of its range)
+  local boost = 1
+  if cfg.low_gear_torque > 1 and not free then
+    boost = clamp(clamp(speed / 0.65, S.tops[1], S.vmax) / top, 1, cfg.low_gear_torque)
+  end
+  local power = cfg.power * boost
+  if power > 1.001 or S.powered then
+    try("VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE", car, power)
+    S.powered = power > 1.001
+  end
+
+  -- without the plugin: the backup limiter, if asked for
+  if S.plugin == false and cfg.hard_limiter and g < n and S.onWheels and not S.reversing and S.slipCos > 0.95 and
+     speed > top * 1.04 then
+    local hold = speed <= top * 1.12 and top * 1.02 or math.max(top, speed - 20.0 * dt)
+    try("VEHICLE::SET_VEHICLE_FORWARD_SPEED", car, hold, false)
+    if not S.backstopSaid then
+      S.backstopSaid = true
+      vh.log(string.format("%s: the backup limiter held gear %d at %.0f km/h", TAG, g, top * 3.6))
+    end
+  end
+
+  -- the rev needle
+  local target
+  if S.reversing then
+    target = clamp(speed / (S.tops[1] * 0.6), IDLE, 1)
+  else
+    target = math.max(IDLE, math.min(x, 1.0))
+    local slip = SLIP[g] or 0.08
+    if throttle > 0.05 and x < slip + 0.15 and S.onWheels then
+      target = math.max(target, IDLE + (slip + 0.15 - IDLE) * throttle)
+    end
+    if not S.onWheels and throttle > 0.05 then target = math.max(target, 0.85 * throttle) end
+    if S.limiting then target = 0.965 + 0.035 * math.sin(now / 25) end
+  end
+  S.rpm = S.rpm + (target - S.rpm) * math.min(1, dt * 14)
+end
+
+local function hello(now)
+  -- the plugin answers a hello; ask every 2 s for half a minute, as either side may start first
+  if S.plugin == true or S.hellos >= 15 or now - S.helloAt <= 2000 then return end
+  S.hellos, S.helloAt = S.hellos + 1, now
+  vh.emit("manualgears:hello", {})
+  if S.hellos == 15 then
+    S.plugin = false
+    vh.log(TAG .. ": ManualGears.asi didn't answer: no speed-cap limiter and no hidden buttons this run. " ..
+      "Is it in the mods folder next to ViceHook.dll?")
+  end
+end
+
+-- The game's clock stops while it is paused (the pause menu, the map). Trusted once it has been seen to move.
+local function pausedNow(now)
+  if not HAS.game_time then return false end
+  local gt = vh.game_time()
+  if type(gt) ~= "number" then return false end
+  if gt ~= S.gameTime then
+    if S.gameTime then S.gameTimeMoves = math.min(S.gameTimeMoves + 1, 10) end
+    S.gameTime, S.gameTimeAt = gt, now
+  end
+  return S.gameTimeMoves >= 3 and now - S.gameTimeAt > 150
+end
+
+local function tick(now, dt)
+  if S.leftovers then S.leftovers = false cleanLeftovers() end
+  local paused = pausedNow(now)
+  if paused ~= S.paused then
+    S.paused = paused
+    if paused then release(S.car, now) end  -- the pause menu gets Circle and Square back
+  end
+  if paused then return end
+  hello(now)
+  local me = vh.native("PLAYER::PLAYER_PED_ID")
+  local car = me and vh.native("PED::GET_VEHICLE_PED_IS_USING", me, false)
+
+  if car ~= S.car then
+    release(S.car, now)
+    camOff()
+    S.car, S.ready, S.propFailed, S.camWait, S.yielded = car, false, false, nil, false
+  end
+  if not car then S.wantUp, S.wantDown = false, false return end
+
+  local driving = try("VEHICLE::GET_PED_IN_VEHICLE_SEAT", car, -1) == me and
+                  (S.ready or try("PED::IS_PED_SITTING_IN_ANY_VEHICLE", me) ~= false)
+  if not driving then
+    release(car, now)
+    if S.cam or S.prop then camOff() end
+    S.ready, S.wantUp, S.wantDown, S.camWait, S.yielded = false, false, false, nil, false
+    return
+  end
+  if not S.ready then setUp(car, me) end
+  S.driveMs = S.driveMs + dt * 1000
+
+  -- motion
+  local speed = vh.native("ENTITY::GET_ENTITY_SPEED", car) or 0
+  if speed ~= speed or speed < 0 then speed = 0 end
+  local pos = vh.native("ENTITY::GET_ENTITY_COORDS", car, true)
+  local fv = vh.native("ENTITY::GET_ENTITY_FORWARD_VECTOR", car)
+  S.speed = speed
+  if S.prevPos and pos and fv then
+    -- the direction the car moved since the last tick, at the game's own speed: ticks come unevenly, two can see the
+    -- same frame (no movement) and one can be late, so the distance only gives the direction
+    local mx, my = pos.x - S.prevPos.x, pos.y - S.prevPos.y
+    local moved = math.sqrt(mx * mx + my * my)
+    local hspeed = math.min(speed, 200)
+    if moved > 0.02 and moved < (hspeed + 5) * 0.25 then
+      local vx, vy = mx / moved * hspeed, my / moved * hspeed
+      S.vx = S.vx + (vx - S.vx) * math.min(1, dt * 8)
+      S.vy = S.vy + (vy - S.vy) * math.min(1, dt * 8)
+    elseif speed < 0.5 then
+      S.vx, S.vy = 0, 0
+    end
+    local sv = math.sqrt(S.vx * S.vx + S.vy * S.vy)
+    local fl = math.sqrt(fv.x * fv.x + fv.y * fv.y)
+    if sv > 0.7 and fl > 0.1 then
+      S.slipCos = (S.vx * fv.x + S.vy * fv.y) / (sv * fl)
+      S.reversing = S.slipCos < -0.3
+    else
+      S.slipCos, S.reversing = 1, false
+    end
+  end
+  S.prevPos = pos
+  S.onWheels = try("VEHICLE::IS_VEHICLE_ON_ALL_WHEELS", car) ~= false
+  S.frames = S.frames + 1
+  if S.frames % 10 == 1 then S.faded = try("CAM::IS_SCREEN_FADED_OUT") == true end
+
+  local pad = HAS.pad and vh.pad() or nil
+  if S.faded then
+    if S.cam or S.prop then camOff() end
+  else
+    camTick(car, pos, fv, dt, pad, now)
+  end
+
+  if S.skip or not S.on then
+    release(car, now)
+    S.wantUp, S.wantDown = false, false
+    return
+  end
+  gearbox(now, dt, car, pad, speed)
+  if cfg.hud and not S.faded then hud(now) end
+
+  if cfg.perf_log and HAS.perf and S.driveMs - S.perfAt >= 30000 then
+    S.perfAt = S.driveMs
+    local avg, most = vh.perf()
+    vh.log(string.format("%s: %.2f ms a frame on average, %.2f ms at most", TAG, avg or 0, most or 0))
+  end
+end
+
+-- ---- the menu ------------------------------------------------------------------------------------------------------
+
+local STEPS = {
+  gears = 1, bike_gears = 1, spacing = 0.05, top_speed_scale = 0.05, low_gear_torque = 0.1, shift_time = 0.02,
+  engine_braking = 0.25, cam_swing = 0.05, cam_lag = 0.5, cam_distance = 0.25, cam_height = 0.1, cam_fov = 1,
+  hud_scale = 0.05, hud_x = 0.01, hud_y = 0.01,
+}
+local DIM, GOOD, WARN, BAD = 0xFFFFFFA0, 0x6CF08AFF, 0xFFB300FF, 0xFF6B5BFF
+
+local function keep(key, value)
+  if cfg[key] == value then return false end
+  cfg[key] = value
+  local t = vh.store.get("menu", {})
+  if type(t) ~= "table" then t = {} end
+  t[key] = value
+  vh.store.set("menu", t)
+  return true
+end
+
+-- A slider over the setting's whole range. vh.ui.slider snaps the value to its steps every frame, so a value is
+-- only kept when the player moved it, never because the menu was opened.
+local function slider(key, label)
+  local r, step, v = RANGES[key], STEPS[key], cfg[key]
+  local shown = clamp(r[1] + math.floor((v - r[1]) / step + 0.5) * step, r[1], r[2])
+  if math.type(v) == "integer" then shown = math.floor(shown) end
+  local got = vh.ui.slider(label, shown, r[1], r[2], step)
+  if math.abs(got - shown) < step * 0.01 then return false end
+  if math.type(v) == "integer" then got = math.floor(got + 0.5) else got = tonumber(string.format("%.4f", got)) end
+  return keep(key, got)
+end
+
+local function checkbox(key, label)
+  return keep(key, vh.ui.checkbox(label, cfg[key]))
+end
+
+local function section(text)
+  vh.ui.separator()
+  vh.ui.label(text, DIM)
+end
+
+local function statusLines()
+  if S.plugin == nil then return {{"Waiting for ManualGears.asi...", DIM}} end
+  if S.plugin == false then return {{"ManualGears.asi missing: no limiter", BAD}} end
+  local t = {}
+  if S.pluginInfo and (S.pluginInfo.version or 1) < PLUGIN_PROTOCOL then
+    t[#t + 1] = {"ManualGears.asi is old: update it", WARN}
+  end
+  t[#t + 1] = S.capRefused and {"Limiter: can't cap this car", BAD} or {"Limiter: working", GOOD}
+  if cfg.block_buttons then
+    t[#t + 1] = S.hooked and {"Shift buttons hidden from game", GOOD} or {"Shift buttons not hidden (log)", WARN}
+  end
+  return t
+end
+
+-- Two pages, so the window fits on a 16:9 screen: driving (gearbox and feel), and the drift camera and the panel.
+local function menu()
+  local regear = false
+  local open = vh.ui.window(MENU, 0.04, 0.08, 0.27, function()
+    local on = vh.ui.checkbox("Manual gears", S.on)
+    if on ~= S.on then keep("enabled", on) setOn(on) end
+    for _, l in ipairs(statusLines()) do vh.ui.label(l[1], l[2]) end
+    if S.car and S.ready and not S.skip then
+      vh.ui.label(string.format("%s: %d gears, 1st to %d %s", S.name or "This car", S.n,
+        math.floor(toUnits(S.tops[1]) + 0.5), unitName()), DIM)
+    elseif S.car and S.ready then
+      vh.ui.label((S.name or "This vehicle") .. " stays automatic", DIM)
+    end
+    if vh.ui.button(S.page == 1 and "[ Driving ]" or "Driving") then S.page = 1 end
+    vh.ui.same_line()
+    if vh.ui.button(S.page == 2 and "[ Camera, panel ]" or "Camera, panel") then S.page = 2 end
+
+    if S.page == 1 then
+      section("Gearbox")
+      regear = slider("gears", "Gears, cars") or regear
+      regear = slider("bike_gears", "Gears, bikes") or regear
+      regear = slider("spacing", "Gear spread") or regear
+      regear = slider("top_speed_scale", "Gear length") or regear
+      section("Feel")
+      slider("low_gear_torque", "Drift torque")
+      slider("shift_time", "Shift time")
+      slider("engine_braking", "Engine brake")
+      checkbox("lug", "Bog in too high a gear")
+      checkbox("protect_downshift", "Block over-rev downshift")
+      checkbox("block_buttons", "Hide shift buttons from game")
+    else
+      section("Drift camera")
+      if checkbox("drift_cam", "Drift camera") then
+        S.camWait, S.yielded = nil, false
+        if not cfg.drift_cam then camOff() end
+      end
+      if cfg.drift_cam then
+        slider("cam_swing", "Swing")
+        slider("cam_lag", "Swing speed")
+        slider("cam_distance", "Distance")
+        slider("cam_height", "Height")
+        slider("cam_fov", "Field of view")
+      end
+      section("Panel")
+      checkbox("hud", "Gear panel")
+      local mph = vh.ui.checkbox("Speed in mph", cfg.units == "mph")
+      keep("units", mph and "mph" or "kmh")
+      slider("hud_scale", "Size")
+      slider("hud_x", "Across")
+      slider("hud_y", "Down")
+    end
+
+    vh.ui.separator()
+    if vh.ui.button("Reset to config.lua") then
+      vh.store.delete("menu")
+      local was = S.on
+      cfg = loadConfig()
+      S.on = was
+      setOn(cfg.enabled)
+      if not cfg.drift_cam then camOff() end
+      regear = true
+      vh.notify(TAG .. ": back to config.lua's values")
+    end
+    vh.ui.same_line()
+    if vh.ui.button("Close (" .. (cfg.key_menu ~= "" and cfg.key_menu or "Esc") .. ")") then S.closeMenu = true end
+  end)
+  if regear then S.ready = false end  -- the gears are spread again for this car on the next frame
+  if not open or S.closeMenu then
+    S.menuOpen, S.closeMenu = false, false
+    vh.ui.focus(nil)
+  end
+end
+
+local function toggleMenu()
+  if not HAS.ui then return vh.notify(TAG .. ": this ViceHook has no in-game windows (needs 0.12 or newer)") end
+  S.menuOpen = not S.menuOpen
+  vh.ui.focus(S.menuOpen and MENU or nil)
+end
+
+vh.on_frame(function()
+  if S.failed then return end
+  local now = vh.ticks()
+  local dt = S.lastNow and (now - S.lastNow) / 1000 or 1 / 60
+  S.lastNow = now
+  dt = clamp(dt, 0.001, 0.1)
+  local ok, err = pcall(tick, now, dt)
+  if ok and S.menuOpen then ok, err = pcall(menu) end
+  if not ok then
+    S.failed = true
+    pcall(release, S.car, now)
+    pcall(camOff)
+    if S.menuOpen then pcall(vh.ui.focus, nil) end
+    vh.log(TAG .. ": stopped after an error: " .. tostring(err))
+    vh.notify(TAG .. " stopped after an error (see ViceHook.log). Save config.lua to start it again.")
+  end
+end)
+
+-- ---- keys, events --------------------------------------------------------------------------------------------------
+
+-- Virtual-key codes for the key names vh.hotkey takes, for vh.input_claim (which says who else uses a key).
+local function vkOf(name)
+  name = name:upper()
+  local f = name:match("^F(%d+)$")
+  if f and tonumber(f) >= 1 and tonumber(f) <= 24 then return 0x6F + tonumber(f) end
+  if name:match("^%u$") or name:match("^%d$") then return name:byte() end
+  local np = name:match("^NUMPAD(%d)$")
+  if np then return 0x60 + tonumber(np) end
+  local hex = name:match("^0[xX](%x+)$")
+  if hex then return tonumber(hex, 16) end
+  return ({PAGEUP = 0x21, PAGEDOWN = 0x22, END = 0x23, HOME = 0x24, INSERT = 0x2D, DELETE = 0x2E, SPACE = 0x20,
+    TAB = 0x09, LEFT = 0x25, UP = 0x26, RIGHT = 0x27, DOWN = 0x28})[name]
+end
+
+-- Says which keys and buttons the mod uses, for ViceMenu's Keys in use page; ViceHook.log names any other mod or
+-- plugin using the same one. Given back on unload, so a reload doesn't clash with itself.
+local claims = {}
+local function claim(code, label)
+  if not (HAS.claim and code) then return end
+  local ok, id = pcall(vh.input_claim, {code}, label)
+  if ok and id then claims[#claims + 1] = id end
+end
+
+local function bind(key, label, fn)
+  if type(key) ~= "string" or key == "" then return end
+  local ok, err = pcall(vh.hotkey, key, fn)
+  if not ok then
+    vh.log(TAG .. ": can't use key " .. key .. ": " .. tostring(err))
+    return
+  end
+  claim(vkOf(key), label)
+end
+bind(cfg.key_up, "shift up", function() S.wantUp = true end)
+bind(cfg.key_down, "shift down", function() S.wantDown = true end)
+bind(cfg.key_menu, "menu", toggleMenu)
+bind(cfg.key_toggle, "on/off", function() keep("enabled", not S.on) setOn(not S.on) end)
+if cfg.pad_up ~= "" then claim(PAD_VK[cfg.pad_up], "shift up") end
+if cfg.pad_down ~= "" then claim(PAD_VK[cfg.pad_down], "shift down") end
+
+vh.on("menu_opened", function() S.viceMenu = true end)
+vh.on("menu_closed", function() S.viceMenu = false end)
+vh.on("manualgears:plugin", function(_, v)
+  local first = S.plugin ~= true
+  local info = type(v) == "table" and v or {}
+  S.plugin, S.pluginInfo, S.hooked = true, info, info.hooked == true
+  if first then
+    local build = type(info.build) == "string" and " " .. info.build or ""
+    vh.log(TAG .. ": ManualGears.asi" .. build .. " is there" ..
+      (S.hooked and ", the shift buttons are kept from the game" or ""))
+    if (tonumber(info.version) or 1) < PLUGIN_PROTOCOL then
+      vh.log(TAG .. ": ManualGears.asi is older than this script: copy in the one from the same release")
+    end
+  end
+end)
+vh.on("manualgears:cap_refused", function() S.capRefused = true end)
+vh.on_unload(function()
+  local cam = S.cam
+  local ok, clean = pcall(camOff)
+  -- a reload can refuse natives here: what's left goes at the next start
+  if not (ok and clean) then vh.keep("leftovers", {cam = cam or false}) end
+  pcall(release, S.car)
+  if S.menuOpen then pcall(vh.ui.focus, nil) end
+  for _, id in ipairs(claims) do pcall(vh.input_release, id) end
+end)
+S.leftovers = true
+S.helloAt, S.hellos = vh.ticks(), 0
+vh.emit("manualgears:hello", {})
+
+vh.log(string.format("%s %s loaded: %s, %d gears (bikes %d), %s up / %s down, %s opens the menu", TAG, VERSION,
+  S.on and "manual" or "automatic", cfg.gears, cfg.bike_gears, PAD_NAME[cfg.pad_up] or "no button",
+  PAD_NAME[cfg.pad_down] or "no button", cfg.key_menu ~= "" and cfg.key_menu or "no key"))

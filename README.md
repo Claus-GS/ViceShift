@@ -1,0 +1,151 @@
+# Manual Gears
+
+A Forza-style **sequential manual gearbox** and a **drift chase camera** for GTA VI story mode on PC, as a
+[ViceHook](https://github.com/0x000NULL/vicehook) mod.
+
+Circle shifts up, Square shifts down. Each gear has a real rev limiter: on it the car gains no more speed, and the
+game's own physics are otherwise left alone, so slides and drifts behave as they should. Short gears pull harder than
+the game's automatic would, so you can hold 2nd or 3rd and keep the rear wheels spinning through a drift. The drift
+camera swings out with the slide, like the chase cams in Assetto Corsa or Forza.
+
+- Real rev limiter through the car's own physics speed cap. Nothing ever sets the car's speed.
+- Refuses a downshift that would over-rev (the gear flashes red), or lets it engine-brake you down to the limit.
+- Too high a gear bogs; each shift has a short gap in drive, as a real one does.
+- Circle and Square are kept from the game while you drive in manual, so they don't flash the headlights or open the
+  door. Menus, the phone and the pause menu get them back.
+- Gear panel with a rev bar that blinks at the limiter, in km/h or mph.
+- In-game menu (F12) for everything, kept between sessions.
+- Cars get 6 gears and motorbikes and quads 5, or set your own per model. Bicycles, boats, aircraft, trains and EVs
+  stay automatic.
+- About 0.3 ms a frame.
+
+## Requirements
+
+- GTA VI (PC build 1.0.2.1) under a runner that ViceHook supports: VODKA, larp, VIctory or darner.
+- [ViceHook](https://github.com/0x000NULL/vicehook/releases) **0.24.0 or newer**, with `ViceLua.asi` (installed by
+  ViceHook's `install.bat`) or ViceMenu.
+- Hiding Circle and Square from the game needs a runner that reads the pad through SDL 3 (VODKA and larp do). On
+  other runners everything else works, and those buttons still do their usual job as well.
+
+## Install
+
+Close the game first.
+
+**With ViceHook's installer** (recommended): download `ManualGears-<version>.zip` from
+[Releases](../../releases), then from a command prompt in ViceHook's folder:
+
+```
+install.bat -Mod path\to\ManualGears-1.3.0.zip
+```
+
+It installs into every mods folder it finds, and `install.bat -RemoveMod manual-gears` takes it out again. An
+update keeps what you set in the menu; `config.lua` is replaced, so copy any edits you made to it first.
+
+**By hand:** open the zip and copy
+
+- `asi\ManualGears.asi` into the mods folder, the one with `ViceHook.dll` in it (for VODKA, `mods` next to
+  `vodka.exe`);
+- the `scripts\manual-gears` folder into that mods folder's `scripts` folder, so you end up with
+  `mods\scripts\manual-gears\main.lua`.
+
+Start the game. `ViceHook.log` in the mods folder should say, within a few seconds:
+
+```
+ManualGears.asi: 1.3.0 loaded, under ViceHook 0.24.0
+ManualGears.asi: the shift buttons are kept from the game while manual is on (...)
+Manual Gears 1.3.0 loaded: manual, 6 gears (bikes 5), Circle up / Square down, F12 opens the menu
+Manual Gears: ManualGears.asi 1.3.0 is there, the shift buttons are kept from the game
+```
+
+## Controls
+
+| Pad | Keyboard | |
+|---|---|---|
+| Circle (Xbox B) | Page Up | Shift up |
+| Square (Xbox X) | Page Down | Shift down |
+| | F12 | Menu: on/off and every setting |
+| Right stick | | Look around (drift camera) |
+
+All of these can be changed in `config.lua`. The headlights stay on your runner's own key (H under VODKA).
+
+## The menu
+
+F12 opens it; Up/Down and Left/Right (or the d-pad and the mouse) work it; F12, Esc or Circle closes it. What you
+change there is kept and survives updates. **Reset to config.lua** drops it again.
+
+- **Top:** manual on/off, whether the plugin's limiter and button hiding are working, and this car's gears.
+- **Driving:** gears for cars and bikes, gear spread (lower = shorter, punchier low gears), gear length, drift
+  torque, shift time, engine braking, the bog, over-rev protection, hiding the shift buttons.
+- **Camera, panel:** the drift camera (swing, swing speed, distance, height, field of view), and the gear panel
+  (on/off, mph, size, position).
+
+## Settings file
+
+`scripts\manual-gears\config.lua` holds the starting values, with a comment on each. It also has what the menu
+doesn't: gears per model (`gears_by_model = { banshee = 7 }`, by the names ViceHook.log gives as you get in),
+models to leave automatic (`skip_models`), which pad buttons and keys to use, and `power` (more engine on top).
+Save it while the game runs and the mod reloads.
+
+## How it works
+
+GTA VI has no native for its gearbox, and its driving ignores a script's control blocks and any engine power below
+normal. So Manual Gears simulates the gearbox on top of the game's automatic and enforces it through the one thing
+the physics does obey: the car's own speed cap, which ViceHook can set per car. Each frame the Lua mod works out
+the cap for the gear, the revs and what you're doing, and the small native plugin `ManualGears.asi` applies it. The
+plugin also filters Circle and Square out of what the game reads from the pad, after ViceHook's own hook, so ViceHook
+and the mod still see them.
+
+The drift camera is made once and then never touched: a camera a script moves every frame makes the game treat every
+frame as a cut, and the picture goes grainy under DLSS. Instead it rides on a small hidden prop that the mod moves
+round the car.
+
+[docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) has the details, for anyone building on it.
+
+## Known limits
+
+- **The engine sound, and the game's own gear changes underneath, are still the game's.** The game's automatic
+  keeps shifting under the simulated gearbox, so the engine note doesn't follow your gear, and now and then you can
+  feel the game's own shift as a short dip in drive.
+- **The drift camera doesn't avoid walls**, so it can clip through them in tight spots.
+- **Story mode only.**
+
+## If something's off
+
+| You see | It means |
+|---|---|
+| The menu says *ManualGears.asi missing: no limiter* | `ManualGears.asi` isn't next to `ViceHook.dll`, or ViceHook is older than 0.24.0. The gears still shift, but nothing limits the speed. |
+| *Shift buttons not hidden* | ViceHook.log says why. Usually the runner doesn't read the pad through SDL 3. |
+| *Limiter: can't cap this car* | ViceHook couldn't set that car's speed cap. ViceHook.log says why. |
+| *ManualGears.asi is old* | Copy in the `ManualGears.asi` from the same release as the scripts. |
+| The mod stopped | ViceHook.log has the error. Save `config.lua` (or reload Lua mods) to start it again. |
+| Another mod uses F12 | ViceHook.log names it. Set `key_menu` in `config.lua` to a free key (`PAGEUP`, `F13`...). |
+
+When reporting a problem, please include the `Manual Gears` and `ManualGears.asi` lines from `ViceHook.log`, your
+ViceHook version and your runner.
+
+## Building from source
+
+On Linux, WSL or MSYS2, with Lua 5.4, luacheck, MinGW-w64 and zip:
+
+```
+scripts/build.sh
+```
+
+It checks the versions agree, lints, runs the offline tests (`lua5.4 tools/test.lua`, no game needed, using
+ViceHook's stand-in game) and the plugin's hook test, builds `ManualGears.asi`, and writes
+`dist/ManualGears-<version>.zip`. GitHub Actions runs the same on every push, and makes the release for a `v*` tag.
+
+The plugin is one file, `plugin/ManualGears.cpp`, with no dependencies beyond Windows. Releases are built with
+MinGW-w64; MSVC is untested but should work with `cl /std:c++17 /O2 /LD /EHsc plugin\ManualGears.cpp
+/Fe:ManualGears.asi`.
+
+## Credits
+
+Made by Claus. Built on [ViceHook](https://github.com/0x000NULL/vicehook) by Ethan Aldrich, whose per-car speed cap
+makes the limiter possible.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). Third-party material in the repository is listed in [NOTICE.md](NOTICE.md).
+
+Manual Gears is a fan-made mod, not made by, endorsed by or affiliated with Rockstar Games or Take-Two Interactive.

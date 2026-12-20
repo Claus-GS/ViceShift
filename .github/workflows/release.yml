@@ -1,0 +1,41 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q lua5.4 lua-check g++-mingw-w64-x86-64 binutils-mingw-w64-x86-64 zip
+      - name: Build, lint and test
+        run: scripts/build.sh
+      - name: The tag matches the version
+        run: |
+          v=$(sed -n 's/^version *= *\([0-9.]*\).*/\1/p' mod/manifest.ini)
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME, manifest $v"; exit 1; }
+      - name: Release notes from CHANGELOG.md
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          awk -v v="$v" '$0 ~ "^## " v {on=1; next} /^## / {on=0} on' CHANGELOG.md > build/notes.md
+          {
+            echo
+            echo "**Install:** close the game, then \`install.bat -Mod ManualGears-$v.zip\` from ViceHook's folder."
+            echo "Or by hand: \`asi\\ManualGears.asi\` and \`scripts\\manual-gears\` into the mods folder beside"
+            echo "\`ViceHook.dll\`. Needs ViceHook 0.24.0 or newer."
+          } >> build/notes.md
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          gh release create "$GITHUB_REF_NAME" "dist/ManualGears-$v.zip" "dist/ManualGears-$v.zip.sha256" \
+            --title "Manual Gears $v" --notes-file build/notes.md

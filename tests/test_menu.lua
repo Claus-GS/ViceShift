@@ -1,0 +1,129 @@
+-- The F12 menu: it fits on the screen, opening it changes nothing, its changes are kept, and Reset goes back.
+local H = dofile("tests/support/sim.lua")
+
+local function open(w)
+  fake.press("F12")
+  w.step(2, 1)
+end
+
+local function onScreen(what)
+  for _, d in ipairs(fake.draws) do
+    if d.y == nil then goto continue end
+    local bottom = d.kind == "text" and d.y + d.size or (d.h and d.y + d.h) or d.y
+    ok(bottom <= 1.0005, what .. ": drawn below the screen at y " .. bottom .. " (" .. tostring(d.text) .. ")")
+    ::continue::
+  end
+end
+
+test("the menu fits on a 16:9 screen on both pages, with the drift camera's sliders showing", function()
+  local w = H.sim({config = H.with({drift_cam = true})})
+  fake.enter(w.car)
+  w.step(10, 1)
+  open(w)
+  ok(w.label("Manual gears"), "drawn")
+  ok(w.label("Limiter: working"), "plugin status")
+  ok(w.has("banshee: 6 gears, 1st to"), "this car's line")
+  onScreen("driving page")
+  fake.mouse_state = nil
+  -- the second page: by the keyboard, down to its button and Enter
+  local b = w.text(function(d) return d.text == "Camera, panel" end)
+  ok(b, "page button")
+  fake.mouse_state = {x = b.x + 0.01, y = b.y + 0.005, left = false, inside = true}
+  w.step(1, 1)
+  fake.mouse_state.left = true
+  w.step(1, 1)
+  fake.mouse_state.left = false
+  w.step(2, 1)
+  ok(w.label("Field of view"), "camera page shows")
+  onScreen("camera page")
+end)
+
+test("opening and closing the menu changes no setting, even ones off the sliders' steps", function()
+  local w = H.sim({config = H.with({spacing = 0.73, cam_fov = 61.5, gears = 9})})
+  fake.enter(w.car)
+  w.step(10, 1)
+  open(w)
+  w.step(10, 1)
+  fake.press("F12")
+  w.step(2, 1)
+  eq(w.store():find('"menu"', 1, true), nil, "nothing kept: " .. w.store())
+  ok(w.logged("banshee, car, 9 gears"), "nine gears still")
+end)
+
+test("the checkbox turns manual off and on, and it's kept", function()
+  local w = H.sim()
+  fake.enter(w.car)
+  w.step(10, 1)
+  open(w)
+  fake.key("RETURN", true) w.step(1, 1) fake.key("RETURN", false) w.step(2, 1)
+  ok(fake.noted("Manual gears OFF"), "turned off from the menu")
+  eq(w.st.cap, 0, "no cap when off")
+  eq(w.st.hide, 0, "buttons back when off")
+  ok(w.store():find('"enabled":false', 1, true), "kept: " .. w.store())
+  fake.reload()
+  w.step(3, 1)
+  eq(w.st.cap, 0, "still off after a reload")
+end)
+
+test("a slider moved in the menu is kept, rounded, and regears the car", function()
+  local w = H.sim()
+  fake.enter(w.car)
+  w.step(10, 1)
+  open(w)
+  for _ = 1, 30 do  -- down to "Gears, cars"
+    fake.key("DOWN", true) w.step(1, 1) fake.key("DOWN", false) w.step(1, 1)
+    if w.store():find("gears", 1, true) then break end
+    fake.key("RIGHT", true) w.step(1, 1) fake.key("RIGHT", false) w.step(1, 1)
+    if w.store():find('"gears":7', 1, true) then break end
+    fake.key("LEFT", true) w.step(1, 1) fake.key("LEFT", false) w.step(1, 1)
+  end
+  ok(w.store():find('"gears":7', 1, true), "seven kept: " .. w.store())
+  w.step(3, 1)
+  ok(w.logged("banshee, car, 7 gears"), "regeared")
+end)
+
+test("Reset to config.lua drops the menu's values", function()
+  local w = H.sim({store = '{"menu":{"gears":8,"drift_cam":true}}'})
+  fake.enter(w.car)
+  w.step(10, 1)
+  ok(w.logged("8 gears"), "menu's value on")
+  open(w)
+  local b = w.label("Reset to config.lua")
+  ok(b, "the button")
+  fake.mouse_state = {x = b.x + 0.01, y = b.y + 0.005, left = false, inside = true}
+  w.step(1, 1)
+  fake.mouse_state.left = true
+  w.step(1, 1)
+  fake.mouse_state.left = false
+  w.step(3, 1)
+  ok(fake.noted("back to config.lua's values"), "said")
+  eq(w.store():find('"gears":8', 1, true), nil, "menu values gone: " .. w.store())
+  ok(w.logged("banshee, car, 6 gears"), "six again")
+  eq(w.st.rendering, nil, "drift camera off again")
+end)
+
+test("the menu's keys don't shift, and the pad's Circle backs out of it", function()
+  local w = H.sim()
+  fake.enter(w.car)
+  w.step(60 * 4, 1)
+  open(w)
+  w.press("b")
+  eq(w.gear(), "1", "no shift while the menu is open")
+  w.step(2, 1)
+  eq(w.label("Manual gears"), nil, "closed")
+  eq(w.st.hide, 6, "buttons hidden again once it closed")
+end)
+
+test("the keys and buttons are claimed, and given back on a reload, so a reload doesn't clash with itself", function()
+  local w = H.sim()
+  w.step(2)
+  local labels = {}
+  for _, c in pairs(fake.key_claims) do labels[#labels + 1] = c.keys .. " " .. c.label end
+  table.sort(labels)
+  eq(table.concat(labels, ", "), "123 menu, 196 shift up, 197 shift down, 33 shift up, 34 shift down", "claims")
+  fake.reload()
+  w.step(2)
+  local n = 0
+  for _ in pairs(fake.key_claims) do n = n + 1 end
+  eq(n, 5, "the old run's claims went with it")
+end)
