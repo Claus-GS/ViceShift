@@ -75,6 +75,7 @@ function C.world(H, opts)
     return i ~= nil and (c == i.to or c == i.from) and g.T < i.t0 + i.dur
   end
   N["CAM::GET_FINAL_RENDERED_CAM_COORD"] = function() return g.last or {x = 0, y = 0, z = 0} end
+  N["CAM::GET_FINAL_RENDERED_CAM_ROT"] = function() return g.lastRot or {x = 0, y = 0, z = 0} end  -- (radians here)
   N["ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND"] = function() return st.ride or 0.45 end
   N["ENTITY::GET_ENTITY_ROTATION"] = function() return {x = st.pitch, y = st.roll, z = 0} end
 
@@ -99,6 +100,7 @@ function C.world(H, opts)
       g.seen[#g.seen + 1] = {t = g.T, yaw = math.deg(math.atan(dy, dx)), h = at.z - car.pos.z, d = d,
         tilt = math.deg(math.atan(at.z - car.pos.z - aimZ, d)), frame = g.frames}
       g.last = at
+      g.lastRot = {x = -math.atan(at.z - car.pos.z - aimZ, d), y = 0, z = math.atan(dy, dx)}
     end
   end
 
