@@ -235,7 +235,8 @@ local S = {
   cutUntil = 0, shiftSpeed = 0, limiting = false, limCap = nil, accRef = 4.0, accS = 0, prevSpeed = nil,
   speed = 0, rpm = 0.13, reversing = false, slipCos = 1, onWheels = true, vx = 0, vy = 0, tvx = 0, tvy = 0,
   prevPos = nil, lastNow = nil, frames = 0, faded = false,
-  clock = nil, frameMs = 1000 / 60, clockBy = 1, clockN = 0, clockOff = 0,  -- the frame clock (frameClock)
+  clock = nil, frameMs = 1000 / 60, clockBy = 1, clockSaid = 0,  -- the frame clock (frameClock)
+  clockSums = {n = 0, ticks = 0, ft = 0, ftN = 0, gm = 0, gmN = 0},
   padUp = false, padDown = false, wantUp = false, wantDown = false, wantBest = false,
   flash = nil, flashUntil = 0,
   viceMenu = false, menuOpen = false, failed = false,
@@ -1591,44 +1592,47 @@ end
 
 -- The frame clock. vh.ticks() moves in steps of Windows' clock (15.6 ms), so by it a 23 ms frame is 15, 16, 31 or
 -- 32 ms long: too rough to time a camera's blends by, or to work out a turning speed. The game's own frame time is
--- exact, so the clock (S.clock, ms) goes by that, held to within the step vh.ticks() can be out by: a frame the mod
--- didn't see or a pause can't make it wander. Should the game's frame time not be there, or not agree with
--- vh.ticks() (held back on more than a quarter of 240 frames), the clock goes by the game's timer (whole ms)
--- instead, and failing that by vh.ticks() alone: rougher, never wrong. Returns the frame's length in seconds;
--- S.frameMs is the usual frame's length (frames far from it count for little: one long frame isn't a trend).
+-- exact, and it is the time the game's blends run on, so the clock (S.clock, ms) is the sum of those. Only spans of
+-- it are used, so it needn't agree with vh.ticks() to the millisecond: it is checked against it over every 240
+-- frames instead. A source that isn't there, or is over 8 % out over those frames, isn't used for the next 240:
+-- then the game's timer (whole ms) is, and failing that vh.ticks() alone: rougher, never wrong. A frame that
+-- vh.ticks() says took far longer or shorter than the source does (a frame the mod didn't see, a hitch) is taken
+-- from vh.ticks(). Returns the frame's length in seconds; S.frameMs is the usual frame's length (frames far from it
+-- count for little: one long frame isn't a trend).
 local CLOCK_BY = {"the game's frame time", "the game's timer", "ViceHook's clock"}
 local function frameClock(now)
-  local ms = S.lastNow and now - S.lastNow or 1000 / 60
+  local step = S.lastNow and now - S.lastNow or 1000 / 60
   S.lastNow = now
-  local by, miss = S.clockBy, false
+  local ft = try("MISC::GET_FRAME_TIME")
+  ft = type(ft) == "number" and ft == ft and ft * 1000 or nil
   local gt = HAS.game_time and vh.game_time() or nil
   local gms = type(gt) == "number" and type(S.lastGt) == "number" and gt - S.lastGt or nil
-  S.lastGt, S.gameMs = gt, gms
-  if by == 1 then
-    local ft = try("MISC::GET_FRAME_TIME")
-    S.frameTime = type(ft) == "number" and ft == ft and ft * 1000 or nil
-    if S.frameTime and S.frameTime > 2 and S.frameTime < 250 then ms = S.frameTime else miss = true end
-  elseif by == 2 then
-    if gms and gms > 2 and gms < 250 then ms = gms else miss = true end
-  end
-  local was = S.clock
-  local want = (was or now) + ms
-  S.clock = clamp(want, now - 4, now + 16)
-  if by < 3 and was and gms ~= 0 then  -- (the game's timer stands still in the pause menu: nothing to judge by)
-    S.clockN = S.clockN + 1
-    if miss or S.clock ~= want then S.clockOff = S.clockOff + 1 end
-    if S.clockN >= 240 then
-      if S.clockOff > 60 then
-        S.clockBy = by + 1
-        vh.log(TAG .. ": " .. CLOCK_BY[by] .. " doesn't keep time here: the camera goes by " .. CLOCK_BY[by + 1])
+  S.lastGt, S.frameTime, S.gameMs = gt, ft, gms
+  if ft and (ft <= 2 or ft >= 250) then ft = nil end
+  if gms ~= 0 then  -- (the game's timer stands still in the pause menu: nothing to judge by)
+    if gms and (gms <= 2 or gms >= 250) then gms = nil end
+    local w = S.clockSums
+    w.n, w.ticks = w.n + 1, w.ticks + step
+    if ft then w.ft, w.ftN = w.ft + ft, w.ftN + 1 end
+    if gms then w.gm, w.gmN = w.gm + gms, w.gmN + 1 end
+    if w.n >= 240 then
+      local function keepsTime(sum, n) return n >= w.n * 0.9 and math.abs(sum - w.ticks) < w.ticks * 0.08 end
+      local by = keepsTime(w.ft, w.ftN) and 1 or (keepsTime(w.gm, w.gmN) and 2 or 3)
+      if by ~= S.clockBy and S.clockSaid < 4 then
+        S.clockSaid = S.clockSaid + 1
+        vh.log(TAG .. ": " .. CLOCK_BY[S.clockBy] .. (by > S.clockBy and " doesn't keep time here" or
+          " isn't needed") .. ": the camera goes by " .. CLOCK_BY[by])
       end
-      S.clockN, S.clockOff = 0, 0
+      S.clockBy = by
+      S.clockSums = {n = 0, ticks = 0, ft = 0, ftN = 0, gm = 0, gmN = 0}
     end
   end
-  if was then ms = S.clock - was end
-  S.frameMs = S.frameMs + (clamp(ms, S.frameMs * 0.85, S.frameMs * 1.15) - S.frameMs) * 0.2
-  S.frameMs = clamp(S.frameMs, 5, 60)
-  return clamp(ms / 1000, 0.001, 0.1)
+  local ms = S.clockBy == 1 and ft or (S.clockBy == 2 and gms) or step
+  if math.abs(ms - step) > 24 then ms = step end
+  ms = clamp(ms, 1, 100)
+  S.clock = (S.clock or now) + ms
+  S.frameMs = clamp(S.frameMs + (clamp(ms, S.frameMs * 0.85, S.frameMs * 1.15) - S.frameMs) * 0.2, 5, 60)
+  return ms / 1000
 end
 
 vh.on_frame(function()

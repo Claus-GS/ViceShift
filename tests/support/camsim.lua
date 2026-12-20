@@ -14,7 +14,8 @@ local function wrapDeg(a) return (a + 180) % 360 - 180 end
 
 -- H: tests/support/sim.lua. opts: the sim's, and frame (ms, 23.4), jitter (0.04: each frame up to 4 % off),
 -- quantum (ms the mod's clock steps in, 15.625; 0: exact), skip (the chance a frame takes twice as long, 0.01),
--- wander (0: the frame time drifts up and down by this share every 4.4 s), noFrameTime (GET_FRAME_TIME gives 0).
+-- wander (0: the frame time drifts up and down by this share every 4.4 s), noFrameTime (GET_FRAME_TIME gives 0),
+-- frameTimeScale (1: GET_FRAME_TIME is this many times the truth).
 function C.world(H, opts)
   opts = opts or {}
   local w = H.sim(opts)
@@ -28,7 +29,9 @@ function C.world(H, opts)
     return g.seed / 2147483648
   end
   g.rnd = rnd
-  N["MISC::GET_FRAME_TIME"] = function() return opts.noFrameTime and 0 or g.lastFt / 1000 end
+  N["MISC::GET_FRAME_TIME"] = function()
+    return opts.noFrameTime and 0 or g.lastFt / 1000 * (opts.frameTimeScale or 1)
+  end
   N["MISC::GET_FRAME_COUNT"] = function() return g.frames end
   N["MISC::GET_GAME_TIMER"] = function() return math.floor(g.T) end
   N["CAM::POINT_CAM_AT_ENTITY"] = function(c, _, off) g.aim[c] = off.z end

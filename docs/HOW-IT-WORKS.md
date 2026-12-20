@@ -114,9 +114,9 @@ degrees off the circle round the car), and the next is asked for on the frame ne
 
 **The frame clock.** That needs the game's time to a millisecond or two, and `vh.ticks()` moves in steps of Windows'
 clock: 15.6 ms, so by it a 23 ms frame is 15, 16, 31 or 32 ms long. `frameClock` adds up the game's own frame time
-(`GET_FRAME_TIME`) instead, held to within the step `vh.ticks()` can be out by. If the frame time isn't there or
-doesn't agree with `vh.ticks()`, it goes by the game's timer (whole milliseconds), and failing that by `vh.ticks()`
-alone; ViceHook.log says when. The mod's speeds, the spring and the nose's turning rate all run on this clock too.
+(`GET_FRAME_TIME`) instead, and checks the sum against `vh.ticks()` over every 240 frames. If the frame time isn't
+there or is over 8 % out, it goes by the game's timer (whole milliseconds), and failing that by `vh.ticks()` alone;
+ViceHook.log says when. The mod's speeds, the spring and the nose's turning rate all run on this clock too.
 
 **The same view on every car.** Three things used to differ from car to car, and no longer do:
 

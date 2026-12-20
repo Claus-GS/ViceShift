@@ -6,14 +6,14 @@ local C = dofile("tests/support/camsim.lua")
 
 -- Drives DRIVE for FRAMES frames. Returns the world and how uneven the view's turning was (the rms and the 95th
 -- percentile of each frame's turn against the frames round it, as shares) and the shake of its height (m).
-local function drive(opts, how, frames)
+local function drive(opts, how, frames, warm)
   fake.reset()
   opts.config = opts.config or H.with({drift_cam = true})
   local g = C.world(H, opts)
   fake.enter(g.car)
   for _ = 1, frames or 900 do g.frame(how) end
-  local _, p95, n, _, rms = g.uneven(130)
-  local shake = g.shake(130)
+  local _, p95, n, _, rms = g.uneven(warm or 130)
+  local shake = g.shake(warm or 130)
   return g, rms, p95, n, shake
 end
 
@@ -66,6 +66,12 @@ test("without the game's frame time the blends go by the game's timer, and are s
   local g, rms, p95 = drive({noFrameTime = true}, C.circle(8, 9, 30))
   ok(g.w.logged("the game's frame time doesn't keep time here: the camera goes by the game's timer"), "logged")
   ok(not g.w.logged("the game's timer doesn't keep time here"), "the timer is kept to")
+  ok(rms < 0.12 and p95 < 0.2, string.format("rms %.3f, p95 %.3f", rms, p95))
+end)
+
+test("a frame time that runs slow or fast is found out within 240 frames, and the timer is used instead", function()
+  local g, rms, p95 = drive({frameTimeScale = 0.7}, C.circle(8, 9, 30), 900, 300)
+  ok(g.w.logged("the game's frame time doesn't keep time here: the camera goes by the game's timer"), "logged")
   ok(rms < 0.12 and p95 < 0.2, string.format("rms %.3f, p95 %.3f", rms, p95))
 end)
 
