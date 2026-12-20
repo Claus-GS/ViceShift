@@ -415,11 +415,12 @@ local function spring(y, v, target, k, dt)
   return wrap(target + (x + c * dt) * e), (v - k * c * dt) * e
 end
 
--- Where a camera sits to look along YAW (world radians): an offset in the world's axes, or, where the game reads it
--- in the car's axes (R.carAxes), the same place for a car whose nose points along NOSE.
-local function ringOffset(yaw, nose)
+-- Where a camera sits to look along YAW (world radians): an offset in the world's axes, or with REL (the camera rides
+-- turning with the car, or the game reads every offset that way: R.carAxes), the same place in the axes of a car
+-- whose nose points along NOSE. The second value is that REL, for ATTACH_CAM_TO_ENTITY's isRelative.
+local function ringOffset(yaw, nose, rel)
   local d, h = cfg.cam_distance, cfg.cam_height
-  if S.ring and S.ring.carAxes then
+  if rel or (S.ring and S.ring.carAxes) then
     local phi = wrap(yaw - nose)
     return {x = d * math.sin(phi), y = -d * math.cos(phi), z = h}, true
   end
@@ -449,11 +450,13 @@ local function ringShowing()
 end
 
 -- Returns true when a blend started this tick. YAW is where to look from; NOSE the car's heading now and NOSE_END
--- at the blend's end; REST, that the camera may stay where it is; FRAME_MS, how long a frame takes.
-local function blendTick(car, yaw, nose, noseEnd, now, rest, frameMs)
+-- at the blend's end; REST, that the camera may stay where it is; FRAME_MS, how long a frame takes; RIGID, that the
+-- camera rides turning with the car (its offset in the car's axes) rather than steady in the world; CUT, a cut to
+-- the new place instead of a blend (looking behind and back, as the game's own camera does).
+local function blendTick(car, yaw, nose, noseEnd, now, rest, frameMs, rigid, cut)
   local R = S.ring
   if not R then
-    local off, rel = ringOffset(yaw, nose)
+    local off, rel = ringOffset(yaw, nose, rigid)
     local c1 = ringCam(car, off, rel, true)
     local c2 = c1 and ringCam(car, off, rel, false)
     if not c2 then
@@ -464,23 +467,34 @@ local function blendTick(car, yaw, nose, noseEnd, now, rest, frameMs)
       return false
     end
     try("CAM::RENDER_SCRIPT_CAMS", true, false, 0, true, false, 0)
-    S.ring = {cams = {c1, c2}, yaw = {yaw, yaw}, phi = {wrap(yaw - nose), wrap(yaw - nose)}, active = 1,
-      busyUntil = 0, d = cfg.cam_distance, h = cfg.cam_height, carAxes = false, checks = 0}
+    S.ring = {cams = {c1, c2}, yaw = {yaw, yaw}, phi = {wrap(yaw - nose), wrap(yaw - nose)}, rel = {rel, rel},
+      active = 1, busyUntil = 0, d = cfg.cam_distance, h = cfg.cam_height, carAxes = false, checks = 0}
     S.cam, S.camFov, S.camCheckAt = c1, cfg.cam_fov, now + 1500
     vh.log(TAG .. ": drift camera on")
     return false
   end
-  if now < R.busyUntil - frameMs then return false end  -- the next blend starts a frame before this one ends
+  if not cut and now < R.busyUntil - frameMs then return false end  -- the next blend starts a frame before this ends
   local a = R.active
   local changed = R.d ~= cfg.cam_distance or R.h ~= cfg.cam_height
-  local apart = R.carAxes and wrap(wrap(yaw - noseEnd) - R.phi[a]) or wrap(yaw - R.yaw[a])
-  if rest and math.abs(apart) < REST and not changed then return false end
+  local off, rel = ringOffset(yaw, noseEnd, rigid)
+  local apart
+  if rel ~= R.rel[a] then
+    apart = math.huge  -- from riding with the car to steady in the world, or back: a blend
+  elseif rel then
+    apart = wrap(wrap(yaw - noseEnd) - R.phi[a])
+  else
+    apart = wrap(yaw - R.yaw[a])
+  end
+  if rest and math.abs(apart) < REST and not changed and not cut then return false end
   local b = 3 - a
-  local off, rel = ringOffset(yaw, noseEnd)
   try("CAM::ATTACH_CAM_TO_ENTITY", R.cams[b], car, off, rel)
-  try("CAM::SET_CAM_ACTIVE_WITH_INTERP", R.cams[b], R.cams[a], BLEND_MS, 0, 0)
-  R.yaw[b], R.phi[b], R.active = yaw, wrap(yaw - noseEnd), b
-  R.busyUntil, R.d, R.h = now + BLEND_MS, cfg.cam_distance, cfg.cam_height
+  if cut then
+    try("CAM::SET_CAM_ACTIVE", R.cams[b], true)
+  else
+    try("CAM::SET_CAM_ACTIVE_WITH_INTERP", R.cams[b], R.cams[a], BLEND_MS, 0, 0)
+  end
+  R.yaw[b], R.phi[b], R.rel[b], R.active = yaw, wrap(yaw - noseEnd), rel, b
+  R.busyUntil, R.d, R.h = cut and now or now + BLEND_MS, cfg.cam_distance, cfg.cam_height
   S.cam = R.cams[b]
   return true
 end
@@ -489,9 +503,9 @@ end
 -- camera's place says which; in the car's axes, the ring goes over to those.
 local function ringAxesCheck(pos, nose)
   local R = S.ring
-  if not R or R.carAxes or R.checked or R.checks > 20 then return end
+  if not R or R.carAxes or R.checked or R.checks > 20 or R.rel[R.active] then return end
   local a = R.active
-  local w = ringOffset(R.yaw[a], nose)
+  local w = ringOffset(R.yaw[a], nose, false)
   -- the same numbers read in the car's axes (x right, y ahead)
   local sn, cn = math.sin(nose), math.cos(nose)
   local cx, cy = w.x * sn + w.y * cn, -w.x * cn + w.y * sn
@@ -539,17 +553,17 @@ local function camRecord(now, dt, pos, fx, fy, L, moved, rx, angles)
 end
 
 -- Where the drift camera looks along, from the car's nose and its travel (VX, VY): behind where the car is going in
--- a slide. The swing fades in with speed, so at a crawl the camera stays behind the nose as the game's own does
--- (the travel is no guide there), and fades out over a wide band as the car turns past sideways (a spin, or backing
--- up), so the aim never jumps. The same for every car. Also returns how much of the swing applies (0 to 1, by speed).
+-- a slide. The swing fades in with speed, so at a crawl the camera stays behind the nose (the travel is no guide
+-- there), and fades out over a wide band as the car turns past sideways (a spin, or backing up), so the aim never
+-- jumps. The same for every car. Also returns the slide angle (radians, 0 at a crawl).
 local function swingTarget(nose, vx, vy)
   local v = math.sqrt(vx * vx + vy * vy)
   if v < 0.5 then return nose, 0 end
   local slide = wrap(math.atan(vy, vx) - nose)
-  local ws = clamp((v - 4) / 8, 0, 1)
+  local ws = clamp((v - 2) / 4, 0, 1)
   ws = ws * ws * (3 - 2 * ws)
   local wd = clamp((2.62 - math.abs(slide)) / 1.22, 0, 1)  -- all of it to 80 degrees, none past 150
-  return wrap(nose + clamp(slide, -1.4, 1.4) * cfg.cam_swing * ws * wd), ws
+  return wrap(nose + clamp(slide, -1.4, 1.4) * cfg.cam_swing * ws * wd), slide
 end
 
 -- May the drift camera be made now? Not while another camera shows (a cutscene's), when the game says so.
@@ -611,12 +625,31 @@ local function camTick(car, pos, fv, dt, pad, now)
     if not S.ring and not camAllowed(now) then return end
     -- where to look from (from a quick travel estimate: the spring smooths it), the right stick added. At a crawl the
     -- camera follows the nose more tightly (up to 2.5 times as stiff), as the game's own does.
-    local tw, ws = swingTarget(nose, S.tvx, S.tvy)
+    local tw, slide = swingTarget(nose, S.tvx, S.tvy)
     tw = wrap(tw + rx * 2.2)
-    local k = cfg.cam_lag * (1 + 1.5 * (1 - ws))
+    local k = cfg.cam_lag
+    -- Driving without a slide, the camera rides rigidly behind the car (its offset in the car's axes): the game carries
+    -- it round with the car every frame it draws, as smoothly as its own camera, and nothing is blended. Once the car
+    -- slides (8 degrees, above 18 km/h) it swings, steady in the world, and goes back to riding with the car when the
+    -- slide is over and the swing has come back behind it. The spring rides along while rigid, so the swing starts from
+    -- where the camera is, at the speed it turns.
+    local th = math.sqrt(S.tvx * S.tvx + S.tvy * S.tvy)
+    -- R3 held looks behind, from in front of the car, as the game's own camera does: a cut there and back
+    local behind = pad and pad.rs == true or false
+    local cut = behind ~= (S.behind or false)
+    S.behind = behind
+    if behind or cut then
+      S.rigid = true
+    elseif S.rigid then
+      S.rigid = not (th > 5 and math.abs(slide) > math.rad(8))
+    else
+      local off = S.swing and S.swing.y and math.abs(wrap(S.swing.y - wrap(nose + rx * 2.2))) or 0
+      S.rigid = off < math.rad(2) and (math.abs(slide) < math.rad(4) or th < 4)
+    end
     local sw = S.swing
-    if not S.ring or not sw then
-      sw = {y = tw, v = 0}
+    if not S.ring or not sw or S.rigid then
+      sw = sw or {}
+      if S.rigid then sw.y, sw.v = wrap(nose + rx * 2.2), S.noseRate or 0 else sw.y, sw.v = tw, 0 end
       S.swing = sw
     else
       sw.y, sw.v = spring(sw.y, sw.v, tw, k, dt)
@@ -624,11 +657,19 @@ local function camTick(car, pos, fv, dt, pad, now)
     -- the blend aims where the spring will be when it ends, kept within reach of the nose (where the game reads the
     -- offset in the car's axes, the nose then, as the camera turns with it)
     local noseEnd = wrap(nose + (S.noseRate or 0) * BLEND_MS / 1000)
-    local aim = (spring(sw.y, sw.v, tw, k, BLEND_MS / 1000))
-    local reach = math.max(1.4, math.abs(rx) * 2.2 + 0.3)
-    local around = S.ring and S.ring.carAxes and noseEnd or nose
-    aim = wrap(around + clamp(wrap(aim - around), -reach, reach))
-    local blended = blendTick(car, aim, nose, noseEnd, now, math.abs(sw.v) < REST_SPEED, clamp(S.frameMs or 24, 8, 45))
+    local aim
+    if behind then
+      aim = wrap(noseEnd + math.pi)
+    elseif S.rigid then
+      aim = wrap(noseEnd + rx * 2.2)  -- behind the car, the look added: blends only when the look changes
+    else
+      aim = (spring(sw.y, sw.v, tw, k, BLEND_MS / 1000))
+      local reach = math.max(1.4, math.abs(rx) * 2.2 + 0.3)
+      local around = S.ring and S.ring.carAxes and noseEnd or nose
+      aim = wrap(around + clamp(wrap(aim - around), -reach, reach))
+    end
+    local blended = blendTick(car, aim, nose, noseEnd, now, S.rigid or math.abs(sw.v) < REST_SPEED,
+      clamp(S.frameMs or 24, 8, 45), S.rigid, cut)
     ringAxesCheck(pos, nose)
     if not S.ring then return end
     if S.camFov ~= cfg.cam_fov then  -- changed in the menu: once, on both
@@ -636,7 +677,7 @@ local function camTick(car, pos, fv, dt, pad, now)
       S.camFov = cfg.cam_fov
     end
     if cfg.cam_debug then
-      local o = ringOffset(S.ring.yaw[S.ring.active], nose)
+      local o = ringOffset(S.ring.yaw[S.ring.active], nose, S.ring.rel[S.ring.active])
       camRecord(now, dt, pos, fx, fy, {x = o.x * fy - o.y * fx, y = o.x * fx + o.y * fy}, blended, rx,
         {nose = nose, tw = tw, y = sw.y})
     end

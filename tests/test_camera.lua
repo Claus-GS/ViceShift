@@ -442,3 +442,38 @@ test("a spin past sideways turns the camera's aim smoothly, without a jump", fun
   ok(n > 100, "ticks: " .. n)
   ok(worst < 4, string.format("the aim moves at most %.1f degrees in a tick", worst))
 end)
+
+test("R3 held looks behind from in front of the car, with a cut there and back, as the game's own camera does",
+  function()
+  local w = H.sim({config = CAM})
+  fake.enter(w.car)
+  w.step(60 * 2, 1)
+  local yaw = w.st.yawOf()
+  ok(math.abs(yaw - 90) < 3, "behind the car going north: " .. yaw)
+  fake.pad_state.rs = true
+  w.step(2, 1)
+  ok(math.abs(w.st.yawOf() + 90) < 3, "looking back from in front (yaw -90): " .. w.st.yawOf())
+  eq(w.st.cuts, 1, "one cut, no blend through the car")
+  w.step(30, 1)
+  ok(math.abs(w.st.yawOf() + 90) < 3, "and stays while held")
+  fake.pad_state.rs = false
+  w.step(2, 1)
+  ok(math.abs(w.st.yawOf() - 90) < 3, "behind again on release: " .. w.st.yawOf())
+  eq(w.st.cuts, 2, "a cut back")
+end)
+
+test("driving without a slide, the camera rides rigidly behind the car: turning needs no blends", function()
+  local w = H.sim({config = CAM})
+  fake.enter(w.car)
+  w.step(60 * 2, 1)
+  local before = w.st.interps or 0
+  for i = 1, 120 do  -- a gentle turn, no slide: the car goes where it points
+    local a = math.rad(90 + i * 0.25)
+    w.st.fwd = {x = math.cos(a), y = math.sin(a)}
+    w.st.travel = w.st.fwd
+    w.step(1, 1)
+    local y = w.st.yawOf()
+    ok(math.abs(((y - (90 + i * 0.25)) + 180) % 360 - 180) < 0.5, "right behind the nose: " .. y)
+  end
+  eq((w.st.interps or 0) - before, 0, "no blends: the game carries the camera with the car")
+end)

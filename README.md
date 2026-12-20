@@ -76,6 +76,7 @@ Manual Gears: ManualGears.asi 1.4.0 is there, the shift buttons are kept from th
 | L1 (Xbox LB), held | `key_clutch` | Clutch, when it's turned on |
 | | F12 | Menu: on/off and every setting |
 | Right stick | | Look around (drift camera) |
+| R3, held | | Look behind (drift camera) |
 
 All of these can be changed in `config.lua`. The headlights stay on your runner's own key (H under VODKA).
 

@@ -100,7 +100,12 @@ function H.sim(opts)
     st.blends[#st.blends + 1] = {at = fake.now, dur = dur, yaw = st.yawOf(to)}
     if st.rendering and st.rendering ~= 99 then st.rendering = to end
   end
-  N["CAM::SET_CAM_ACTIVE"] = function(c, on) if on then st.active = c end end
+  N["CAM::SET_CAM_ACTIVE"] = function(c, on)  -- with script cameras showing, the active one shows at once (a cut)
+    if on then
+      st.active = c
+      if st.rendering and st.rendering ~= 99 then st.rendering, st.cuts = c, (st.cuts or 0) + 1 end
+    end
+  end
   N["CAM::IS_CAM_INTERPOLATING"] = function() return false end
   st.camOffs = {}
   -- what a script did to the camera that shows (that makes the game take each frame for a cut: DLSS grain)

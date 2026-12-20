@@ -10,6 +10,7 @@ A sequential manual gearbox and a drift camera for GTA VI story mode. Needs Vice
 | L1 (Xbox LB), held | `key_clutch` | Clutch, when it's turned on in the menu |
 | | F12 | Menu: on/off and every setting |
 | Right stick | | Look around (drift camera) |
+| R3, held | | Look behind (drift camera) |
 
 - Each gear has a real rev limiter: on it the car gains no more speed, its physics otherwise untouched. It buzzes
   the pad.
