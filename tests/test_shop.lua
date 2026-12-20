@@ -1,0 +1,80 @@
+-- Standing aside in a shop or a garage: the game's camera, no panel, no shifting, and Circle is the game's again.
+local H = dofile("tests/support/sim.lua")
+local CAM = H.with({drift_cam = true})
+
+local function parked(opts)
+  local w = H.sim(opts or {config = CAM})
+  fake.enter(w.car)
+  w.step(60 * 3, 1)   -- drive
+  for _ = 1, 400 do   -- and stop
+    if w.st.speed < 0.05 then break end
+    w.step(1, 0, 1)
+  end
+  w.st.speed = 0
+  return w
+end
+
+test("standing inside a building, the mod stands aside: the game's camera, no panel, Circle is the game's", function()
+  local w = parked()
+  ok(w.st.rendering ~= nil, "the drift camera shows while standing outside")
+  fake.natives["INTERIOR::GET_INTERIOR_FROM_ENTITY"] = function() return 77 end
+  w.step(60 * 2, 0)
+  eq(w.st.rendering, nil, "the drift camera is off")
+  eq(w.gear(), nil, "no gear panel")
+  eq(w.st.hide, 0, "no button is kept from the game")
+  ok(w.logged("standing inside a building"), "the log says why")
+  w.press("b")
+  w.step(5, 0)
+  eq(w.gear(), nil, "Circle doesn't shift either")
+  -- out of the shop and away
+  fake.natives["INTERIOR::GET_INTERIOR_FROM_ENTITY"] = function() return 0 end
+  w.step(60 * 2, 1)
+  ok(w.st.speed > 3, "driving: " .. w.kmh())
+  ok(w.st.rendering ~= nil, "the drift camera is back")
+  eq(w.gear(), "1", "the panel is back, still in first")
+  eq(w.st.hide, 6, "Circle and Square are kept again")
+  ok(w.logged("driving again"), "logged")
+end)
+
+test("a fade to black with the car standing: aside after it too, until the car drives off", function()
+  local w = parked()
+  fake.natives["CAM::IS_SCREEN_FADED_OUT"] = function() return true end
+  w.step(60, 0)
+  fake.natives["CAM::IS_SCREEN_FADED_OUT"] = function() return false end
+  w.step(60, 0)
+  eq(w.st.rendering, nil, "the drift camera stays off after the fade")
+  eq(w.gear(), nil, "no panel")
+  eq(w.st.hide, 0, "no button kept")
+  ok(w.logged("standing after a fade"), "the log says why")
+  w.step(60 * 2, 1)
+  ok(w.st.rendering ~= nil, "back once it drives")
+  eq(w.st.hide, 6, "buttons kept again")
+end)
+
+test("a fade at speed (a tunnel's cut, a mission's) doesn't stand the mod aside", function()
+  local w = H.sim({config = CAM})
+  fake.enter(w.car)
+  w.step(60 * 3, 1)
+  fake.natives["CAM::IS_SCREEN_FADED_OUT"] = function() return true end
+  w.step(30, 1)
+  fake.natives["CAM::IS_SCREEN_FADED_OUT"] = function() return false end
+  w.step(60, 1)
+  ok(w.st.rendering ~= nil, "the camera is back")
+  ok(not w.logged("stands aside until the car drives off"), "not aside")
+end)
+
+test("standing outside: the mod stays, but after a second without throttle the game gets the buttons too", function()
+  local w = parked()
+  w.step(30, 0)
+  eq(w.st.hide, 6, "kept at first")
+  w.step(60, 0)
+  eq(w.st.hide, 0, "given to the game as well after a second")
+  ok(w.st.rendering ~= nil, "the drift camera stays")
+  eq(w.gear(), "1", "the panel stays")
+  w.press("b")
+  w.step(3, 0)
+  eq(w.gear(), "2", "and the mod still shifts")
+  w.step(10, 1, 1)
+  eq(w.st.hide, 6, "kept again with the throttle in (a launch)")
+  ok(not w.logged("stands aside"), "never aside")
+end)

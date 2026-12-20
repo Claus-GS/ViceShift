@@ -49,6 +49,10 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
 - The pushes (engine braking, the jolt, left-foot braking, the handbrake's turn) are small, and each is checked on
   the next frame: if the car's speed or turning jumped far more than asked with nothing hit, twice within a second,
   that kind of push stays off until the mod is loaded again, and the log says so.
+- **The mod stands aside in a shop or a garage.** With the car standing still inside a building, or standing after
+  the screen faded to black, the drift camera, the gear panel and shifting are off and the shift buttons are the
+  game's again, so Circle backs out of a repair, paint or mod shop's menu. It all comes back when the car drives
+  off. And wherever the car stands still for a second with the throttle out, the game gets the shift buttons too.
 - The menu is still one column on one page: it starts a little higher and has lost the line under its head.
 - **Working the menu with a pad no longer reaches the game.** While the F12 menu is open the d-pad and the face
   buttons steer it but are kept from the game, so the d-pad doesn't open the phone and Circle doesn't work the lights

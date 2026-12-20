@@ -79,6 +79,14 @@ the game while stalled, since that is also how the car is put into reverse.
 0.4 s arms it: the cap holds the car, the needle holds at 62 % and the panel says LAUNCH. The brake let go, the power
 goes to `launch_boost` times and fades out over 1.5 s. Lifting the throttle lets go without a launch.
 
+**Standing aside** (a shop, a garage). The game has no "in a shop" for a mod to ask, so `standAside` goes by what
+it can see: the car has stood still (under 0.5 m/s) for 0.7 s inside a building (`GET_INTERIOR_FROM_ENTITY` not 0),
+or stands within 4 s of a fade to black. Then the drift camera is off, the panel isn't drawn, the gearbox takes no
+shifts and no button is kept from the game. It ends above 2.5 m/s (1.25 with the throttle in). Apart from that, a car
+standing still for a second with the throttle out has its shift buttons given to the game as well (the mod still
+shifts by them), so a menu the mod can't tell of still gets its Circle. With `cam_debug` on, a standing car logs the
+building's id and whether the game's camera shows, up to eight times, to learn what a shop looks like.
+
 **The drift score** (`drift_score`, drift mode). The slide's angle is the one between the way the car travels and the
 way its nose points. Above 8 m/s and between 12 and 120 degrees it scores: 10 points a second at 15 degrees and
 10 m/s, growing with both, times a multiplier. The multiplier goes up one for each change of side (after at least

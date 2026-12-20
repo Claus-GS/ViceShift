@@ -272,6 +272,7 @@ local S = {
   -- the clutch, the limiter's buzz, the phone
   clutchIn = false, kickUntil = 0, kickPower = 1, throttle = 0, badClutchKey = false,
   buzzAt = 0, phoneAside = false, phoneSaid = false,
+  aside = nil, stoodSince = nil, fadedAt = nil, inside = false, insideAt = nil, standSaid = 0,  -- standAside
 }
 local HAS = {
   draw = vh.has("draw.rect"), gradient = vh.has("draw.gradient"), layers = vh.has("layer_begin"),
@@ -1552,7 +1553,7 @@ local function clutchHeld(pad, busy)
 end
 
 local function gearbox(now, dt, car, pad, speed)
-  local busy = S.viceMenu or S.menuOpen or (HAS.phone and vh.phone.is_open())
+  local busy = S.viceMenu or S.menuOpen or (HAS.phone and vh.phone.is_open()) or S.aside ~= nil
   local up = pad and cfg.pad_up ~= "" and pad[cfg.pad_up] == true or false
   local down = pad and cfg.pad_down ~= "" and pad[cfg.pad_down] == true or false
   local clutch = clutchHeld(pad, busy)
@@ -1763,6 +1764,9 @@ local function gearbox(now, dt, car, pad, speed)
   end
   S.hbHeld = hb
   local hide = (cfg.block_buttons and not busy) and hideMask() or 0
+  -- standing still for a second with the throttle out, the game gets the shift buttons too (the mod still shifts by
+  -- them): whatever the mod can tell of where the car is, a shop's or a garage's menu gets its Circle
+  if S.stoodSince and now - S.stoodSince >= 1000 and throttle < 0.1 and not clutch then hide = 0 end
   if S.menuOpen then hide = MENU_HIDE end
   sendState(now, cap, hide)
   S.sentThisFrame = true
@@ -1866,6 +1870,45 @@ local function pausedNow(now)
   return S.gameTimeMoves >= 3 and now - S.gameTimeAt > 150
 end
 
+-- ---- standing aside: a shop, a garage ------------------------------------------------------------------------------
+-- In a repair, paint or mod shop the game takes the car, shows its own menu and wants Circle to back out. The mod
+-- can't ask the game "is this a shop", so it goes by what it can see: the car stands still inside a building, or the
+-- screen faded to black and the car hasn't driven off since. Then the mod stands aside: the game's own camera, no
+-- gear panel, no shifting, and the shift buttons are the game's again. It comes back when the car drives off.
+local ASIDE_STILL_MS = 700  -- standing this long inside a building
+local ASIDE_FADE_MS = 4000  -- or standing within this long of a fade
+local ASIDE_GO = 2.5        -- m/s: driving again (or half that, with the throttle in)
+local function standAside(now, car, speed, pad)
+  if S.faded then S.fadedAt = now end
+  if speed < 0.5 then S.stoodSince = S.stoodSince or now else S.stoodSince = nil end
+  local throttle = pad and type(pad.rt) == "number" and pad.rt or 0
+  if S.aside then
+    if not S.faded and (speed > ASIDE_GO or (speed > ASIDE_GO / 2 and throttle > 0.3)) then
+      vh.log(TAG .. ": driving again: the mod is back")
+      S.aside, S.fadedAt, S.camWait = nil, nil, nil
+    end
+    return
+  end
+  if not S.stoodSince then return end
+  local stood = now - S.stoodSince
+  if stood >= ASIDE_STILL_MS and (not S.insideAt or now - S.insideAt >= 500) then
+    local i = try("INTERIOR::GET_INTERIOR_FROM_ENTITY", car)
+    S.inside, S.insideAt = type(i) == "number" and i ~= 0, now
+    if cfg.cam_debug and stood >= 2000 and S.standSaid < 8 and now - (S.standSaidAt or -20000) >= 20000 then
+      S.standSaid, S.standSaidAt = S.standSaid + 1, now
+      local ok, g = call("CAM::IS_GAMEPLAY_CAM_RENDERING")
+      vh.log(string.format("%s: standing: building %s, the game's camera %s, faded %s ago", TAG, tostring(i),
+        ok and tostring(g) or "?", S.fadedAt and (now - S.fadedAt) .. " ms" or "never"))
+    end
+  end
+  local why = stood >= ASIDE_STILL_MS and S.inside and "standing inside a building" or
+              (S.fadedAt and now - S.fadedAt <= ASIDE_FADE_MS and stood >= 300 and "standing after a fade")
+  if why then
+    S.aside = why
+    vh.log(TAG .. ": " .. why .. " (a shop, a garage): the mod stands aside until the car drives off")
+  end
+end
+
 local function tick(now, dt)
   if S.leftovers then S.leftovers = false cleanLeftovers() end
   local paused = pausedNow(now)
@@ -1882,6 +1925,7 @@ local function tick(now, dt)
     release(S.car, now)
     camOff()
     S.car, S.ready, S.propFailed, S.camWait, S.yielded = car, false, false, nil, false
+    S.aside, S.stoodSince, S.fadedAt, S.inside, S.insideAt = nil, nil, nil, false, nil
     scoreReset()
   end
   if not car then S.wantUp, S.wantDown = false, false return end
@@ -1943,7 +1987,8 @@ local function tick(now, dt)
   if S.frames % 10 == 1 then S.faded = try("CAM::IS_SCREEN_FADED_OUT") == true end
 
   local pad = HAS.pad and vh.pad() or nil
-  if S.faded then
+  standAside(now, car, speed, pad)
+  if S.faded or S.aside then
     if S.cam or S.prop then camOff() end
   else
     rideTick()
@@ -1960,7 +2005,7 @@ local function tick(now, dt)
   limiterBuzz(now, S.rpm >= 0.96 and S.throttle > 0.3 and S.gear < S.n and not S.clutchIn and not S.reversing,
     S.limiting and S.throttle > 0.3)
   scoreTick(dt, car, fv)
-  if cfg.hud and not S.faded then hud(now) end
+  if cfg.hud and not S.faded and not S.aside then hud(now) end
 
   if cfg.perf_log and HAS.perf and S.driveMs - S.perfAt >= 30000 then
     S.perfAt = S.driveMs
