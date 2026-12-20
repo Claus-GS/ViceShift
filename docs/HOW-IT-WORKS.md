@@ -125,8 +125,8 @@ ViceHook.log says when. The mod's speeds, the spring and the nose's turning rate
   to the nearest 5 cm), and the camera and the point it looks at are both moved by the difference from 0.45 m, so
   they are the same height above the road on every car. It is remembered for each model (`store.json`, `ride`), so a
   car known already has its camera in place from the first frame.
-- *The body.* Up to 1.4 the camera was carried in the car's own axes below about 30 km/h (through slow turns and
-  donuts), which also carried the body's pitch and roll into the view: a few millimetres of height at the camera for
+- *The body.* At first the camera was carried in the car's own axes below about 30 km/h (through slow turns and
+  donuts), which also carried the body's pitch and roll into the view: about a centimetre of height at the camera for
   every twitch of the suspension, twice as much on a stiff low car as on a soft one. The camera now always stays in
   the world's axes. `cam_ride_with_car = true` (config.lua only) brings the old way back.
 - *The gears* (above).

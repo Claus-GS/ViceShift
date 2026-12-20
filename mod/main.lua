@@ -78,7 +78,7 @@ local DEFAULTS = {
   cam_third = false,         -- config only, an experiment: a third camera, so that one blend can hand over to the
                              -- next at any moment without the view jumping (untried in the game)
   cam_ride_with_car = false, -- config only: below about 30 km/h, carry the camera in the car's own axes through slow
-                             -- turns and donuts (as 1.4 did). It then takes the body's pitch and roll, which differ
+                             -- turns and donuts (as at first). It then takes the body's pitch and roll, which differ
                              -- from car to car, so it is off
   hud = true,
   units = "kmh",             -- "kmh" or "mph"
@@ -810,7 +810,7 @@ local function camTick(car, pos, fv, dt, pad, now)
     end
     -- The camera stays steady in the world's axes, so nothing of the car's body (its pitch and roll, which differ
     -- from car to car) reaches the view. With cam_ride_with_car (config only), below about 30 km/h it is carried in
-    -- whichever frame its aim moves least in, as 1.4 did: turning with the car through a slow turn, a donut or at a
+    -- whichever frame its aim moves least in, as at first: turning with the car through a slow turn, a donut or at a
     -- crawl; steady in the world where the car turns under the aim, and always at drift speeds.
     local wr, rr = math.abs(sw.v), math.abs(sw.v - (S.noseRate or 0))
     if not cfg.cam_ride_with_car then

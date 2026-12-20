@@ -53,8 +53,8 @@ return {
   cam_fov = 62.0,            -- field of view (40 to 100)
   cam_method = "blend",      -- "blend" (swings with the slide; the smoothest), "prop" (swings, on a hidden prop)
                              -- or "fixed" (always straight behind)
-  cam_ride_with_car = false, -- true: in slow turns and donuts the camera is carried turning with the car, as it was
-                             -- in 1.4. It then takes the body's pitch and roll, which differ from car to car
+  cam_ride_with_car = false, -- true: in slow turns and donuts the camera is carried turning with the car, as it
+                             -- was at first. It then takes the body's pitch and roll, which differ from car to car
   cam_third = false,         -- an experiment: true adds a third camera so one swing can hand over to the next at
                              -- any moment without a jump. Untried in the game: leave it off unless asked
 
