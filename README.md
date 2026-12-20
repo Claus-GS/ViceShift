@@ -19,7 +19,7 @@ the slide, like the chase cams in Assetto Corsa or Forza.
 - The limiter buzzes the pad, so you feel when to shift.
 - Circle and Square (and L1 with the clutch on) are kept from the game while you drive in manual, so they don't flash
   the headlights or open the door. Menus, the phone and the pause menu get them back.
-- The drift camera steps aside while the phone is open, and comes back after.
+- The drift camera steps aside while the phone is open, turns round by itself when you reverse, and R3 looks behind.
 - Gear panel with a rev bar that blinks at the limiter, in km/h or mph.
 - In-game menu (F12) for everything, kept between sessions.
 - Cars get 6 gears and motorbikes and quads 5, or set your own per model. Bicycles, boats, aircraft, trains and EVs
@@ -78,7 +78,8 @@ Manual Gears: ManualGears.asi 1.4.0 is there, the shift buttons are kept from th
 | Right stick | | Look around (drift camera) |
 | R3, held | | Look behind (drift camera) |
 
-All of these can be changed in `config.lua`. The headlights stay on your runner's own key (H under VODKA).
+Driving backwards, the drift camera turns round by itself to look the way you're going, and back when you drive
+forwards. All of these can be changed in `config.lua`. The headlights stay on your runner's own key (H under VODKA).
 
 ## The menu
 

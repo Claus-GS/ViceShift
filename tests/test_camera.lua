@@ -490,3 +490,41 @@ test("above a crawl the swing goes on whatever the car does: a drift never start
   w.step(30, 1)
   ok((w.st.interps or 0) > before, "the camera swings with a slight slide too")
 end)
+
+test("driving backwards the camera turns round to look where the car goes, and back when it drives forwards", function()
+  local w = H.sim({config = CAM})
+  fake.enter(w.car)
+  w.step(30, 0)
+  local function drive(speed, frames)
+    for _ = 1, frames do w.st.speed = speed w.step(1, 0) end
+  end
+  drive(-4, 10)
+  ok(math.abs(w.st.yawOf() - 90) < 3, "not at once: " .. w.st.yawOf())
+  drive(-4, 50)
+  ok(math.abs(w.st.yawOf() + 90) < 3, "reversing: in front of the car, looking back the way it goes: " .. w.st.yawOf())
+  local cuts = w.st.cuts or 0
+  ok(cuts >= 1, "a cut, not a blend through the car")
+  fake.pad_state.rs = true
+  w.step(2, 0)
+  ok(math.abs(w.st.yawOf() - 90) < 3, "R3 then looks the other way: " .. w.st.yawOf())
+  fake.pad_state.rs = false
+  w.step(2, 0)
+  drive(0, 60)
+  ok(math.abs(w.st.yawOf() + 90) < 3, "stopped, it stays turned round")
+  drive(4, 30)
+  ok(math.abs(w.st.yawOf() - 90) < 3, "driving forwards, behind the car again: " .. w.st.yawOf())
+end)
+
+test("a fast spin through backwards doesn't turn the camera round", function()
+  local w = H.sim({config = CAM})
+  fake.enter(w.car)
+  w.step(60 * 2, 1)
+  for i = 1, 40 do  -- the car spins round once in two thirds of a second at speed
+    local a = math.rad(90 + i * 9)
+    w.st.fwd = {x = math.cos(a), y = math.sin(a)}
+    w.st.travel = {x = 0, y = 1}
+    w.st.speed = 18
+    w.step(1, 0)
+  end
+  eq(w.st.cuts or 0, 0, "no cut")
+end)

@@ -1,5 +1,5 @@
 -- Manual Gears: a sequential manual gearbox and a drift camera for GTA VI story mode.
--- https://github.com/Claus-GS/manual-gears (MIT licence)
+-- https://github.com/Claus-GS/ManualGearsGTA6 (MIT licence)
 --
 -- A ViceHook Lua mod (it runs under ViceLua or ViceMenu), with a small native plugin beside it, ManualGears.asi.
 -- Circle shifts up and Square shifts down (Xbox: B and X), like Forza's manual. F12 opens the in-game menu.
@@ -634,8 +634,21 @@ local function camTick(car, pos, fv, dt, pad, now)
     -- behind it, so a drift never starts from a camera that was riding along. The spring rides along while rigid, so
     -- the swing starts from where the camera is, at the speed it turns.
     local th = math.sqrt(S.tvx * S.tvx + S.tvy * S.tvy)
-    -- R3 held looks behind, from in front of the car, as the game's own camera does: a cut there and back
-    local behind = pad and pad.rs == true or false
+    -- Driving backwards (for 0.4 s, from a walk to about 40 km/h), the camera turns round to look where the car is
+    -- going, as a reversing camera would, and back once it drives forwards. A spin doesn't: it isn't backwards for long
+    -- enough, or it is too fast. R3 held looks the other way, from in front of the car as the game's own camera does.
+    -- Each is a cut there and back (a blend would pass the camera through the car).
+    local tv = math.sqrt(S.tvx * S.tvx + S.tvy * S.tvy)
+    local along = tv > 0.01 and (S.tvx * fx + S.tvy * fy) / tv or 0
+    if S.autoBack then
+      if along > 0.3 and tv > 1 then S.autoBack, S.backSince = false, nil end
+    elseif along < -0.7 and tv > 1.5 and tv < 11 then
+      S.backSince = S.backSince or now
+      if now - S.backSince >= 400 then S.autoBack = true end
+    else
+      S.backSince = nil
+    end
+    local behind = (pad and pad.rs == true or false) ~= (S.autoBack == true)
     local cut = behind ~= (S.behind or false)
     S.behind = behind
     if behind or cut then
@@ -846,7 +859,7 @@ local function setUp(car, me)
   S.tops = gearTops(S.vmax, S.n)
   S.gear, S.rpm, S.limiting, S.cutUntil, S.prevPos, S.limCap = 1, IDLE, false, 0, nil, nil
   S.prevSpeed, S.accS, S.vx, S.vy, S.slipCos, S.reversing = nil, 0, 0, 0, 1, false
-  S.tvx, S.tvy, S.prevNose, S.noseRate = 0, 0, nil, 0
+  S.tvx, S.tvy, S.prevNose, S.noseRate, S.autoBack, S.backSince = 0, 0, nil, 0, false, nil
   S.clutchIn, S.kickUntil = false, 0
   S.wantUp, S.wantDown, S.wantBest = false, false, true  -- start in the gear that fits the speed
   S.ready = true

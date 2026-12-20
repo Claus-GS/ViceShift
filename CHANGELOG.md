@@ -30,6 +30,9 @@
   noise doesn't shake the view.
 - **R3 looks behind with the drift camera**, from in front of the car, as the game's own camera does (a cut there and
   back, so the camera never passes through the car).
+- **Reversing turns the drift camera round**: driving backwards for a moment (from a walk to about 40 km/h), it looks
+  the way the car is going, and turns back once the car drives forwards. A spin doesn't set it off. R3 then looks the
+  other way.
 - **The menu is one column on one page**, worked the same with a pad, the keyboard or the mouse. The bikes' gears,
   mph, the panel's size and hiding the buttons are set in `config.lua` only.
 - **A DualSense under VODKA:** VODKA reads it from its HID reports unless *Controls → Controller → PlayStation

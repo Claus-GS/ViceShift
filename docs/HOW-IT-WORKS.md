@@ -107,7 +107,9 @@ frame it draws, and nothing is blended. Above 7 m/s the world-steady swing runs 
 started swinging when a slide began felt stuck, then sudden); it hands back to riding with the car only below 5 m/s
 and within 3 degrees of the nose. The spring rides along while rigid, so the swing starts where the camera is and
 turning as fast as the car. R3 held cuts to a camera riding in front of the car, looking back, and cuts back on
-release (a blend between the two would pass through the car).
+release (a blend between the two would pass through the car). Driving backwards (within 45 degrees of straight back,
+between 1.5 and 11 m/s, for 0.4 s) does the same until the car moves forwards again; a spin is too quick or too fast
+for it, and R3 then looks the other way.
 
 **"prop".** The camera is made once, attached to a small prop (`prop_am_bag_clutch_01a`, made invisible and without
 collision), and pointed at the car with `POINT_CAM_AT_ENTITY`. To swing it, the mod attaches the prop to the car at a
