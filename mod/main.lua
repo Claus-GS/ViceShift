@@ -1298,7 +1298,7 @@ local function scoreReset()
   local best = S.score and S.score.best
   S.score = {
     alive = false, sliding = false, pts = 0, flips = 0, drifted = 0, side = 0, sideT = 0, grace = 0,  -- the chain
-    shown = 0, total = 0, word = "", isBest = false, lost = 0,                                       -- after it
+    shown = 0, total = 0, word = "", isBest = false, lost = 0,  -- after it
     best = best, fast = nil,
   }
 end
