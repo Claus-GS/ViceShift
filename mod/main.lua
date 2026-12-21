@@ -74,7 +74,7 @@ local DEFAULTS = {
   key_up = "PAGEUP",         -- keyboard; "" for none
   key_down = "PAGEDOWN",
   key_menu = "F12",          -- opens and closes the menu
-  pad_menu = "ls+rs",        -- config only: these pad buttons held together for half a second do too; "" for none
+  pad_menu = "rb+right",     -- config only: these pad buttons held together for half a second do too; "" for none
   key_toggle = "",           -- a straight on/off key too, if wanted
   block_buttons = true,      -- keep the shift buttons from the game while in manual (needs the plugin)
   limiter_buzz = true,       -- the pad rumbles, held, from the shift point until you shift up
@@ -195,9 +195,9 @@ local function loadConfig()
   for _, b in ipairs(combo) do good = good and b ~= false end
   if cfg.pad_menu ~= "" and not good then
     vh.log(TAG .. ": pad_menu \"" .. cfg.pad_menu .. "\" isn't two or more pad buttons with + between them " ..
-      "(ls+rs, lb+rb+up, ...): back to L3 + R3")
+      "(rb+right, ls+rs, ...): back to R1 + D-pad right")
     cfg.pad_menu = DEFAULTS.pad_menu
-    combo = {"ls", "rs"}
+    combo = {"rb", "right"}
   end
   cfg.menu_combo = cfg.pad_menu ~= "" and combo or nil
   if cfg.pad_up ~= "" and cfg.pad_up == cfg.pad_down then
@@ -2035,7 +2035,7 @@ local LF_SPEED_STAY, LF_ANGLE_STAY, LF_THROTTLE_STAY = 5.0, 6, 0.1  -- and carri
 -- The handbrake: R1 on the pad (unless that is a shift button or the clutch), or the game's own control.
 local function handbrakeHeld(pad)
   if pad and pad.rb == true and cfg.pad_up ~= "rb" and cfg.pad_down ~= "rb" and
-     not (cfg.clutch and cfg.pad_clutch == "rb") then
+     not (cfg.clutch and cfg.pad_clutch == "rb") and not HAND.menuHold(pad, "rb") then
     return true
   end
   return try("PAD::IS_CONTROL_PRESSED", 0, INPUT_HANDBRAKE) == true
@@ -2841,9 +2841,20 @@ local function toggleMenu()
   vh.ui.focus(S.menuOpen and MENU or nil)
 end
 
--- The menu from the pad: pad_menu's buttons (L3 and R3: both sticks clicked in) held together for half a second open
--- it, and close it again. Once for each hold.
+-- The menu from the pad: pad_menu's buttons (R1 and a d-pad arrow, like Vice Bike's menu) held together for half a
+-- second open it, and close it again. Once for each hold.
 local PAD_MENU_MS = 500
+-- True while every button of the menu's combo but `but` is held: then `but` (R1) is working the combo, not the
+-- handbrake.
+function HAND.menuHold(pad, but)
+  local combo = cfg.menu_combo
+  if not combo or not pad then return false end
+  local has, rest = false, true
+  for _, b in ipairs(combo) do
+    if b == but then has = true else rest = rest and pad[b] == true end
+  end
+  return has and rest
+end
 local function padMenu(now)
   local combo = cfg.menu_combo
   local pad = combo and HAS.pad and not S.paused and vh.pad() or nil
@@ -2852,13 +2863,35 @@ local function padMenu(now)
     for _, b in ipairs(combo) do all = all and pad[b] == true end
   end
   if not all then
-    S.comboSince, S.comboDone = nil, false
+    S.comboSince, S.comboDone, S.comboKeep = nil, false, nil
     return
+  end
+  if not S.comboSince and S.menuOpen then
+    -- closing with the combo: its arrow works the open menu for that half second too (a slider under the cursor
+    -- would move), so what the menu holds now is put back when it closes
+    local saved = vh.store.get("menu", {})
+    local was = {}
+    for k, v in pairs(type(saved) == "table" and saved or {}) do was[k] = v end
+    local c = {}
+    for k, v in pairs(cfg) do if type(v) ~= "table" then c[k] = v end end
+    S.comboKeep = {menu = was, cfg = c}
   end
   S.comboSince = S.comboSince or now
   if not S.comboDone and now - S.comboSince >= PAD_MENU_MS then
     S.comboDone = true
+    local back = S.menuOpen and S.comboKeep
     toggleMenu()
+    if back then
+      local moved = false
+      for k, v in pairs(back.cfg) do
+        if cfg[k] ~= v then cfg[k], moved = v, true end
+      end
+      if moved then
+        vh.store.set("menu", back.menu)
+        S.ready = false  -- (the gears are spread again, in case a gear setting moved)
+      end
+    end
+    S.comboKeep = nil
   end
 end
 

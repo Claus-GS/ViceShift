@@ -9,8 +9,10 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
 **Testers and contributors wanted.** Drive it in your cars and say how it feels, or send a pull request: see
 *Help wanted* in the README. The goal is full simulator support (wheels, pedals, shifters, force feedback).
 
-- **The menu from the pad**: hold L3 and R3 (both sticks clicked in) together for half a second to open the menu,
-  and again to close it; no keyboard needed. `pad_menu` in `config.lua` names other buttons, or `""` for none.
+- **The menu from the pad**: hold R1 and D-pad right together for half a second to open the menu (the way Vice
+  Bike's menu opens), and again to close it; no keyboard needed. R1 held for it doesn't pull the handbrake, and
+  closing the menu this way puts back anything the arrow moved meanwhile. `pad_menu` in `config.lua` names other
+  buttons (`ls+rs`: both sticks clicked in), or `""` for none.
 - **Race mode** (menu, or `race = true`): for grip driving. No extra pull in low gears, wheelspin that reaches the
   limiter gains no more speed (without braking the car), and the game's own camera: the drift camera is for drift
   mode only.
@@ -64,7 +66,7 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   couldn't have driven to (or turned round on the spot) and picks the gear for its speed: first, from a standstill.
 - **One switch for everything.** The menu's top row, "Vice Shift (everything)" (`mod_on`), turns the whole mod off
   at once: the gears, the drift camera, the gear panel, the rumble and the score, with the buttons back with the
-  game. The menu still opens (F12, or L3 + R3) to turn it on again, as it was. "Manual gears" and "Drift camera"
+  game. The menu still opens (F12, or R1 + D-pad right) to turn it on again, as it was. "Manual gears" and "Drift camera"
   keep their own switches. To make room, the plugin's line under them shows only when something is wrong.
 - **The camera keeps its height over the road on hills** (`cam_follow_road`, config only). It used to sit level
   in the world: behind a car that climbs it ended up a metre too high over the road, looking down on the roof, for

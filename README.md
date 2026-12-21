@@ -108,7 +108,7 @@ Vice Shift: ViceShift.asi 1.4.0 is there, the shift buttons are kept from the ga
 | Square (Xbox X) | Page Down | Shift down |
 | L1 (Xbox LB), held | `key_clutch` | Clutch, when it's turned on |
 | L2 + R2 held, standing in 1st | brake + throttle | Launch control: let the brake go to launch |
-| L3 + R3 held half a second | F12 | Menu: on/off and every setting |
+| R1 + D-pad right held half a second | F12 | Menu: on/off and every setting |
 | Right stick | | Look around (drift camera) |
 | R3, held | | Look behind (drift camera) |
 
@@ -117,7 +117,7 @@ back when you drive forwards. Holding L1 for the game's wheel stands the drift c
 
 ## The menu
 
-F12 opens it, or L3 and R3 held together for half a second on the pad; Up/Down and Left/Right (or the d-pad and the mouse) work it; F12, Esc or Circle closes it. While it's
+F12 opens it, or R1 and D-pad right held together for half a second on the pad (as Vice Bike's menu opens); Up/Down and Left/Right (or the d-pad and the mouse) work it; F12, Esc or Circle closes it. While it's
 open, the d-pad and face buttons steer it and are kept from the game, so they don't open the phone or work the
 lights. What you change there is kept and survives updates. **Reset to config.lua** drops it again.
 

@@ -187,46 +187,89 @@ test("while the menu is open the d-pad and face buttons work it but are kept fro
   eq(w.st.hide, 0, "and given back after")
 end)
 
-test("the pad opens and closes the menu: L3 and R3 held together for half a second, once for each hold", function()
+test("the pad opens and closes the menu: R1 and D-pad right held together for half a second, once for each hold",
+  function()
   local w = H.sim({config = H.with({drift_cam = true})})
   fake.enter(w.car)
   w.step(10, 1)
-  fake.pad_state.rs = true
+  fake.pad_state.rb = true
   w.step(60, 1)
-  ok(not w.label("Manual gears"), "R3 alone (a look behind) doesn't open it")
-  fake.pad_state.ls = true
+  ok(not w.label("Manual gears"), "R1 alone (the handbrake) doesn't open it")
+  fake.pad_state.right = true
   w.step(15, 1)
   ok(not w.label("Manual gears"), "not at once")
   w.step(30, 1)
   ok(w.label("Manual gears"), "open after half a second")
   w.step(90, 1)
   ok(w.label("Manual gears"), "still open while they're held: once for each hold")
-  fake.pad_state.ls, fake.pad_state.rs = false, false
+  fake.pad_state.rb, fake.pad_state.right = false, false
   w.step(30, 1)
   ok(w.label("Manual gears"), "and open once they're let go")
-  fake.pad_state.ls, fake.pad_state.rs = true, true
+  fake.pad_state.rb, fake.pad_state.right = true, true
   w.step(40, 1)
-  fake.pad_state.ls, fake.pad_state.rs = false, false
+  fake.pad_state.rb, fake.pad_state.right = false, false
   w.step(5, 1)
   ok(not w.label("Manual gears"), "the same hold closes it")
 end)
 
-test("pad_menu (config only) names other buttons, or none; a mistake goes back to L3 + R3", function()
-  local w = H.sim({config = H.with({pad_menu = '"lb+rb+up"'})})
+test("R1 held for the menu's combo isn't the handbrake; R1 alone still is", function()
+  local w = H.sim()
+  fake.enter(w.car)
+  w.step(240, 1)
+  fake.pad_state.right, fake.pad_state.lx = true, -1
+  w.step(2, 1)
+  fake.pad_state.rb = true
+  w.step(20, 1)
+  eq(w.st.twist or 0, 0, "R1 with D-pad right held: no handbrake (no handbrake assist)")
+  fake.pad_state.right = false
+  w.step(6, 1)
+  ok((w.st.twist or 0) > 0, "R1 alone: the handbrake (its assist turns the car in): " .. tostring(w.st.twist))
+end)
+
+test("closing the menu with the combo puts back what its arrow moved in that half second", function()
+  local w = H.sim()
+  fake.enter(w.car)
+  w.step(10, 1)
+  fake.pad_state.rb, fake.pad_state.right = true, true
+  w.step(40, 1)
+  fake.pad_state.rb, fake.pad_state.right = false, false
+  w.step(3, 1)
+  ok(w.label("Manual gears"), "open")
+  for _ = 1, 30 do  -- down to "Gears"
+    fake.key("DOWN", true) w.step(1, 1) fake.key("DOWN", false) w.step(1, 1)
+    if w.store():find("gears", 1, true) then break end
+    fake.key("RIGHT", true) w.step(1, 1) fake.key("RIGHT", false) w.step(1, 1)
+    if w.store():find("gears", 1, true) then break end
+  end
+  local before = w.store()
+  ok(before:find("gears", 1, true), "on the gears slider: " .. before)
+  fake.pad_state.rb, fake.pad_state.right = true, true
+  w.step(2, 1)
+  fake.key("RIGHT", true) w.step(1, 1) fake.key("RIGHT", false) w.step(1, 1)  -- (the arrow works the open menu)
+  ok(w.store() ~= before, "the arrow moved it: " .. w.store())
+  w.step(40, 1)
+  fake.pad_state.rb, fake.pad_state.right = false, false
+  w.step(3, 1)
+  ok(not w.label("Manual gears"), "closed")
+  eq(w.store(), before, "and the gears are back as they were")
+end)
+
+test("pad_menu (config only) names other buttons, or none; a mistake goes back to R1 + D-pad right", function()
+  local w = H.sim({config = H.with({pad_menu = '"ls+rs"'})})
   fake.enter(w.car)
   w.step(10, 0)
-  fake.pad_state.ls, fake.pad_state.rs = true, true
+  fake.pad_state.rb, fake.pad_state.right = true, true
   w.step(60, 0)
-  ok(not w.label("Manual gears"), "L3 + R3 no longer open it")
-  fake.pad_state.ls, fake.pad_state.rs = false, false
-  fake.pad_state.lb, fake.pad_state.rb, fake.pad_state.up = true, true, true
+  ok(not w.label("Manual gears"), "R1 + D-pad right no longer open it")
+  fake.pad_state.rb, fake.pad_state.right = false, false
+  fake.pad_state.ls, fake.pad_state.rs = true, true
   w.step(40, 0)
   ok(w.label("Manual gears"), "the named buttons do")
   fake.reset()
   w = H.sim({config = H.with({pad_menu = '""'})})
   fake.enter(w.car)
   w.step(10, 0)
-  fake.pad_state.ls, fake.pad_state.rs = true, true
+  fake.pad_state.rb, fake.pad_state.right = true, true
   w.step(60, 0)
   ok(not w.label("Manual gears"), "\"\": no buttons open it")
   fake.reset()
@@ -234,9 +277,9 @@ test("pad_menu (config only) names other buttons, or none; a mistake goes back t
   fake.enter(w.car)
   w.step(10, 0)
   ok(w.logged("pad_menu"), "a mistake is logged")
-  fake.pad_state.ls, fake.pad_state.rs = true, true
+  fake.pad_state.rb, fake.pad_state.right = true, true
   w.step(40, 0)
-  ok(w.label("Manual gears"), "and L3 + R3 open it")
+  ok(w.label("Manual gears"), "and R1 + D-pad right open it")
 end)
 
 test("the pad's rumble is one slider in the menu: its strength, kept, and 0 turns it off", function()
