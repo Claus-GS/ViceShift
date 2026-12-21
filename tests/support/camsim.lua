@@ -273,6 +273,68 @@ function C.kick(corner)
   end
 end
 
+-- A car park: a donut for three seconds, out of it the other way into a slide (FLICK; or just straightening up),
+-- straight again; six seconds, then the same to the other side. The camera is carried with the car in each donut
+-- and steady in the world between.
+function C.spins(flick)
+  local t, heading = 0, math.pi / 2
+  local function ss(x)
+    x = math.max(0, math.min(1, x))
+    return x * x * (3 - 2 * x)
+  end
+  return function(g, dt)
+    local st, car = g.st, g.car
+    t = t + dt
+    local u = t % 6
+    local side = math.floor(t / 6) % 2 == 0 and 1 or -1
+    local speed, turn, slide
+    if u < 3.2 then
+      local k = ss(u / 0.6)
+      speed, turn, slide = 5 + 2 * k, 95 * k, 40 * k
+    elseif u < 4 then
+      local k = ss((u - 3.2) / 0.8)
+      if flick then
+        speed, turn, slide = 7 + 4 * k, 95 - 120 * k, 40 - 70 * k
+      else
+        speed, turn, slide = 7 - k, 95 * (1 - k), 40 * (1 - k)
+      end
+    elseif u < 5 and flick then
+      local k = 1 - ss(u - 4)
+      speed, turn, slide = 6 + 5 * k, -25 * k, -30 * k
+    else
+      speed, turn, slide = 6, 0, 0
+    end
+    heading = heading + side * math.rad(turn) * dt
+    local tx, ty = math.cos(heading), math.sin(heading)
+    car.pos.x, car.pos.y = car.pos.x + tx * speed * dt, car.pos.y + ty * speed * dt
+    local n = heading + side * math.rad(slide)
+    st.fwd, st.travel = {x = math.cos(n), y = math.sin(n)}, {x = tx, y = ty}
+    st.speed, st.lateral = speed, 0
+  end
+end
+
+-- Corners with straights between, left then right: each turns at RATE degrees a second for LEN seconds at SPEED, the
+-- car going where it points.
+function C.corners(rate, len, speed)
+  local t, heading = 0, math.pi / 2
+  local function ss(x)
+    x = math.max(0, math.min(1, x))
+    return x * x * (3 - 2 * x)
+  end
+  return function(g, dt)
+    local st, car = g.st, g.car
+    t = t + dt
+    local u = t % (len + 2.5)
+    local side = math.floor(t / (len + 2.5)) % 2 == 0 and 1 or -1
+    local turn = rate * ss(u / 0.4) * (1 - ss((u - len + 0.4) / 0.4)) * side
+    heading = heading + math.rad(turn) * dt
+    local tx, ty = math.cos(heading), math.sin(heading)
+    car.pos.x, car.pos.y = car.pos.x + tx * speed * dt, car.pos.y + ty * speed * dt
+    st.fwd, st.travel = {x = tx, y = ty}, {x = tx, y = ty}
+    st.speed, st.lateral = speed, 0
+  end
+end
+
 -- The body's pitch and roll on top of a drive: a slow lean of LEAN degrees and a quick shake of SHAKE degrees (a
 -- stiff, low car shakes more). The shake is drawn from its own numbers, so that two runs lean and shake alike
 -- whatever else they do.

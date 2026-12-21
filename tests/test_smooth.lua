@@ -146,24 +146,19 @@ test("cam_third (config only): a third camera stands where the view is, so no ha
   eq(g.st.touchedShowing, 0, "the camera that shows is never moved by the mod")
 end)
 
-test("slow S-bends, where the camera changes between riding with the car and steady in the world, are even", function()
-  -- (each change used to take a fifth of a second, over which the view's turning swept one way and snapped back)
+test("slow S-bends change no camera at all, and are even", function()
+  -- (the camera used to be carried with the car in each bend and steady in the world between: every change slows
+  -- the view for a frame and lets it catch up, by two thirds of the nose's turning speed, seen as a twitch as a
+  -- slide began, Dec 20, 7 PM. It is carried with the car only in spins, donuts and slow circles now)
   for name, how in pairs({crawl = C.bends(4, 40, 4, 10), slow = C.bends(7, 30, 3, 15)}) do
     local g, rms, p95, n = drive({miss = 0.05}, how)
     ok(n > 400, name .. ": the view turns: " .. n)
-    -- (a change of kind is a blend of three frames, which bows by a quarter of what the nose turns meanwhile: a
-    -- change in one frame had no bow, but the game drew it as a camera cut)
-    ok(rms < 0.45 and p95 < 0.45, string.format("%s: rms %.3f, p95 %.3f", name, rms, p95))
-    local short, changes = 0, 0
+    ok(rms < 0.15 and p95 < 0.12, string.format("%s: rms %.3f, p95 %.3f", name, rms, p95))
+    local changes = 0
     for i = 2, #g.st.blends do
-      local b = g.st.blends[i]
-      if b.rel ~= g.st.blends[i - 1].rel then
-        changes = changes + 1
-        if b.dur <= 115 then short = short + 1 end  -- (three frames, of the longest of the last few frames)
-      end
+      if g.st.blends[i].rel ~= g.st.blends[i - 1].rel then changes = changes + 1 end
     end
-    ok(changes >= 4 and short >= changes * 0.7,
-      name .. ": " .. short .. " of " .. changes .. " changes took about three frames")
+    eq(changes, 0, name .. ": changes of camera kind")
   end
 end)
 
@@ -229,17 +224,19 @@ local function worstStep(g, from)
 end
 
 test("a change between riding with the car and steady in the world leaves no step in the view", function()
-  -- (the view used to go straight to the aim in the other kind of camera: a jump of a degree or two, in one frame)
-  for name, o in pairs({crawl = {C.bends(4, 40, 4, 10), 0.05, 80}, slow = {C.bends(7, 30, 3, 15), 0.3, 120}}) do
-    local g = drive({miss = o[2]}, o[1])
+  -- (the view used to go straight to the aim in the other kind of camera: a jump of a degree or two, in one frame.
+  -- Into a donut and out of it again, straightening up: a change of three frames bows by a quarter of what the nose
+  -- turns meanwhile, at 95 degrees a second here)
+  for name, o in pairs({even = {0.05, 130}, missed = {0.3, 180}}) do
+    local g = drive({miss = o[1]}, C.spins())
     local changes = 0
     for i = 2, #g.st.blends do
       if g.st.blends[i].rel ~= g.st.blends[i - 1].rel then changes = changes + 1 end
     end
-    ok(changes >= (name == "slow" and 2 or 6), name .. ": it changes over: " .. changes)
+    ok(changes >= 6, name .. ": it changes over: " .. changes)
     local worst = worstStep(g, 130)
-    ok(worst < o[3], string.format("%s: the view's turning never steps by more than %d deg/s in a frame: %.1f",
-      name, o[3], worst))
+    ok(worst < o[2], string.format("%s: the view's turning never steps by more than %d deg/s in a frame: %.1f",
+      name, o[2], worst))
   end
 end)
 
@@ -247,8 +244,7 @@ test("at such a change no camera shows in full sooner than three frames after it
   -- (the game takes a camera shown in full within a frame of being attached for a camera cut: the picture went
   -- grainy for a moment at every change. The view goes over in a frame to a spare camera that has stood two frames,
   -- or, where the nose hardly turns, in an ordinary blend of three frames or more)
-  for name, o in pairs({crawl = {C.bends(4, 40, 4, 10), 0.05}, slow = {C.bends(7, 30, 3, 15), 0.3},
-                        even = {C.bends(7, 30, 3, 15), 0}}) do
+  for name, o in pairs({flick = {C.spins(true), 0.05}, slow = {C.spins(true), 0.3}, even = {C.spins(), 0}}) do
     local g = drive({miss = o[2]}, o[1])
     local b, over, fresh, short = g.st.blends, 0, 0, 0
     for i = 2, #b do
@@ -259,7 +255,7 @@ test("at such a change no camera shows in full sooner than three frames after it
       end
       if b[i].fresh and b[i].dur < 2.5 * 23.4 and b[i].at > 3000 then short = short + 1 end  -- (once it runs)
     end
-    ok(over >= (name == "slow" and 2 or 6), name .. ": it changes over: " .. over)
+    ok(over >= 6, name .. ": it changes over: " .. over)
     eq(fresh, 0, name .. ": changes that showed a camera in full within three frames of attaching it")
     eq(short, 0, name .. ": blends under three frames to a camera attached that same frame")
     eq(#g.st.cams, 3, name .. ": the two cameras and the spare")
@@ -289,9 +285,8 @@ function()
         if u > 3.05 and u < 6.5 then during = during + 1 end
       end
     end
-    ok(toWorld >= 3 and toCar >= 3, string.format("misses %.2f: it changes over: %d and %d", miss, toWorld, toCar))
-    eq(quick, 0, "after a corner, on the straight, the change to the world's axes is an ordinary blend")
-    eq(during, 0, "no change of camera as the slide begins, nor through the drift")
+    eq(toWorld + toCar, 0, string.format("misses %.2f: an ordinary corner changes no camera", miss))
+    eq(quick + during, 0, "no change of camera as the slide begins, nor through the drift")
     local worst = worstStep(g, 130)
     ok(worst < 60, string.format("misses %.2f: the view's turning never steps by more than 60 deg/s in a frame: %.1f",
       miss, worst))
@@ -299,23 +294,51 @@ function()
   end
 end)
 
-test("a slide that starts in a slow corner: the view goes over to the spare camera, without a snap", function()
-  local g = drive({miss = 0.1}, C.kick(true), 1400)
-  local b, over, fresh = g.st.blends, 0, 0
-  for i = 2, #b do
-    if b[i].rel ~= b[i - 1].rel and b[i].at > 3000 then
-      over = over + 1
-      if b[i].age + b[i].dur / 23.4 < 2.9 then fresh = fresh + 1 end
+test("a slide that starts in a slow corner changes no camera at all: nothing to see as the swing begins", function()
+  -- (his word, Dec 20, 7 PM: "in that first initial transition, there's still a little bit of twitchiness". His clip
+  -- showed the view standing for a frame and catching up over the next two as slides began: the three frames of
+  -- the change from the camera carried with the car. In a corner the camera is steady in the world now)
+  for _, miss in ipairs({0.1, 0.25}) do
+    local g = drive({miss = miss}, C.kick(true), 1400)
+    local b, over = g.st.blends, 0
+    for i = 2, #b do
+      if b[i].rel ~= b[i - 1].rel and b[i].at > 3000 then over = over + 1 end
     end
+    eq(over, 0, "changes of camera kind")
+    local worst = worstStep(g, 130)
+    ok(worst < 45, string.format("misses %.2f: the view's turning never steps by more than 45 deg/s in a frame: %.1f",
+      miss, worst))
   end
-  ok(over >= 6, "it changes over: " .. over)
-  eq(fresh, 0, "changes that showed a camera in full within three frames of attaching it")
-  local worst = worstStep(g, 130)
-  ok(worst < 110, string.format("the view's turning never steps by more than 110 deg/s in a frame: %.1f", worst))
+end)
+
+test("the camera is carried with the car in a donut, and in a slow circle once it has come half round", function()
+  for name, o in pairs({donut = {C.circle(4, 7, 40), 400, 2500}, slow = {C.circle(10, 5.5, 0), 600, 9000}}) do
+    local g = drive({miss = 0.15}, o[1], o[2])
+    local b, at = g.st.blends, nil
+    for i = 2, #b do
+      if b[i].rel and not b[i - 1].rel then at = at or b[i].at end
+    end
+    ok(at and at < o[3], name .. ": carried with the car from " .. tostring(at) .. " ms")
+    ok(g.st.camRel[g.st.active] ~= false, name .. ": and still")
+  end
+end)
+
+test("ordinary corners and U-turns change no camera", function()
+  for name, how in pairs({corner = C.corners(38, 2.7, 6), uturn = C.corners(45, 4.4, 5)}) do
+    local g = drive({miss = 0.1}, how)
+    local changes = 0
+    for i = 2, #g.st.blends do
+      if g.st.blends[i].rel ~= g.st.blends[i - 1].rel then changes = changes + 1 end
+    end
+    eq(changes, 0, name .. ": changes of camera kind")
+    local worst = worstStep(g, 130)
+    ok(worst < 65, string.format("%s: the view's turning never steps by more than 65 deg/s in a frame: %.1f",
+      name, worst))
+  end
 end)
 
 test("where the game won't say how the car stands, the camera still changes over: a short blend to the aim", function()
-  local g = drive({noLevel = true}, C.bends(7, 30, 3, 15))
+  local g = drive({noLevel = true}, C.spins(true))
   local changes = 0
   for i = 2, #g.st.blends do
     if g.st.blends[i].rel ~= g.st.blends[i - 1].rel then changes = changes + 1 end
@@ -329,7 +352,7 @@ function()
   -- (his clip of Dec 20, 2:30 PM: at each change made in one frame the picture was razor sharp for a frame, without
   -- motion blur, and held for two or three frames)
   local drives = {crawl = C.bends(4, 40, 4, 10), slow = C.bends(7, 30, 3, 15), kick = C.kick(true),
-    donut = C.circle(4, 7, 40)}
+    donut = C.circle(4, 7, 40), spins = C.spins(true), gentle = C.spins()}
   for name, how in pairs(drives) do
     local g = drive({miss = 0.1}, how, 1200)
     local b, short = g.st.blends, 0
@@ -342,15 +365,15 @@ function()
 end)
 
 test("where the frame rate jumps, a change of camera kind is still spread over frames in between", function()
-  -- (48 and 32 frames a second by turns: by the usual frame's length, seven changes in thirty-two had one frame
-  -- in between where three frames were meant)
+  -- (48 and 32 frames a second by turns, in and out of donuts: by the usual frame's length twice as many changes
+  -- had one frame in between where three frames were meant; those left fall on the very frame the rate drops)
   local once, twice = 0, 0
   for seed = 1, 3 do
     fake.reset()
     local g = C.world(H, {miss = 0.1, seed = seed * 7919, config = H.with({drift_cam = true})})
     fake.enter(g.car)
     g.st.steady = true
-    local how, open, nb = C.kick(false), nil, 0
+    local how, open, nb = C.spins(true), nil, 0
     for i = 1, 1400 do
       g.ft = math.floor(g.T / 1200) % 2 == 0 and 21 or 31
       g.frame(how)
@@ -370,7 +393,7 @@ test("where the frame rate jumps, a change of camera kind is still spread over f
     end
   end
   ok(twice >= 15, "the camera changes kind: " .. twice)
-  ok(once <= 1, once .. " changes of kind had fewer than two frames in between")
+  ok(once <= 2, once .. " changes of kind had fewer than two frames in between")
 end)
 
 test("weaving at low speed the camera stays steady in the world: it doesn't change kind with every swing", function()

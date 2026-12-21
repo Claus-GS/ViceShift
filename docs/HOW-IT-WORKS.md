@@ -109,8 +109,10 @@ chosen gear is than the one the automatic would use, up to `low_gear_torque`. Ra
 **Changing between riding with the car and steady in the world.** How it is now, in short; how it got there
 follows, in the order it was found.
 
-- The camera is steady in the world wherever it can be: at speed, once the car goes straight, and while weaving.
-  It is carried with the car only once the rule has asked for that for 0.6 s on end (`HAND.ENTER_MS`).
+- The camera is steady in the world wherever it can be: at speed, once the car goes straight, while weaving,
+  and through ordinary corners and U-turns. It is carried with the car only in a spin or a donut (the rule has
+  asked for it for 0.6 s on end, `HAND.ENTER_MS`, with the nose turning 60 degrees a second or faster,
+  `HAND.SPIN`) and in a slow circle once the nose has come half round (`HAND.ROUND`).
 - Where the nose turns slower than 14 degrees a second the change of kind is an ordinary blend of three or four
   frames (`soft`). Where it turns faster the change is the hand-over: a spare camera of the other kind is placed
   where the view will be, stands for two frames, and the view goes over to it in three frames (`HAND.FRAMES`).
@@ -193,6 +195,22 @@ meant, because the change's length went by the usual frame's length, which follo
 or so. It goes by the longest of the last half dozen frames now (`S.frameSlow`), and none were. And where the game
 won't say how the car stands (so no spare can be placed), the blend straight to the other kind could be cut down
 to one frame to keep its bow small: three is the least now. Neither is confirmed in the game yet.
+
+His word that evening (7 PM), with all of that loaded: "super smooth", but "in that first initial transition,
+there's still a little bit of twitchiness". His clip (the scenery's shift from frame to frame, measured) had no
+sharp frames any more, but at four moments in 18 s the view stood for a frame, moved on, then made up the ground
+in one frame; the log had 39 changes of kind in a minute and a half of driving, one of them with the view turning
+62, -4, 42, 103, 62 degrees a second from tick to tick at a nose turning 92. That is the three-frame change
+itself: a straight blend between a camera carried round with the car and one that isn't runs slow by two thirds
+of the nose's turning speed on its first frame and fast by as much on its last, wherever the spare is put (three
+frames is the best length: two or four are worse). It can't be blended away, so there are fewer changes: carried
+with the car, the camera saves a frame's stand-still each time a blend's end falls on a frame the mod isn't run
+on, and a change costs about one such stand-still, so it pays only where the turn goes on. Now the camera is
+carried with the car in spins and donuts (0.6 s in, the nose turning 60 degrees a second or more) and in slow
+circles (once half round), and not in an ordinary corner or a U-turn. A slide that starts in a corner changes no
+camera at all: in the stand-in the view's turning there steps by 3.9 degrees a second from frame to frame (rms,
+one frame in ten missed) where it was 7.6, the biggest step 34 where it was 85. What is left: the change into a
+donut and out of it, and where a fast swing stops or turns back, the step between one blend and the next.
 
 In the stand-in (a slow corner, a straight, a kick into a drift, the drift's end; six runs each) the view's
 turning steps from frame to frame by 1.7, 3.2 and 5.0 degrees a second (rms) with 0, 10 and 25 % of frames

@@ -151,9 +151,9 @@ and the mod still see them.
 
 The drift camera is never moved while it shows: a camera a script moves every frame makes the game treat every frame
 as a cut, and the picture goes grainy under DLSS. Instead there are two cameras on the car, and the game blends from
-one to the other for each step of the swing. Below about 30 km/h the camera rides round with the car through slow
-turns and donuts, and is steady in the world otherwise; a third, spare camera makes the change between the two, over
-three frames, so that it is no cut either.
+one to the other for each step of the swing. In a spin, a donut or a slow circle the camera rides round with the
+car, and is steady in the world otherwise (in ordinary corners too, so a slide that starts in one changes nothing); a
+third, spare camera makes the change between the two, over three frames, so that it is no cut either.
 
 [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) has the details, for anyone building on it.
 

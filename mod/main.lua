@@ -419,7 +419,9 @@ local HAND = {
   REST = 6,    -- frames after a going over starts for which the camera the view left isn't touched
   ENTER_MS = 600,       -- the rule must ask for the camera carried with the car this long before it is given (in a
                         -- weave at low speed it asked for it and for the world's axes by turns, 0.4 s each: eight
-                        -- changes in 3.6 s in his log)
+                        -- changes in 3.6 s in his log), with the nose turning at SPIN or faster (a spin, a donut)
+  SPIN = math.rad(60),  -- a second
+  ROUND = math.rad(180),  -- or once the nose has come round this far in one go (a slow donut, a roundabout)
   LATE = 0.5,  -- frames after the blend's end: later than this (a frame the mod wasn't run on), the spare isn't
                -- where the view is any more
 }
@@ -1257,10 +1259,19 @@ local function camTick(car, pos, fv, dt, pad, now)
         S.carFrame, S.straightAt = false, nil
       end
     elseif rr < wr * 0.8 - HAND.ENTER and tv < 8 then
-      S.enterAt = S.enterAt or S.clock
-      if S.clock - S.enterAt >= HAND.ENTER_MS then S.carFrame, S.straightAt, S.enterAt = true, nil, nil end
-    else
-      S.enterAt = nil
+      -- (Each change of kind costs a little: the view slows for a frame and catches up, by two thirds of the nose's
+      -- turning speed. So the camera is carried with the car only where that pays: in a spin or a donut, 0.6 s
+      -- in, and in a slow one once the nose has come half round. Not in an ordinary corner or a U-turn: a slide
+      -- that starts there then changes no camera at all.)
+      S.enterAt, S.enterGap = S.enterAt or S.clock, nil
+      S.enterTurn = (S.enterTurn or 0) + (S.noseRate or 0) * dt
+      if math.abs(S.enterTurn) >= HAND.ROUND or
+         (S.clock - S.enterAt >= HAND.ENTER_MS and math.abs(S.noseRate or 0) >= HAND.SPIN) then
+        S.carFrame, S.straightAt, S.enterAt, S.enterTurn = true, nil, nil, nil
+      end
+    elseif S.enterAt then
+      S.enterGap = S.enterGap or S.clock  -- (a tick or two where the rule doesn't ask for it doesn't start it afresh)
+      if S.clock - S.enterGap > 200 or tv >= 8 then S.enterAt, S.enterTurn, S.enterGap = nil, nil, nil end
     end
     local rigid = behind or S.carFrame == true
     -- The other kind of camera than the one that shows is wanted. A blend between the two kinds bows by the nose's
