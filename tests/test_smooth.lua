@@ -61,12 +61,13 @@ end)
 test("a slow turn and a donut are carried with the car, and a leaning body is levelled out of the view", function()
   for name, how in pairs({donut = function() return C.circle(4, 7, 40) end,
                           slow = function() return C.circle(15, 5, 0) end}) do
-    local plain = drive({noLevel = true}, C.body(how(), 2.0, 0))  -- (the game doesn't give the offset: as it was)
-    local g = drive({}, C.body(how(), 2.0, 0))
+    -- (measured once the car has come once round and the camera is carried with it: 1100 frames in)
+    local plain = drive({noLevel = true}, C.body(how(), 2.0, 0), 1700)  -- (the game doesn't give the offset)
+    local g = drive({}, C.body(how(), 2.0, 0), 1700)
     ok(g.st.camRel[g.st.active] == true, name .. ": riding with the car")
-    ok(plain.sway(130) > 0.1, name .. ": unlevelled, two degrees of lean move the view: " .. plain.sway(130))
-    ok(g.sway(130) < plain.sway(130) / 5, string.format("%s: levelled, at least five times less: %.4f m against %.4f m",
-      name, g.sway(130), plain.sway(130)))
+    ok(plain.sway(1100) > 0.1, name .. ": unlevelled, two degrees of lean move the view: " .. plain.sway(1100))
+    ok(g.sway(1100) < plain.sway(1100) / 5, string.format("%s: levelled, at least five times less: %.4f against %.4f m",
+      name, g.sway(1100), plain.sway(1100)))
     eq(g.st.touchedShowing, 0, name .. ": and the camera that shows is never touched for it")
   end
 end)
@@ -113,8 +114,8 @@ test("frames the mod isn't run on are counted: the clock keeps time and blends a
 end)
 
 test("a donut carried with the car turns evenly however many frames the mod misses", function()
-  local _, world = drive({miss = 0.3, config = WORLD}, C.circle(4, 7, 40), 1200)
-  local g, rms, p95 = drive({miss = 0.3}, C.circle(4, 7, 40), 1200)
+  local _, world = drive({miss = 0.3, config = WORLD}, C.circle(4, 7, 40), 1200, 350)  -- (once round and carried)
+  local g, rms, p95 = drive({miss = 0.3}, C.circle(4, 7, 40), 1200, 350)
   ok(g.st.camRel[g.st.active] == true, "riding with the car")
   ok(rms < 0.03 and p95 < 0.05, string.format("rms %.3f, p95 %.3f", rms, p95))
   ok(world > rms * 5, string.format("in the world's axes it can't be: rms %.3f", world))
@@ -278,7 +279,7 @@ test("a change between riding with the car and steady in the world leaves no ste
   -- Into a donut and out of it again, straightening up: a change of three frames bows by a quarter of what the nose
   -- turns meanwhile, at 95 degrees a second here)
   for name, o in pairs({even = {0.05, 130}, missed = {0.3, 180}}) do
-    local g = drive({miss = o[1]}, C.spins())
+    local g = drive({miss = o[1]}, C.spins(), 1500)
     local changes = 0
     for i = 2, #g.st.blends do
       if g.st.blends[i].rel ~= g.st.blends[i - 1].rel then changes = changes + 1 end
@@ -295,7 +296,7 @@ test("at such a change no camera shows in full sooner than three frames after it
   -- grainy for a moment at every change. The view goes over in a frame to a spare camera that has stood two frames,
   -- or, where the nose hardly turns, in an ordinary blend of three frames or more)
   for name, o in pairs({flick = {C.spins(true), 0.05}, slow = {C.spins(true), 0.3}, even = {C.spins(), 0}}) do
-    local g = drive({miss = o[2]}, o[1])
+    local g = drive({miss = o[2]}, o[1], 1500)
     local b, over, fresh, short = g.st.blends, 0, 0, 0
     for i = 2, #b do
       if b[i].rel ~= b[i - 1].rel then
@@ -376,8 +377,8 @@ test("a quick turn of under half a round changes no camera: a spin, a slide's st
   end
 end)
 
-test("the camera is carried with the car in a donut, and in a slow circle once it has come half round", function()
-  for name, o in pairs({donut = {C.circle(4, 7, 40), 400, 3500}, slow = {C.circle(10, 5.5, 0), 600, 9000}}) do
+test("the camera is carried with the car in a donut, and in a slow circle, once it has come once round", function()
+  for name, o in pairs({donut = {C.circle(4, 7, 40), 400, 5500}, slow = {C.circle(10, 5.5, 0), 800, 14500}}) do
     local g = drive({miss = 0.15}, o[1], o[2])
     local b, at = g.st.blends, nil
     for i = 2, #b do
@@ -403,7 +404,7 @@ test("ordinary corners and U-turns change no camera", function()
 end)
 
 test("where the game won't say how the car stands, the camera still changes over: a short blend to the aim", function()
-  local g = drive({noLevel = true}, C.spins(true))
+  local g = drive({noLevel = true}, C.spins(true), 1500)
   local changes = 0
   for i = 2, #g.st.blends do
     if g.st.blends[i].rel ~= g.st.blends[i - 1].rel then changes = changes + 1 end

@@ -275,6 +275,17 @@ second and a half steps by 5.7 degrees a second (rms; 13.9 before) at 5 m/s and 
 carried half a second later than before (with a quarter of the frames missed its first seconds step by 8.7 for
 5.7). Never carrying it at all would make a donut with missed frames far worse (31.6), so that stays.
 
+His next drive (10:21 to 10:24 PM; "definitely feels a little smoother", "Feels great"): six changes in three
+minutes still. Two were his looking behind (a cut there and back, by design; probably two more the same), two a
+slow turn that had come half round just as it ended: the camera was given and taken back 0.8 s later. So it is
+given only once the nose has come a full round in one go (`HAND.ROUND`): a real donut.
+
+And his word on the dead point (10:26 PM): "once you're transitioning, it goes back to that less than 8 degrees.
+So then there is that dead point. So that is a little weird": the camera came to rest wherever the aim paused for
+0.4 s, in the middle of a slide too, and then stood until the aim was 8 degrees off again. It is at rest again
+only once the car has settled now: under 6 degrees of slide, the nose turning by under 8 degrees a second and the
+aim within 2.5 degrees of one direction, for 0.7 s on end.
+
 In the stand-in (a slow corner, a straight, a kick into a drift, the drift's end; six runs each) the view's
 turning steps from frame to frame by 1.7, 3.2 and 5.0 degrees a second (rms) with 0, 10 and 25 % of frames
 missed (10.2, 10.8 and 12.6 before), the biggest step 19, 34 and 42 (167 to 184 before). With the slide started in

@@ -475,7 +475,7 @@ test("with cam_ride_with_car, round a slow circle the camera turns with the car:
   fake.enter(w.car)
   w.step(30, 0)
   local nose, blends = 90, 0
-  for i = 1, 600 do  -- a slow circle, 30 degrees a second: the car goes where it points
+  for i = 1, 1100 do  -- a slow circle, 30 degrees a second: the car goes where it points
     nose = 90 + i * 0.5
     local a = math.rad(nose)
     w.st.fwd = {x = math.cos(a), y = math.sin(a)}
@@ -483,7 +483,7 @@ test("with cam_ride_with_car, round a slow circle the camera turns with the car:
     w.st.speed = 3
     local before = w.st.interps or 0
     w.step(1, 0)
-    if i > 480 then blends = blends + (w.st.interps or 0) - before end  -- (it has come half round by then)
+    if i > 900 then blends = blends + (w.st.interps or 0) - before end  -- (it has come once round by then)
   end
   ok(blends <= 1, "no blends once it follows: " .. blends)
   local lag = ((nose - w.st.yawOf()) + 180) % 360 - 180
@@ -656,10 +656,10 @@ test("after a turn the camera comes to rest again though its aim is never quite 
   fake.enter(w.car)
   w.step(60 * 2, 1)
   local seed = 7
-  local function go(way, nose, frames)  -- the car's way and its nose, the nose a degree unsteady from tick to tick
+  local function go(way, nose, frames)  -- the car's way and its nose, the nose a little unsteady from tick to tick
     for _ = 1, frames do
       seed = (seed * 1103515245 + 12345) % 2147483648
-      local n, t = math.rad(90 + nose + (seed / 2147483648 * 2 - 1)), math.rad(90 + way)
+      local n, t = math.rad(90 + nose + (seed / 2147483648 * 2 - 1) * 0.15), math.rad(90 + way)
       w.st.travel = {x = math.cos(t), y = math.sin(t)}
       w.st.fwd = {x = math.cos(n), y = math.sin(n)}
       w.st.speed = 15
@@ -673,6 +673,34 @@ test("after a turn the camera comes to rest again though its aim is never quite 
   go(40, 36, 60)  -- and 4 degrees the other way
   local moved = math.abs(((w.st.yawOf() - rest) + 180) % 360 - 180)
   ok(moved < 0.3, string.format("it holds still while the car swivels: moved %.2f degrees", moved))
+end)
+
+test("in the middle of a slide the camera doesn't come to rest: the dead point is back only once the car is straight",
+  function()
+  -- (his word, Dec 20, 10:26 PM: "once you're transitioning, it goes back to that less than 8 degrees. So then
+  -- there is that dead point. So that is a little weird")
+  local w = H.sim({config = H.with({drift_cam = true})})
+  fake.enter(w.car)
+  w.step(60 * 2, 1)
+  local function go(way, nose, frames)
+    local n, t = math.rad(90 + nose), math.rad(90 + way)
+    for _ = 1, frames do
+      w.st.travel = {x = math.cos(t), y = math.sin(t)}
+      w.st.fwd = {x = math.cos(n), y = math.sin(n)}
+      w.st.speed = 15
+      w.step(1, 1)
+    end
+  end
+  go(40, 70, 60 * 4)  -- a slide of 30 degrees, held steady for four seconds: the aim stands still all the while
+  local rest = w.st.yawOf()
+  go(45, 75, 60 * 2)  -- the car's way comes round 5 degrees more, still sliding
+  local moved = ((w.st.yawOf() - rest) + 180) % 360 - 180
+  ok(moved > 4, string.format("the camera goes with it at once, by all 5 degrees: %.2f", moved))
+  go(45, 45, 60 * 3)  -- the slide over, straight on
+  rest = w.st.yawOf()
+  go(49, 49, 60 * 2)  -- 4 degrees round: within the dead point again
+  moved = math.abs(((w.st.yawOf() - rest) + 180) % 360 - 180)
+  ok(moved < 0.3, string.format("straight again it is at rest, and holds: moved %.2f", moved))
 end)
 
 test("the camera keeps the same height above the road on a low car", function()

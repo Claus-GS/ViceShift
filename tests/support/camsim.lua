@@ -279,9 +279,9 @@ function C.kick(corner)
   end
 end
 
--- A car park: a donut for three seconds, out of it the other way into a slide (FLICK; or just straightening up),
--- straight again; six seconds, then the same to the other side. The camera is carried with the car in each donut
--- and steady in the world between.
+-- A car park: a donut for six seconds (a round and a half), out of it the other way into a slide (FLICK; or just
+-- straightening up), straight again; nine seconds, then the same to the other side. The camera is carried with the
+-- car in each donut once it has come once round, and steady in the world between.
 function C.spins(flick)
   local t, heading = 0, math.pi / 2
   local function ss(x)
@@ -291,21 +291,21 @@ function C.spins(flick)
   return function(g, dt)
     local st, car = g.st, g.car
     t = t + dt
-    local u = t % 6
-    local side = math.floor(t / 6) % 2 == 0 and 1 or -1
+    local u = t % 9
+    local side = math.floor(t / 9) % 2 == 0 and 1 or -1
     local speed, turn, slide
-    if u < 3.2 then
+    if u < 6.2 then
       local k = ss(u / 0.6)
       speed, turn, slide = 5 + 2 * k, 95 * k, 40 * k
-    elseif u < 4 then
-      local k = ss((u - 3.2) / 0.8)
+    elseif u < 7 then
+      local k = ss((u - 6.2) / 0.8)
       if flick then
         speed, turn, slide = 7 + 4 * k, 95 - 120 * k, 40 - 70 * k
       else
         speed, turn, slide = 7 - k, 95 * (1 - k), 40 * (1 - k)
       end
-    elseif u < 5 and flick then
-      local k = 1 - ss(u - 4)
+    elseif u < 8 and flick then
+      local k = 1 - ss(u - 7)
       speed, turn, slide = 6 + 5 * k, -25 * k, -30 * k
     else
       speed, turn, slide = 6, 0, 0

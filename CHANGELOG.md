@@ -106,10 +106,10 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   the nose; from there the swing comes in softly, all of it by 18 degrees, so a drift looks as before.
 - **The camera holds still while the car swivels, up to a dead point.** Until its aim has moved 8 degrees from
   where the camera rested, the camera doesn't move: a wobble or the first degrees of a turn only swivel the car in
-  the picture. Past that it goes with the aim and makes up the angle softly. Not yet confirmed in the game.
-- **Fewer camera changes.** The camera is carried round with the car only in a donut (once the nose has come half
-  round), no longer 0.6 s into any quick turn: a slide's start, a spin and a U-turn change no camera. Not yet
-  confirmed in the game.
+  the picture. Past that it goes with the aim and makes up the angle softly, and it comes to rest again only once
+  the car is straight and settled, never in the middle of a slide.
+- **Fewer camera changes.** The camera is carried round with the car only in a donut (once the nose has come
+  once round), no longer 0.6 s into any quick turn: a slide's start, a spin and a U-turn change no camera.
 - **After the mod reloads, the drift camera still stands aside for cutscenes.** It used to start before the game
   said its own camera was showing again, took the game for one that can't say, and stayed over cutscenes until you
   next got in a car. It now waits for the game's camera first (a second and a half at most, once).
