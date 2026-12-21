@@ -9,6 +9,11 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
 **Testers and contributors wanted.** Drive it in your cars and say how it feels, or send a pull request: see
 *Help wanted* in the README. The goal is full simulator support (wheels, pedals, shifters, force feedback).
 
+- **A new look: a Vice City sunset.** The gear panel no longer looks like Vice Bike's meter: plum glass, a low striped
+  sun between two palms, a violet-to-pink rev bar with slanted gaps, and a rim that glows pink with the revs. The
+  shift lights blink yellow, red and white. The gear, speed, status words and drift score are in heavy GTA-style
+  lettering with a black outline, and the menu uses the same lettering and colours under a yellow **VICE SHIFT**
+  title. All the art is drawn once and kept, so a frame costs about the same as before.
 - **The menu from the pad**: hold R1 and D-pad right together for half a second to open the menu (R1 and an arrow,
   like Vice Bike's menu; VISE's menu never uses this pair), and again to close it; no keyboard needed. R1 held for
   it doesn't pull the handbrake, and closing the menu this way puts back anything the arrow moved meanwhile.

@@ -305,7 +305,8 @@ local HAS = {
   phone = vh.has("phone.is_open"), pad = vh.has("pad"), screen = vh.has("screen"), ui = vh.has("ui.window"),
   perf = vh.has("perf"), owner = vh.has("entity_owner"), owned = vh.has("entities_owned"),
   claim = vh.has("input_claim"), game_time = vh.has("game_time"),
-  key_down = vh.has("key_down"),
+  key_down = vh.has("key_down"), tint = vh.has("ui.push_color"),
+  styled = vh.has("text_style") and vh.has("draw.text_styled"),
 }
 local IDLE = 0.13
 local SLIP = {0.60, 0.35, 0.20, 0.12}  -- the clutch lets each low gear rev this far off the line
@@ -1852,9 +1853,9 @@ end
 -- What doesn't change from frame to frame (the box, the bar's track and its segment gaps, the units) is recorded in two
 -- layers once, and drawn each frame with one call each.
 --
--- The rev bar has 24 segments: white, then amber from where a shift up is worth it, then red. The track under them
--- is tinted the same, faintly, so the amber and the red are in sight before the needle gets there. At the shift
--- point the whole bar blinks blue (not in the top gear: there is nothing to shift to).
+-- The rev bar has 24 segments: violet to pink, then amber from where a shift up is worth it, then red. The track
+-- under them is tinted the same, faintly, so the amber and the red are in sight before the needle gets there. At the
+-- shift point the whole bar blinks yellow, red and white (not in the top gear: there is nothing to shift to).
 
 local P = {sig = nil, under = nil, over = nil}
 local SEGS = 24
@@ -1877,27 +1878,115 @@ local function panelGeometry()
   return g
 end
 
-local function drawUnder(g)
-  if HAS.gradient then
-    vh.draw.gradient(g.X(0), g.Y(0), g.W(300), g.H(104), 0x0A0A0ED8, 0x0A0A0E80, true, g.H(10))
-    vh.draw.gradient(g.X(0), g.Y(0), g.W(300), g.H(104), 0xFFFFFF30, 0xFFFFFF10, true, g.H(10), g.H(1.5))
-  else
-    vh.draw.rect(g.X(0), g.Y(0), g.W(300), g.H(104), 0x0A0A0EA8)
+-- The look (Dec 21): a Vice City sunset, so it can't be taken for Vice Bike's meter: plum glass, a low striped sun
+-- between two palms, hot pink and orange. All of that art is in the cached layer and costs nothing from frame to frame;
+-- the one thing added to a frame is the rim, which lights up pink with the revs (a step for each lit segment).
+HAND.UI = {
+  GLASS_A = 0x1C0B26E0, GLASS_B = 0x3A0F2E98, RIM_A = 0xFF4FA350, RIM_B = 0xFF9A3C40, PALM = 0x12061AE8,
+  PINK = 0xFF4FA3FF, VIOLET = 0xB44BE1FF, AMBER = 0xFFB000FF, RED = 0xFF2E3BFF, WHITE = 0xFFF4F8FF,
+  DIM = 0xFFD3E4B0, GOOD = 0x7DF5B0FF, GAP = 0x1A0A22FF, YELLOW = 0xFFD400FF, SUN = 0xFFD45AFF, BLUSH = 0xFFB3D4FF,
+  -- the menu window's own colours, while this mod draws it
+  MENU = {bg = 0x1C0B26EC, bar = 0x4A1640FF, accent = 0xD81B78FF, hot = 0xFF4FA338, box = 0x5A2A55FF,
+          dim = 0xE8BFD4FF},
+}
+
+-- The lettering: heavy Impact with a black outline and a fade, like the GTA logos. A style is made once for each size
+-- and colour and kept, and ViceHook makes each text into a picture once, so a frame only draws ready pictures (the
+-- speed is drawn digit by digit for that: ten pictures do for every number). Without styles it is plain Impact.
+HAND.UI.DIGITS = {[0] = "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"}
+function HAND.UI.text(g, text, x, y, size, color, align, bottom)
+  local U = HAND.UI
+  if HAS.styled then
+    if U.sig ~= g.sig then U.sig, U.styles = g.sig, {} end
+    local key = (size * 4 + align) * 0x100000000 + color
+    local st = U.styles[key]
+    if st == nil then
+      st = vh.text_style({size = g.H(size), font = 1, color = color, gradient = bottom or color, align = align,
+                          outline = g.H(size > 30 and 2.5 or 1.5), outline_color = 0x12061AFF}) or false
+      U.styles[key] = st
+    end
+    if st then return vh.draw.text_styled(text, g.X(x), g.Y(y), 0, 0, st) end
   end
-  vh.draw.rect(g.X(12), g.Y(12), g.W(276 * AMBER), g.H(14), 0xFFFFFF24)
-  vh.draw.rect(g.X(12 + 276 * AMBER), g.Y(12), g.W(276 * (RED - AMBER)), g.H(14), 0xFFB30048)
-  vh.draw.rect(g.X(12 + 276 * RED), g.Y(12), g.W(276 * (1 - RED)), g.H(14), 0xFF3B3058)
-  vh.draw.text(cfg.units == "mph" and "MPH" or "KM/H", g.X(288), g.Y(78), g.H(15), 0xFFFFFFA0, 2, 3)
+  vh.draw.text(text, g.X(x), g.Y(y), g.H(size), color, align, 1)
 end
 
-local function drawOver(g)  -- the gaps between the bar's segments
+-- The menu's lettering. ViceHook's window draws its rows with this mod's own vh.draw.text, so that function is stood in
+-- for while the window draws and put back straight after: the rows in the same Impact, the title with the outline.
+function HAND.UI.window(...)
+  local U, plain = HAND.UI, vh.draw.text
+  local function text(t, x, y, size, color, align)
+    if t == MENU and HAS.styled then
+      if U.titleStyle == nil then
+        U.titleStyle = vh.text_style({size = size * 1.15, font = 1, color = U.SUN, gradient = U.WHITE,
+                                      outline = 0.0018, outline_color = 0x12061AFF}) or false
+      end
+      if U.titleStyle then return vh.draw.text_styled("VICE SHIFT", x, y - size * 0.15, 0, 0, U.titleStyle) end
+    end
+    plain(t, x, y - size * 0.02, size, color, align or 0, 1)
+  end
+  vh.draw.text = text
+  local ok, open = pcall(vh.ui.window, ...)
+  vh.draw.text = plain
+  return ok, open
+end
+
+-- The dark glass both boxes stand on
+function HAND.UI.glass(g, top, h)
+  local U = HAND.UI
+  if HAS.gradient then
+    vh.draw.gradient(g.X(0), g.Y(top), g.W(300), g.H(h), U.GLASS_A, U.GLASS_B, true, g.H(10))
+    vh.draw.gradient(g.X(0), g.Y(top), g.W(300), g.H(h), U.RIM_A, U.RIM_B, true, g.H(10), g.H(1.5))
+  else
+    vh.draw.rect(g.X(0), g.Y(top), g.W(300), g.H(h), U.GLASS_A)
+  end
+end
+
+-- A palm's shape against the sun: the trunk's foot at x, y, its crown h higher and lean to the side
+function HAND.UI.palm(g, x, y, h, lean)
+  local c, cx, cy = HAND.UI.PALM, x + lean, y - h
+  vh.draw.poly({g.X(x - 1.6), g.Y(y), g.X(x + 1.6), g.Y(y), g.X(cx + 0.8), g.Y(cy), g.X(cx - 0.8), g.Y(cy)}, c)
+  for _, f in ipairs({{-15, 3}, {-12, -6}, {-4, -10}, {6, -9}, {13, -4}, {14, 5}}) do
+    local mx, my = cx + f[1] * 0.5, cy + f[2] * 0.5 - 3.5
+    vh.draw.poly({g.X(cx), g.Y(cy - 1), g.X(mx), g.Y(my - 1), g.X(cx + f[1]), g.Y(cy + f[2]),
+                  g.X(mx), g.Y(my + 1.6), g.X(cx), g.Y(cy + 1.4)}, c)
+  end
+end
+
+local function drawUnder(g)
+  local U = HAND.UI
+  U.glass(g, 0, 104)
+  -- the sun, half set behind a thin horizon (the status words have the row under it): strips from yellow down to
+  -- pink, the gaps wider the lower they are
+  local cx, cy, rad = 164, 74, 37
+  local function half(y) return math.sqrt(math.max(0, rad * rad - (cy - y) ^ 2)) end
+  for i = 0, 6 do
+    local y = cy - rad + i * 5.3
+    local y2, f = math.min(cy, y + 5.3 - 0.35 * i), i / 6
+    local a, m, b, ym = math.max(3, half(y)), half(y + 1.6), half(y2), math.min(y2, y + 1.6)
+    vh.draw.poly({g.X(cx - a), g.Y(y), g.X(cx + a), g.Y(y), g.X(cx + m), g.Y(ym), g.X(cx + b), g.Y(y2),
+                  g.X(cx - b), g.Y(y2), g.X(cx - m), g.Y(ym)},
+      0xFF000000 + math.floor(200 - 130 * f) * 0x10000 + math.floor(70 + 80 * f) * 0x100 + 0x90)
+  end
+  vh.draw.rect(g.X(112), g.Y(cy), g.W(104), g.H(1.2), 0xFF4FA3A0)
+  U.palm(g, 130, cy, 30, -4)
+  U.palm(g, 199, cy, 23, 4)
+  vh.draw.rect(g.X(12), g.Y(12), g.W(276 * AMBER), g.H(14), 0xFF4FA330)
+  vh.draw.rect(g.X(12 + 276 * AMBER), g.Y(12), g.W(276 * (RED - AMBER)), g.H(14), 0xFFB00050)
+  vh.draw.rect(g.X(12 + 276 * RED), g.Y(12), g.W(276 * (1 - RED)), g.H(14), 0xFF2E3B68)
+  vh.draw.text(cfg.units == "mph" and "MPH" or "KM/H", g.X(288), g.Y(77), g.H(15), U.DIM, 2, 1)
+end
+
+local function drawOver(g)  -- the gaps between the bar's segments, leaning forward
   local segW = (276 - (SEGS - 1) * 2) / SEGS
-  for i = 1, SEGS - 1 do vh.draw.rect(g.X(12 + i * (segW + 2) - 2), g.Y(12), g.W(2), g.H(14), 0x0C0C10FF) end
+  for i = 1, SEGS - 1 do
+    local x = 12 + i * (segW + 2) - 1
+    vh.draw.line(g.X(x + 2), g.Y(12), g.X(x - 2), g.Y(26), g.H(2), HAND.UI.GAP)
+  end
 end
 
 local function hud(now)
   if not HAS.draw then return end
-  local g = panelGeometry()
+  local g, U = panelGeometry(), HAND.UI
   if HAS.layers then
     if g.sig ~= P.sig then
       P.under = vh.layer_begin(P.under) drawUnder(g) vh.layer_end()
@@ -1915,46 +2004,59 @@ local function hud(now)
     if b > a then vh.draw.rect(g.X(12 + 276 * a), g.Y(12), g.W(276 * (b - a)), g.H(14), c) end
   end
   if blink then
-    -- shift lights: the whole bar, yellow at the ends, red inside them, blue in the middle (on segment edges)
-    span(0, 5 / SEGS, 0xFFD400FF) span(5 / SEGS, 9 / SEGS, 0xFF3B30FF)
-    span(9 / SEGS, 15 / SEGS, 0x58C8FFFF)
-    span(15 / SEGS, 19 / SEGS, 0xFF3B30FF) span(19 / SEGS, 1, 0xFFD400FF)
+    -- shift lights: the whole bar, yellow at the ends, red inside them, white in the middle (on segment edges)
+    span(0, 5 / SEGS, U.YELLOW) span(5 / SEGS, 9 / SEGS, U.RED)
+    span(9 / SEGS, 15 / SEGS, U.WHITE)
+    span(15 / SEGS, 19 / SEGS, U.RED) span(19 / SEGS, 1, U.YELLOW)
   else
-    span(0, math.min(lit, AMBER), 0xF2F2F2FF)
-    span(AMBER, math.min(lit, RED), 0xFFB300FF)
-    span(RED, lit, 0xFF3B30FF)
+    if HAS.gradient and lit > 0 then
+      vh.draw.gradient(g.X(12), g.Y(12), g.W(276 * math.min(lit, AMBER)), g.H(14), U.VIOLET, U.PINK, true)
+    else
+      span(0, math.min(lit, AMBER), U.PINK)
+    end
+    span(AMBER, math.min(lit, RED), U.AMBER)
+    span(RED, lit, U.RED)
   end
   if HAS.layers then vh.draw.layer(P.over, 0, 0) else drawOver(g) end
-  local gc, size = 0xFFFFFFFF, 66
+  if HAS.gradient and lit > 0.25 then
+    local a = math.floor(230 * lit * lit)
+    vh.draw.gradient(g.X(0), g.Y(0), g.W(300), g.H(104), 0xFF4FA300 + a, 0xFF9A3C00 + a, true, g.H(10), g.H(2))
+  end
+  local gc, fade, size = U.SUN, U.PINK, 60
   if now < S.flashUntil then
-    gc = S.flash == "up" and 0x6CF08AFF or (S.flash == "down" and 0xFFB300FF or 0xFF3B30FF)
+    fade = nil
+    gc = S.flash == "up" and U.GOOD or (S.flash == "down" and U.AMBER or U.RED)
     local since = now - (S.flashAt or now)
     if (S.flash == "up" or S.flash == "down") and since < POP_MS then
-      size = size + 8 * (1 - since / POP_MS) ^ 2
+      size = since < POP_MS * 0.3 and 68 or (since < POP_MS * 0.6 and 64 or 62)  -- (whole sizes: each is a style)
     end
   end
-  -- the number swells about its middle (it is 0.56 of its height wide, a digit of this font)
+  -- the number swells about its middle (it is 0.54 of its height wide, a digit of this font)
   local gear = S.reversing and "R" or tostring(S.gear)
-  local grow = size - 66
-  vh.draw.text(gear, g.X(16 - grow * 0.28 * #gear), g.Y(30 - grow * 0.5), g.H(size), gc, 0, 2)
+  local grow = size - 60
+  U.text(g, gear, 16 - grow * 0.27 * #gear, 27 - grow * 0.6, size, gc, 0, fade)
   if not S.reversing then
-    vh.draw.text("/" .. S.n, g.X(S.gear >= 10 and 98 or 61), g.Y(70), g.H(18), 0xFFFFFF80, 0, 3)
+    vh.draw.text("/" .. S.n, g.X(S.gear >= 10 and 98 or 58), g.Y(72), g.H(18), U.DIM, 0, 1)
   end
   local sx = S.gear >= 10 and not S.reversing and 130 or 92
   if now < S.flashUntil and S.flash == "rev" then
-    vh.draw.text("REV LIMIT", g.X(sx), g.Y(78), g.H(15), 0xFF3B30FF, 0, 3)
+    U.text(g, "REV LIMIT", sx, 77, 16, U.RED, 0)
   elseif S.stalled then
-    vh.draw.text("STALLED", g.X(sx), g.Y(78), g.H(15), 0xFF3B30FF, 0, 3)
+    U.text(g, "STALLED", sx, 77, 16, U.RED, 0)
   elseif S.launching then
-    vh.draw.text("LAUNCH", g.X(sx), g.Y(78), g.H(15), 0x6CF08AFF, 0, 3)
+    U.text(g, "LAUNCH", sx, 77, 16, U.GOOD, 0)
   elseif S.lfb then
-    vh.draw.text("LEFT FOOT", g.X(sx), g.Y(78), g.H(15), 0xFFB300FF, 0, 3)
+    U.text(g, "LEFT FOOT", sx, 77, 16, U.AMBER, 0)
   elseif S.limiting then
-    vh.draw.text("LIMITER", g.X(sx), g.Y(78), g.H(15), 0xFF3B30C0, 0, 3)
+    U.text(g, "LIMITER", sx, 77, 16, U.RED, 0)
   elseif S.clutchIn then
-    vh.draw.text("CLUTCH", g.X(sx), g.Y(78), g.H(15), 0x58C8FFC0, 0, 3)
+    U.text(g, "CLUTCH", sx, 77, 16, U.WHITE, 0)
   end
-  vh.draw.text(tostring(math.floor(toUnits(S.speed) + 0.5)), g.X(288), g.Y(32), g.H(42), 0xFFFFFFFF, 2, 2)
+  local v, x = math.floor(toUnits(S.speed) + 0.5), 277
+  repeat
+    U.text(g, U.DIGITS[v % 10], x, 28, 40, U.WHITE, 1, U.BLUSH)
+    v, x = math.floor(v / 10), x - 22
+  until v <= 0
 end
 
 -- ---- the drift score -----------------------------------------------------------------------------------------------
@@ -2015,30 +2117,24 @@ end
 local function drawScore(sc, g)
   local top = -52
   if g.Y(top) < 0 then top = 112 end
-  local function box()
-    if HAS.gradient then
-      vh.draw.gradient(g.X(0), g.Y(top), g.W(300), g.H(44), 0x0A0A0ED8, 0x0A0A0E80, true, g.H(10))
-      vh.draw.gradient(g.X(0), g.Y(top), g.W(300), g.H(44), 0xFFFFFF30, 0xFFFFFF10, true, g.H(10), g.H(1.5))
-    else
-      vh.draw.rect(g.X(0), g.Y(top), g.W(300), g.H(44), 0x0A0A0EA8)
-    end
-  end
+  local U = HAND.UI
+  local function box() U.glass(g, top, 44) end
   if sc.alive then
     box()
-    vh.draw.text(tostring(math.floor(sc.pts)), g.X(14), g.Y(top + 6), g.H(28), 0xFFFFFFFF, 0, 2)
-    vh.draw.text("x" .. scoreMult(sc), g.X(286), g.Y(top + 9), g.H(24), 0xFFB300FF, 2, 2)
+    vh.draw.text(tostring(math.floor(sc.pts)), g.X(14), g.Y(top + 4), g.H(27), U.WHITE, 0, 1)
+    U.text(g, "x" .. scoreMult(sc), 286, top + 7, 24, U.SUN, 2, U.PINK)
     if sc.grace > 0 then
-      vh.draw.rect(g.X(12), g.Y(top + 38), g.W(276 * sc.grace / SCORE_GRACE), g.H(3), 0xFFB300FF)
+      vh.draw.rect(g.X(12), g.Y(top + 38), g.W(276 * sc.grace / SCORE_GRACE), g.H(3), U.PINK)
     end
   elseif sc.shown > 0 then
     box()
-    vh.draw.text(tostring(sc.total), g.X(14), g.Y(top + 6), g.H(28), 0xFFFFFFFF, 0, 2)
+    U.text(g, tostring(sc.total), 14, top + 4, 27, U.WHITE, 0, U.BLUSH)
     local word = sc.word
     if sc.isBest then word = word == "" and "BEST" or (word .. " BEST") end
-    if word ~= "" then vh.draw.text(word, g.X(286), g.Y(top + 12), g.H(20), 0x6CF08AFF, 2, 2) end
+    if word ~= "" then U.text(g, word, 286, top + 9, 20, U.GOOD, 2) end
   elseif sc.lost > 0 then
     box()
-    vh.draw.text("LOST", g.X(14), g.Y(top + 6), g.H(28), 0xFF3B30FF, 0, 2)
+    U.text(g, "LOST", 14, top + 4, 27, U.RED, 0)
   end
 end
 
@@ -2818,7 +2914,7 @@ local STEPS = {
   engine_braking = 0.25, cam_swing = 0.05, cam_lag = 0.5, cam_distance = 0.25, cam_height = 0.1, cam_fov = 1,
   hud_scale = 0.05, hud_x = 0.01, hud_y = 0.01, clutch_kick = 0.1,
 }
-local DIM, GOOD, WARN, BAD = 0xFFFFFFA0, 0x6CF08AFF, 0xFFB300FF, 0xFF6B5BFF
+local DIM, GOOD, WARN, BAD = 0xE8BFD4FF, 0x7DF5B0FF, 0xFFB000FF, 0xFF6B5BFF
 local claimClutch  -- (below, with the keys) says the clutch's button and key are this mod's while the clutch is on
 
 local function keep(key, value)
@@ -2864,8 +2960,11 @@ end
 -- One column that fits a 16:9 screen with everything showing, worked the same with the keyboard, the mouse or a pad.
 -- What is set once and left (the bikes' gears, mph, the panel's size, hiding the buttons) is in config.lua only.
 local function menu()
-  local regear = false
-  local open = vh.ui.window(MENU, 0.04, 0.02, 0.27, function()
+  local regear, tinted = false, 0
+  if HAS.tint then
+    for name, c in pairs(HAND.UI.MENU) do vh.ui.push_color(name, c) tinted = tinted + 1 end
+  end
+  local ok, open = HAND.UI.window(MENU, 0.04, 0.02, 0.27, function()
     -- ViceHook keeps a window's cursor where it was left, and has no call to move it. But a cursor whose row is
     -- can't be stood on moves to the next row that can: so the first frame of each opening has the top row and
     -- empty rows below it, and the cursor is on the top row.
@@ -2956,6 +3055,8 @@ local function menu()
     end
     if vh.ui.button("Close (" .. (cfg.key_menu ~= "" and cfg.key_menu or "Esc") .. ")") then S.closeMenu = true end
   end)
+  if tinted > 0 then vh.ui.pop_color(tinted) end
+  if not ok then error(open, 0) end
   if regear then S.ready = false end  -- the gears are spread again for this car on the next frame
   if not open or S.closeMenu then
     S.menuOpen, S.closeMenu = false, false
