@@ -103,7 +103,7 @@ local DEFAULTS = {
   hud_y = 0.80,
   hud_scale = 1.0,
   perf_log = false,          -- a line in ViceHook.log every 30 s of driving: the mod's time per frame
-  cam_debug = false,         -- thirty seconds of the drift camera and the car each tick, per car (for bug reports)
+  cam_debug = false,         -- two minutes of the drift camera and the car each tick, per car (for bug reports)
 }
 
 -- Allowed ranges. The menu's sliders use the same, so opening the menu never changes a value by itself.
@@ -1039,11 +1039,11 @@ local function ringAxesCheck(pos, nose)
   end
 end
 
--- cam_debug: thirty seconds of where the camera, the prop and the car are each tick (the car's height, pitch and
+-- cam_debug: two minutes of where the camera, the prop and the car are each tick (the car's height, pitch and
 -- roll too), once the car moves at over 5 m/s, to camdebug-<car>.csv in the mod's folder (written every ten seconds),
 -- again for each car got into. For finding where a judder comes from.
 local REC = nil
-local REC_MS = 30000
+local REC_MS = 120000  -- (two minutes: long enough to meet a truck at speed, or a crash, after a reload)
 local function camRecord(now, dt, pos, fx, fy, L, moved, rx, angles)
   if REC == false or S.speed < 5 and not REC then return end
   REC = REC or {from = now, writes = 0, file = "camdebug-" .. tostring(S.name or "car"):gsub("[^%w_]", "") .. ".csv",
@@ -1127,6 +1127,7 @@ end
 HAND.DEAD, HAND.DEAD_IN, HAND.DEAD_STILL, HAND.DEAD_QUIET = math.rad(8), 0.8, 0.7, math.rad(2.5)
 HAND.DEAD_TURN = math.rad(8)  -- a second: the nose turning faster than this, the car hasn't settled
 HAND.DEAD_SLIDE = math.rad(6)  -- nor has it while it slides by more than this
+HAND.SIDE, HAND.SIDE_IN, HAND.SIDE_OUT = math.rad(90), 0.6, 0.35  -- the side look: its angle, and the stick past
 HAND.LOOK_RATE = math.rad(200)  -- a second: how fast a look with the right stick goes round
 function HAND.dead(aim, rate, dt, settled)
   if not S.ring or not S.holdAt then
@@ -1217,8 +1218,17 @@ local function camTick(car, pos, fv, dt, pad, now)
   local target = (swingTarget(nose, S.vx, S.vy))
   if not S.camYaw then S.camYaw = target end
   S.camYaw = wrap(S.camYaw + wrap(target - S.camYaw) * (1 - math.exp(-dt * cfg.cam_lag)))
-  local rx = pad and pad.rx or 0  -- the right stick looks around, past a deadzone so its noise doesn't shake the view
-  rx = math.abs(rx) < 0.2 and 0 or (rx - (rx > 0 and 0.2 or -0.2)) / 0.8
+  -- The right stick looks straight left or right, with a cut there and back, as R3 looks behind: his word (Dec 21,
+  -- 1:08 AM): "the side views are like too slow and too choppy ... can we just make like a right or a left with no
+  -- gradual transition? ... The same way that it's like a backwards where you just click and it's back." Pushed
+  -- past HAND.SIDE_IN it looks to that side, back under HAND.SIDE_OUT (so a stick held near the line doesn't flicker).
+  local sx = pad and pad.rx or 0
+  if math.abs(sx) >= HAND.SIDE_IN then
+    S.side = sx > 0 and 1 or -1
+  elseif math.abs(sx) < HAND.SIDE_OUT then
+    S.side = 0
+  end
+  local rx = 0  -- (the gradual look of before is gone: the look below stays at 0)
   -- The look goes to where the stick asks at a steady HAND.LOOK_RATE, as an angle of its own that is never wrapped:
   -- added to the aim at once it was a jump of up to 126 degrees, which the swing's spring took at its hardest (the
   -- view went 152, 80, 20 degrees a second from blend to blend in his recording of Dec 20, 10:22 PM), and a flick
@@ -1266,8 +1276,11 @@ local function camTick(car, pos, fv, dt, pad, now)
       S.backSince = nil
     end
     local behind = (pad and pad.rs == true and not S.comboSince or false) ~= (S.autoBack == true)  -- (not the menu's)
-    local cut = behind ~= (S.behind or false)
-    S.behind = behind
+    -- where a held look points, from the nose: behind wins over a side
+    local snap = behind and math.pi or (S.side or 0) ~= 0 and S.side * HAND.SIDE or nil
+    local cut = snap ~= S.snap
+    S.snap = snap
+    behind = snap ~= nil  -- (from here on: a held look of either kind, rigid on the car, the swing waiting)
     local sw = S.swing
     -- At drift speeds the aim is eased into the spring (a first-order lag of an eighth of a second), so a swing into,
     -- out of or across a slide starts and ends softly instead of jumping to its full turning speed: smoother to the
@@ -1384,7 +1397,7 @@ local function camTick(car, pos, fv, dt, pad, now)
     local noseEnd = wrap(nose + (S.noseRate or 0) * T + acc * T * (NOSE_LAG + T / 2))
     local aim
     if behind then
-      aim = wrap(noseEnd + math.pi)
+      aim = wrap(noseEnd + snap)
     elseif not cut and S.ring and not blendDue() then
       aim = sw.y  -- no blend starts this frame: nothing to aim
     else

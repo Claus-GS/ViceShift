@@ -309,6 +309,12 @@ before (about 8.5 a second: each turns the view at one speed, so fewer of them m
 look would need the game's own easing of a blend, the last two arguments of SET_CAM_ACTIVE_WITH_INTERP, never
 tried with anything but 0, 0. Not yet confirmed in the game.
 
+**Side looks are a cut, like looking behind** (his word, Dec 21, 1:08 AM: "the side views are like too slow and too
+choppy ... can we just make like a right or a left with no gradual transition? ... The same way that it's like a
+backwards where you just click and it's back"). The right stick pushed past 0.6 looks straight to that side (90
+degrees from the nose, `HAND.SIDE`), with a cut there, a cut to the other side on a flick, and a cut back once the
+stick is under 0.35; R3 looking behind wins over it. The gradual look above is gone with it (`S.lookAt` stays 0).
+
 **The camera on hills.** The camera's place is worked out level in the world. On a hill that is wrong: a recording
 on a 6 to 10 degree slope (Dec 20) showed the camera a metre too high over the road behind a climbing car for as
 long as the climb lasted, and its height swinging between 1.37 and 2.06 m within three seconds while the car turned
@@ -454,7 +460,7 @@ the car (below).
   of the body reaches it.
 - *The gears* (above).
 
-**What the recordings show.** `cam_debug = true` writes thirty seconds a car to `camdebug-<car>.csv`: the car, the
+**What the recordings show.** `cam_debug = true` writes two minutes a car to `camdebug-<car>.csv`: the car, the
 camera, the view the game drew, the clock and each blend's start. From six of them (three cars, GTA VI 1.0.2.1 under
 VODKA): the mod runs about once a game frame, about 23 ms (later ones showed the frames it misses); the blend is
 linear; over 219 handovers the view's extra turn

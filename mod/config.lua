@@ -103,6 +103,6 @@ return {
   hud_y = 0.80,
   hud_scale = 1.0,           -- the panel's size (0.5 to 2)
   perf_log = false,          -- the mod's time per frame in ViceHook.log, every 30 s of driving
-  cam_debug = false,         -- true: thirty seconds of the drift camera and the car each tick go to
+  cam_debug = false,         -- true: two minutes of the drift camera and the car each tick go to
                              -- camdebug-<car>.csv here, once for each car
 }

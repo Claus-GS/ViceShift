@@ -45,7 +45,7 @@ in more cars and on more setups, and people making it better. **Testers and cont
 
 - **Test it** and say what feels wrong or breaks: [open an issue](../../issues/new/choose) with the car, your runner
   and pad, and the `Vice Shift` / `ViceShift.asi` lines from `ViceHook.log`. For a camera problem, set
-  `cam_debug = true` in `config.lua`, drive for thirty seconds, and attach the `camdebug-<car>.csv` it writes.
+  `cam_debug = true` in `config.lua`, drive for up to two minutes, and attach the `camdebug-<car>.csv` it writes.
 - **Improve it**: pull requests of any size are welcome: fixes, tuning, features, docs.
   [CONTRIBUTING.md](CONTRIBUTING.md) says how to build it and run the tests without the game.
 
@@ -109,7 +109,7 @@ Vice Shift: ViceShift.asi 1.4.0 is there, the shift buttons are kept from the ga
 | L1 (Xbox LB), held | `key_clutch` | Clutch, when it's turned on |
 | L2 + R2 held, standing in 1st | brake + throttle | Launch control: let the brake go to launch |
 | R1 + D-pad right held half a second | F12 | Menu: on/off and every setting |
-| Right stick | | Look around (drift camera) |
+| Right stick, pushed left or right | | Look to that side (drift camera) |
 | R3, held | | Look behind (drift camera) |
 
 Backing up (from a stop, reverse held), the drift camera turns round by itself to look the way you're going, and

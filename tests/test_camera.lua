@@ -261,7 +261,7 @@ test("the right stick's resting noise doesn't move the camera", function()
   eq(w.st.interps or 0, interps, "no blend from stick noise")
 end)
 
-test("cam_debug writes thirty seconds of the camera and the car to camdebug-<car>.csv", function()
+test("cam_debug writes two minutes of the camera and the car to camdebug-<car>.csv", function()
   local w = H.sim({config = H.with({drift_cam = true, cam_debug = true})})
   fake.enter(w.car)
   w.step(60 * 14, 1)
@@ -701,41 +701,41 @@ test("in the middle of a slide the camera doesn't come to rest: the dead point i
   ok(moved < 0.3, string.format("straight again it is at rest, and holds: moved %.2f", moved))
 end)
 
-test("a look with the right stick goes round at a steady rate, and from full left to full right behind the car",
-  function()
-  -- (his word, Dec 20, 10:34 PM: "robotic-y or like kind of like vibrate-y. Maybe even twitchy when we look left and
-  -- right". His recording: the look was added to the aim at once, a jump the swing's spring took at its hardest;
-  -- and a flick from full left to full right, 252 degrees apart, went the short way: round the front of the car,
-  -- at 600 degrees a second, and back at 1000)
-  local w = H.sim({config = H.with({drift_cam = true})})
+test("the right stick looks straight left or right with a cut there and back, as R3 looks behind", function()
+  -- (his word, Dec 21, 1:08 AM: "the side views are like too slow and too choppy ... just make like a right or a left
+  -- with no gradual transition? ... The same way that it's like a backwards where you just click and it's back")
+  local w = H.sim({config = CAM})
   fake.enter(w.car)
   w.step(60 * 2, 1)
   local function off() return ((w.st.yawOf() - 90) + 180) % 360 - 180 end  -- the view, from behind the car
-  local function hold(rx, frames, each)
-    for _ = 1, frames do
-      fake.pad_state.rx = rx
-      w.step(1, 1)
-      if each then each(off()) end
-    end
-  end
-  hold(-1, 30)
-  ok(math.abs(off()) > 15 and math.abs(off()) < 105, "half a second in it is on its way, not there: " .. off())
-  hold(-1, 90)
-  local left = off()
-  ok(math.abs(left) > 115 and math.abs(left) < 135, "full stick looks 126 degrees round: " .. left)
-  local front, behind, last = 0, false, left
-  hold(1, 60 * 3, function(a)  -- flicked to the other side
-    front = math.max(front, math.abs(a))
-    if math.abs(a) < 10 then behind = true end
-    ok(math.abs(a - last) < 30, string.format("no jump in the view: %.1f to %.1f", last, a))
-    last = a
-  end)
-  ok(behind, "it comes round behind the car")
-  ok(front < 150, string.format("and never round the front: at most %.0f degrees from behind", front))
-  ok(math.abs(off() + left) < 6, "to the same angle on the other side: " .. off())
-  hold(0, 60 * 3)
+  ok(math.abs(off()) < 3, "behind the car: " .. off())
+  local cuts = w.st.cuts or 0
+  fake.pad_state.rx = 0.5
+  w.step(10, 1)
+  ok(math.abs(off()) < 3, "half way over: nothing yet: " .. off())
+  fake.pad_state.rx = 1
+  w.step(2, 1)
+  local right = off()
+  ok(math.abs(math.abs(right) - 90) < 3, "pushed over: straight to the side at once: " .. right)
+  eq(w.st.cuts, cuts + 1, "with one cut, no blend round")
+  fake.pad_state.rx = 0.45
+  w.step(30, 1)
+  ok(math.abs(off() - right) < 3, "and stays while held, a little back from the edge too: " .. off())
+  fake.pad_state.rx = -1
+  w.step(2, 1)
+  ok(math.abs(off() + right) < 3, "flicked over: the other side at once: " .. off())
+  eq(w.st.cuts, cuts + 2, "one more cut")
   fake.pad_state.rx = 0
-  ok(math.abs(off()) < 2, "and back behind the car on release: " .. off())
+  w.step(2, 1)
+  ok(math.abs(off()) < 3, "let go: behind again at once: " .. off())
+  eq(w.st.cuts, cuts + 3, "a cut back")
+  w.step(60, 1)
+  ok(math.abs(off()) < 3, "and it stays there: " .. off())
+  fake.pad_state.rx = 1
+  fake.pad_state.rs = true
+  w.step(2, 1)
+  ok(math.abs(off()) > 175, "R3 with it: looking behind wins: " .. off())
+  fake.pad_state.rx, fake.pad_state.rs = 0, false
 end)
 
 test("the camera keeps the same height above the road on a low car", function()
