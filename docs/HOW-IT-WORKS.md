@@ -403,7 +403,11 @@ after 150 ms otherwise (so a flicker of the limiter leaves no gap). The game sha
 road, the engine), and each of its shakes takes the place of the mod's: one 3 s shake was barely felt, and 130 ms
 shakes every 100 ms came through as pulses. So the mod asks again on every frame, for 250 ms each time. The number
 is `buzz_peak` (180) at the top of the Shift rumble slider: on a DualSense 180 is the heavy motor in the left grip,
-the one the hand feels, and 255 landed on the light right one.
+the one the hand feels, and 255 landed on the light right one. With the slider at the top (3) the two are asked for
+in turn, one a tick (`HAND.buzz`, `HAND.BUZZ_LIGHT = 255`; put in on his PC at 2:27 AM, Dec 21, at his word: "I
+personally don't think the rumble is strong enough. Maybe if everything was vibrating at the same time"), so both
+motors keep spinning; below the top it is the heavy motor alone. Not yet judged by him: it may come through as a
+flutter, or weaker in the left grip. Both motors at full at once would need the plugin (SDL's own rumble call).
 
 **What's left.** The game's automatic still runs underneath. Its shifts are short dips in drive, and the engine sound
 follows its gear, not yours. Fixing that needs the gearbox's fields in the vehicle's memory, which nobody has mapped

@@ -144,14 +144,23 @@ local function shakes()
   return held, stops
 end
 
-test("from the shift point the pad rumbles on every frame, at 180, until the shift; not with the buzz off", function()
+test("from the shift point the pad rumbles on every frame, both motors in turn, until the shift; not with the buzz off",
+function()
   local w = H.sim()
   fake.enter(w.car)
   w.step(60 * 12, 1)
   local held, stops = shakes()
   ok(#held >= 1, "it rumbles on the limiter")
   eq(stops, 0, "and nothing stops it while the throttle is in")
-  for _, c in ipairs(held) do eq(c.args[3], 180, "the pad's strong side, at the top of the slider") end
+  -- at the top of the slider the heavy motor (180) and the light one (255) are asked for in turn, one a frame, so
+  -- the whole pad shakes (his word, Dec 21, 2:26 AM: "Maybe if everything was vibrating at the same time")
+  local heavy, light = 0, 0
+  for i, c in ipairs(held) do
+    ok(c.args[3] == 180 or c.args[3] == 255, "the heavy motor or the light one: " .. c.args[3])
+    if c.args[3] == 180 then heavy = heavy + 1 else light = light + 1 end
+    if i > 1 then ok(c.args[3] ~= held[i - 1].args[3], "in turn, never the same one twice running") end
+  end
+  ok(math.abs(heavy - light) <= 1, "as often the one as the other: " .. heavy .. " and " .. light)
   -- held for a second more: asked again on every frame, so the game's own shakes can't take its place
   local before = #held
   w.step(60, 1)
@@ -177,6 +186,7 @@ test("the rumble stops off the throttle, starts again in the next gear, and the 
   local held = shakes()
   ok(#held >= 1, "it rumbles")
   eq(held[1].args[3], 90, "half the slider is half the number")
+  for _, c in ipairs(held) do eq(c.args[3], 90, "below the top of the slider it is the heavy motor alone") end
   w.step(60, 0)
   local _, stops = shakes()
   eq(stops, 1, "off the throttle it stops, once")

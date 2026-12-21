@@ -125,6 +125,9 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   the game.
 - **Reversing no longer turns the camera round by itself.** The cut after a crash felt like a twitch; R3 looks
   behind.
+- **The shift rumble shakes the whole pad** at the top of the slider: the heavy and the light motor are driven in
+  turn, a frame each, so both keep spinning. Below the top it is the heavy motor alone, as before. Not yet confirmed
+  in the game.
 - `cam_debug` keeps the **last** two minutes driven in `camdebug-<car>.csv` (it used to stop after the first two):
   written every ten seconds at first, afterwards whenever the car stands. Each camera change in the log says why it
   happened.
