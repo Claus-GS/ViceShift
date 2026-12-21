@@ -1224,7 +1224,7 @@ local function camTick(car, pos, fv, dt, pad, now)
   -- past HAND.SIDE_IN it looks to that side, back under HAND.SIDE_OUT (so a stick held near the line doesn't flicker).
   local sx = pad and pad.rx or 0
   if math.abs(sx) >= HAND.SIDE_IN then
-    S.side = sx > 0 and 1 or -1
+    S.side = sx > 0 and -1 or 1  -- (stick left shows the left side: his word, 1:12 AM, "left go left, right go right")
   elseif math.abs(sx) < HAND.SIDE_OUT then
     S.side = 0
   end
