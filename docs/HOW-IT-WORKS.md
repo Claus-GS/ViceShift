@@ -259,6 +259,22 @@ stand-in it is about level with before (slide starts step by 13 for 10 at 10 m/s
 turn-in at 5 m/s 36 for 34): the stand-in has misjudged what he sees before, so his word decides. Not yet
 confirmed in the game.
 
+His drives with that (10:02 to 10:14 PM, an Elegy and a Sultan): the camera came to rest on only 6 to 7 % of the
+ticks. It waited for the aim to turn by under two degrees a second, and the aim's own unrest from tick to tick is
+more than that, so he had the old sway nearly all the time. It is at rest again now once the aim has stayed within
+2.5 degrees of one direction for 0.4 s.
+
+**Fewer changes of kind still** (his words that evening: "How many times is it switching cameras?", told 24 in
+twelve minutes: "That's what I'm saying. So lower the camera", "The least amount of possible for smoothness"). One
+of his recordings had a step of 65 degrees a second in the view right after a change to the camera carried with
+the car, 0.6 s into a slide that began at 7 m/s: the two thirds of the nose's turning that every such change
+costs. The camera is carried with the car only once the nose has come half round in one go now (a donut, a
+roundabout: `HAND.ROUND`); the lane that gave it 0.6 s into any turn of 60 degrees a second or more is gone, so a
+slide's start, a spin of under half a turn and a U-turn change no camera. In the stand-in a hard turn-in of a
+second and a half steps by 5.7 degrees a second (rms; 13.9 before) at 5 m/s and 4.6 (10.4) at 7 m/s; a donut is
+carried half a second later than before (with a quarter of the frames missed its first seconds step by 8.7 for
+5.7). Never carrying it at all would make a donut with missed frames far worse (31.6), so that stays.
+
 In the stand-in (a slow corner, a straight, a kick into a drift, the drift's end; six runs each) the view's
 turning steps from frame to frame by 1.7, 3.2 and 5.0 degrees a second (rms) with 0, 10 and 25 % of frames
 missed (10.2, 10.8 and 12.6 before), the biggest step 19, 34 and 42 (167 to 184 before). With the slide started in

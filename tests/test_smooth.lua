@@ -361,8 +361,23 @@ test("a slide that starts in a slow corner changes no camera at all: nothing to 
   end
 end)
 
+test("a quick turn of under half a round changes no camera: a spin, a slide's start at low speed", function()
+  -- (his words, Dec 20, 10:14 PM: "How many times is it switching cameras?" and "the least amount of possible for
+  -- smoothness". His log: 24 changes in twelve minutes, and a step of 65 degrees a second in the view right after
+  -- one of them, 0.6 s into a slide that began at 7 m/s. A second and a half of turning at 70 and at 100 degrees a
+  -- second here)
+  for name, how in pairs({slide = C.turnin(7, 70, 25, 0.4), turn = C.turnin(5, 100, 15, 0.3)}) do
+    local g = drive({miss = 0.1, frame = 22.9}, how, 1300)
+    local b, changes = g.st.blends, 0
+    for i = 2, #b do
+      if b[i].rel ~= b[i - 1].rel and b[i].at > 3000 then changes = changes + 1 end
+    end
+    eq(changes, 0, name .. ": changes of camera kind")
+  end
+end)
+
 test("the camera is carried with the car in a donut, and in a slow circle once it has come half round", function()
-  for name, o in pairs({donut = {C.circle(4, 7, 40), 400, 2500}, slow = {C.circle(10, 5.5, 0), 600, 9000}}) do
+  for name, o in pairs({donut = {C.circle(4, 7, 40), 400, 3500}, slow = {C.circle(10, 5.5, 0), 600, 9000}}) do
     local g = drive({miss = 0.15}, o[1], o[2])
     local b, at = g.st.blends, nil
     for i = 2, #b do
@@ -448,7 +463,7 @@ end)
 
 test("weaving at low speed the camera stays steady in the world: it doesn't change kind with every swing", function()
   -- (the rule asked for the camera carried with the car and for the world's axes by turns, 0.4 s each: eight changes
-  -- in 3.6 s in his log, each a cut in the picture. Now it must ask for the car's for 0.6 s on end)
+  -- in 3.6 s in his log, each a cut in the picture. Now the nose must come half round while the rule asks for it)
   for name, how in pairs({quick = C.bends(5, 8, 0.85, 12), slower = C.bends(6, 12, 1.0, 15)}) do
     local g = drive({miss = 0.05}, how)
     local b, changes = g.st.blends, 0

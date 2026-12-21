@@ -649,6 +649,32 @@ test("the camera holds still while the car swivels, up to a dead point; past it,
   end
 end)
 
+test("after a turn the camera comes to rest again though its aim is never quite still, and holds", function()
+  -- (his drives of Dec 20, 10 PM: it waited for the aim to turn by under two degrees a second, and came to rest on
+  -- 6 % of the ticks: the old sway nearly all the time)
+  local w = H.sim({config = H.with({drift_cam = true})})
+  fake.enter(w.car)
+  w.step(60 * 2, 1)
+  local seed = 7
+  local function go(way, nose, frames)  -- the car's way and its nose, the nose a degree unsteady from tick to tick
+    for _ = 1, frames do
+      seed = (seed * 1103515245 + 12345) % 2147483648
+      local n, t = math.rad(90 + nose + (seed / 2147483648 * 2 - 1)), math.rad(90 + way)
+      w.st.travel = {x = math.cos(t), y = math.sin(t)}
+      w.st.fwd = {x = math.cos(n), y = math.sin(n)}
+      w.st.speed = 15
+      w.step(1, 1)
+    end
+  end
+  go(40, 40, 60 * 3)  -- a turn of 40 degrees, then straight on
+  local rest = w.st.yawOf()
+  ok(math.abs(((rest - 130) + 180) % 360 - 180) < 2.5, "the camera has gone round with the turn: " .. rest)
+  go(40, 45, 60)  -- the nose 5 degrees out: within the dead point
+  go(40, 36, 60)  -- and 4 degrees the other way
+  local moved = math.abs(((w.st.yawOf() - rest) + 180) % 360 - 180)
+  ok(moved < 0.3, string.format("it holds still while the car swivels: moved %.2f degrees", moved))
+end)
+
 test("the camera keeps the same height above the road on a low car", function()
   local function height(ride)
     local w = H.sim({config = CAM})

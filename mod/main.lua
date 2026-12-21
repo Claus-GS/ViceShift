@@ -417,11 +417,8 @@ local HAND = {
   EASE_MS = 400,        -- over this long what the view is off the swing at a change of kind is taken up
   EASE_RATE = 1.5,      -- rad/s: and the most its turning speed is taken to be off the swing's
   REST = 6,    -- frames after a going over starts for which the camera the view left isn't touched
-  ENTER_MS = 600,       -- the rule must ask for the camera carried with the car this long before it is given (in a
-                        -- weave at low speed it asked for it and for the world's axes by turns, 0.4 s each: eight
-                        -- changes in 3.6 s in his log), with the nose turning at SPIN or faster (a spin, a donut)
-  SPIN = math.rad(60),  -- a second
-  ROUND = math.rad(180),  -- or once the nose has come round this far in one go (a slow donut, a roundabout)
+  ROUND = math.rad(180),  -- the camera is carried with the car once the nose has come round this far in one go (a
+                          -- donut, a roundabout), the rule asking for it all the while
   LATE = 0.5,  -- frames after the blend's end: later than this (a frame the mod wasn't run on), the spare isn't
                -- where the view is any more
 }
@@ -1123,28 +1120,30 @@ end
 -- aim (swingTarget's) stays within HAND.DEAD of where the camera was last at rest, the camera is aimed there still:
 -- a wobble, a lane change, the first degrees of a turn or a slide swivel the car in the picture and move no camera.
 -- Past it the camera goes with the aim from that moment on, and makes up the angle it is behind by over
--- HAND.DEAD_IN seconds, softly at both ends. Once the aim has stood still for HAND.DEAD_STILL seconds the camera
--- is at rest again, where it is. Returns the aim to use and how fast that turns on.
-HAND.DEAD, HAND.DEAD_IN, HAND.DEAD_STILL, HAND.DEAD_SLOW = math.rad(8), 0.8, 0.5, math.rad(2)
+-- HAND.DEAD_IN seconds, softly at both ends. Once the aim has stayed within HAND.DEAD_QUIET of one direction for
+-- HAND.DEAD_STILL seconds the camera is at rest again, where it is. (It first waited for the aim to turn by under
+-- two degrees a second: the aim's own unrest is more than that, and in his drives of 10 PM the camera came to rest
+-- on 6 % of the ticks.) Returns the aim to use and how fast that turns on.
+HAND.DEAD, HAND.DEAD_IN, HAND.DEAD_STILL, HAND.DEAD_QUIET = math.rad(8), 0.8, 0.4, math.rad(2.5)
 function HAND.dead(aim, rate, dt)
   if not S.ring or not S.holdAt then
-    S.holdAt, S.holdT, S.holdPrev, S.holdRate, S.holdStill = aim, nil, aim, 0, 0
+    S.holdAt, S.holdT, S.holdRef, S.holdStill = aim, nil, aim, 0
   end
-  local turning = math.abs(wrap(aim - S.holdPrev)) / math.max(dt, 0.001)
-  S.holdPrev = aim
-  S.holdRate = S.holdRate + (turning - S.holdRate) * math.min(1, dt * 6)
   if not S.holdT then
     local off = wrap(aim - S.holdAt)
     if math.abs(off) <= HAND.DEAD then return S.holdAt, 0 end
-    S.holdT, S.holdOff, S.holdStill = 0, off, 0
+    S.holdT, S.holdOff, S.holdRef, S.holdStill = 0, off, aim, 0
   end
   S.holdT = S.holdT + dt
-  local u = clamp(S.holdT / HAND.DEAD_IN, 0, 1)
-  if u >= 1 and S.holdRate < HAND.DEAD_SLOW then
-    S.holdStill = S.holdStill + dt
-    if S.holdStill >= HAND.DEAD_STILL then S.holdAt, S.holdT = aim, nil end
+  if math.abs(wrap(aim - S.holdRef)) > HAND.DEAD_QUIET then
+    S.holdRef, S.holdStill = aim, 0
   else
-    S.holdStill = 0
+    S.holdStill = S.holdStill + dt
+  end
+  local u = clamp(S.holdT / HAND.DEAD_IN, 0, 1)
+  if u >= 1 and S.holdStill >= HAND.DEAD_STILL then
+    S.holdAt, S.holdT = aim, nil
+    return aim, 0
   end
   return wrap(aim - S.holdOff * (1 - u * u * (3 - 2 * u))), rate + S.holdOff * 6 * u * (1 - u) / HAND.DEAD_IN
 end
@@ -1300,13 +1299,13 @@ local function camTick(car, pos, fv, dt, pad, now)
       end
     elseif rr < wr * 0.8 - HAND.ENTER and tv < 8 then
       -- (Each change of kind costs a little: the view slows for a frame and catches up, by two thirds of the nose's
-      -- turning speed. So the camera is carried with the car only where that pays: in a spin or a donut, 0.6 s
-      -- in, and in a slow one once the nose has come half round. Not in an ordinary corner or a U-turn: a slide
-      -- that starts there then changes no camera at all.)
+      -- turning speed. So the camera is carried with the car only where that pays: in a donut, once the nose has
+      -- come half round. Not in a corner, a U-turn, a slide's start or a spin of under half a turn: those change no
+      -- camera at all. His word, Dec 20, 10:17 PM: "the least amount of possible for smoothness"; his log had 24
+      -- changes in twelve minutes: it used to be given 0.6 s into any quick turn as well.)
       S.enterAt, S.enterGap = S.enterAt or S.clock, nil
       S.enterTurn = (S.enterTurn or 0) + (S.noseRate or 0) * dt
-      if math.abs(S.enterTurn) >= HAND.ROUND or
-         (S.clock - S.enterAt >= HAND.ENTER_MS and math.abs(S.noseRate or 0) >= HAND.SPIN) then
+      if math.abs(S.enterTurn) >= HAND.ROUND then
         S.carFrame, S.straightAt, S.enterAt, S.enterTurn = true, nil, nil, nil
       end
     elseif S.enterAt then
