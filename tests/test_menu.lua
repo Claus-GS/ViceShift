@@ -351,3 +351,17 @@ test("every time the menu opens the cursor is on the top row, wherever it was le
   ok(not fake.noted("Manual gears OFF"), "and on nothing else")
 end)
 
+
+test("a slider saved at a whole number (Drift torque at 1.0 comes back from the store as 1) still moves", function()
+  local w = H.sim({store = '{"menu":{"low_gear_torque":1}}'})
+  fake.enter(w.car)
+  w.step(10, 1)
+  open(w)
+  local moved = false
+  for _ = 1, 30 do  -- down the rows, pushing right on each, till Drift torque goes up
+    fake.key("DOWN", true) w.step(1, 1) fake.key("DOWN", false) w.step(1, 1)
+    fake.key("RIGHT", true) w.step(1, 1) fake.key("RIGHT", false) w.step(1, 1)
+    if w.store():find('"low_gear_torque":1.1', 1, true) then moved = true break end
+  end
+  ok(moved, "up a step from 1: " .. w.store())
+end)

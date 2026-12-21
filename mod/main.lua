@@ -2996,11 +2996,14 @@ end
 -- only kept when the player moved it, never because the menu was opened.
 local function slider(key, label)
   local r, step, v = RANGES[key], STEPS[key], cfg[key]
+  -- (whole numbers only where the step is one: a value saved as 1.0 comes back from the store as the integer 1, and
+  -- taken for a whole-number setting it could never move off it: Drift torque stuck at 1.0, Dec 21 11:52 AM)
+  local whole = math.type(step) == "integer"
   local shown = clamp(r[1] + math.floor((v - r[1]) / step + 0.5) * step, r[1], r[2])
-  if math.type(v) == "integer" then shown = math.floor(shown) end
+  if whole then shown = math.floor(shown) else shown = shown + 0.0 end
   local got = vh.ui.slider(label, shown, r[1], r[2], step)
   if math.abs(got - shown) < step * 0.01 then return false end
-  if math.type(v) == "integer" then got = math.floor(got + 0.5) else got = tonumber(string.format("%.4f", got)) end
+  if whole then got = math.floor(got + 0.5) else got = tonumber(string.format("%.4f", got)) + 0.0 end
   return keep(key, got)
 end
 
