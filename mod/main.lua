@@ -2491,6 +2491,7 @@ local function gearbox(now, dt, car, pad, speed)
   -- them): whatever the mod can tell of where the car is, a shop's or a garage's menu gets its Circle
   if S.stoodSince and now - S.stoodSince >= 1000 and throttle < 0.1 and not clutch then hide = 0 end
   if S.gunOut then hide = hide & ~(1 << SDL_BUTTON.lb) end  -- (L1 puts it away: HAND.gun)
+  if S.spawnArm and not busy then hide = hide | HAND.SPAWN_HIDE end
   if S.menuOpen then hide = MENU_HIDE end
   sendState(now, cap, hide)
   S.sentThisFrame = true
@@ -2767,12 +2768,16 @@ end
 -- and L1 isn't taken for the game's wheel. The camera is put behind the car with a cut, the way a look is: no other
 -- camera, no change of kind.
 HAND.SPAWN_SET_MS, HAND.SPAWN_GO_MS = 1000, 500
+-- From the moment L1 is down, D-pad up and down are kept from the game by the plugin (vh.block_input comes a frame
+-- late: in his game, Dec 21 11:45 AM, the phone opened on L1 + up). So: L1 first, then the arrow.
+HAND.SPAWN_HIDE = (1 << SDL_BUTTON.up) | (1 << SDL_BUTTON.down)
 function HAND.spawnHeld(pad)
   return cfg.spawn_point and pad ~= nil and pad.lb == true and (pad.up == true or pad.down == true)
 end
 function HAND.spawnTick(car, now)
   local pad = HAS.pad and not S.menuOpen and vh.pad() or nil
   local held = HAND.spawnHeld(pad) and (pad.down and "set" or "go") or nil
+  S.spawnArm = cfg.spawn_point and pad ~= nil and pad.lb == true
   if held and HAS.block then vh.block_input("pad") end
   if held ~= S.spawnHold then S.spawnHold, S.spawnSince, S.spawnDone = held, now, false end
   if not held or S.spawnDone then return end

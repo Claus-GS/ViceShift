@@ -84,3 +84,19 @@ test("L1 held with an arrow isn't taken for the game's wheel: the drift camera s
   ok(w.st.rendering ~= nil, "still showing after the hold")
   eq(w.st.renderOffs, 0, "never off")
 end)
+
+test("from the moment L1 is down, D-pad up and down are kept from the game (the phone), then given back",
+  function()
+  local w = H.sim({config = CAM})
+  world(w)
+  fake.enter(w.car)
+  w.step(60, 1)
+  local UPDOWN = (1 << 11) | (1 << 12)
+  eq(w.st.hide & UPDOWN, 0, "the arrows are the game's while driving")
+  fake.pad_state.lb = true
+  w.step(3, 1)
+  eq(w.st.hide & UPDOWN, UPDOWN, "kept while L1 is down, before any arrow")
+  fake.pad_state.lb = false
+  w.step(3, 1)
+  eq(w.st.hide & UPDOWN, 0, "and given back")
+end)
