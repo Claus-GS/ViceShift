@@ -60,6 +60,9 @@ local DEFAULTS = {
   pad_up = "b",              -- vh.pad() button names: b = Circle, x = Square, y = Triangle, a = Cross, lb, rb, ...
   pad_down = "x",            -- "" for none
   drift_score = true,        -- a drift score and combo counter above the gear panel (drift mode only)
+  spawn_point = true,        -- config only: L1 + D-pad down held a second sets a spawn point, L1 + D-pad up held
+                             -- half a second puts the car back there (for trying a drift line over and over)
+  spawn_fix = true,          -- going back to the spawn point repairs the car
   clutch = false,            -- a clutch on pad_clutch / key_clutch: hold it for no drive, let it out to kick
   clutch_kick = 1.5,         -- how hard letting the clutch out with the revs up kicks (0 = not at all)
   launch_control = true,     -- config only: standing in 1st with the brake and full throttle held, the revs hold;
@@ -127,6 +130,7 @@ local MENU_KEYS = {
   hud_scale = true, hud_x = true, hud_y = true, low_gear_torque = true, engine_braking = true, drift_cam = true,
   cam_swing = true, cam_lag = true, cam_distance = true, cam_height = true, cam_fov = true,
   race = true, clutch = true, clutch_kick = true, limiter_buzz = true, drift_score = true, buzz_strength = true,
+  spawn_fix = true,
 }
 
 -- SDL_GamepadButton numbers, for the plugin (which buttons to keep from the game), and winuser.h's VK_GAMEPAD_*
@@ -306,7 +310,7 @@ local HAS = {
   perf = vh.has("perf"), owner = vh.has("entity_owner"), owned = vh.has("entities_owned"),
   claim = vh.has("input_claim"), game_time = vh.has("game_time"),
   key_down = vh.has("key_down"), tint = vh.has("ui.push_color"),
-  styled = vh.has("text_style") and vh.has("draw.text_styled"),
+  styled = vh.has("text_style") and vh.has("draw.text_styled"), block = vh.has("block_input"),
 }
 local IDLE = 0.13
 local SLIP = {0.60, 0.35, 0.20, 0.12}  -- the clutch lets each low gear rev this far off the line
@@ -1252,7 +1256,7 @@ local function camTick(car, pos, fv, dt, pad, now)
   end
   -- The phone (its map, its camera) and the game's wheel (L1 held, unless L1 is the clutch: weapons, healing,
   -- outfits) want the game's own camera: stand aside while they're open, back once they close.
-  local wheel = pad and pad.lb == true and not (cfg.clutch and cfg.pad_clutch == "lb")
+  local wheel = pad and pad.lb == true and not (cfg.clutch and cfg.pad_clutch == "lb") and not HAND.spawnHeld(pad)
   if wheel then S.wheelSince = S.wheelSince or now else S.wheelSince = nil end
   local phone = HAS.phone and vh.phone.is_open()
   if phone or (S.wheelSince and now - S.wheelSince >= 150) then
@@ -1344,7 +1348,8 @@ local function camTick(car, pos, fv, dt, pad, now)
     local behind = (pad and pad.rs == true and not S.comboSince or false) ~= (S.autoBack == true)  -- (not the menu's)
     -- where a held look points, from the nose: behind wins over a side
     local snap = behind and math.pi or (S.side or 0) ~= 0 and S.side * HAND.SIDE or nil
-    local cut = snap ~= S.snap
+    local cut = snap ~= S.snap or S.spawnCut == true
+    S.spawnCut = nil
     S.snap = snap
     -- A look is a flip of the view, not another camera: the camera that shows goes on as it does in driving (the
     -- swing, the hold, its kind: steady in the world, or carried with the car in a donut), and the look is an angle
@@ -2755,6 +2760,59 @@ function HAND.gun(me, now, pad)
   end
 end
 
+-- The spawn point (his idea, Dec 21, 11:32 AM, like Skate's): L1 + D-pad down held for a second keeps where the car
+-- is (its place, the way it faces and leans, its speed and its gear); L1 + D-pad up held half a second puts it back
+-- there, as it was, to try a drift line again and again. With spawn_fix (the menu's "Fix car on respawn") the car is
+-- repaired each time. While L1 and an arrow are held the game doesn't get the pad's buttons (D-pad up is the phone)
+-- and L1 isn't taken for the game's wheel. The camera is put behind the car with a cut, the way a look is: no other
+-- camera, no change of kind.
+HAND.SPAWN_SET_MS, HAND.SPAWN_GO_MS = 1000, 500
+function HAND.spawnHeld(pad)
+  return cfg.spawn_point and pad ~= nil and pad.lb == true and (pad.up == true or pad.down == true)
+end
+function HAND.spawnTick(car, now)
+  local pad = HAS.pad and not S.menuOpen and vh.pad() or nil
+  local held = HAND.spawnHeld(pad) and (pad.down and "set" or "go") or nil
+  if held and HAS.block then vh.block_input("pad") end
+  if held ~= S.spawnHold then S.spawnHold, S.spawnSince, S.spawnDone = held, now, false end
+  if not held or S.spawnDone then return end
+  if now - S.spawnSince < (held == "set" and HAND.SPAWN_SET_MS or HAND.SPAWN_GO_MS) then return end
+  S.spawnDone = true
+  if held == "set" then
+    local pos = try("ENTITY::GET_ENTITY_COORDS", car, true)
+    local rot = try("ENTITY::GET_ENTITY_ROTATION", car, 2)
+    if not (pos and rot) then return end
+    -- (the game has no call for an entity's velocity here: the way the car moves, as worked out each tick, at the
+    -- game's own speed)
+    local mv, v = math.sqrt(S.vx * S.vx + S.vy * S.vy), S.speed or 0
+    local vel = mv > 0.5 and {x = S.vx / mv * v, y = S.vy / mv * v, z = 0} or {x = 0, y = 0, z = 0}
+    S.spawn = {pos = pos, rot = rot, vel = vel, gear = S.gear}
+    vh.notify("Spawn point set: hold L1 + up to come back here")
+    return
+  end
+  local sp = S.spawn
+  if not sp then return vh.notify("No spawn point yet: hold L1 + down for a second to set one") end
+  if cfg.spawn_fix then
+    try("VEHICLE::SET_VEHICLE_FIXED", car)
+    try("VEHICLE::SET_VEHICLE_ENGINE_HEALTH", car, 1000.0)
+  end
+  try("ENTITY::SET_ENTITY_COORDS", car, sp.pos, false, false, false, false, -1.0)
+  try("ENTITY::SET_ENTITY_ROTATION", car, sp.rot, 2, true)
+  try("ENTITY::SET_ENTITY_VELOCITY", car, sp.vel)
+  try("ENTITY::SET_ENTITY_ANGULAR_VELOCITY", car, {x = 0, y = 0, z = 0})
+  -- what the mod knows of the car's motion starts again from there (not taken for the game's own respawn, nor for a
+  -- push that went wrong), in the gear it had
+  local v = sp.vel
+  S.prevPos, S.respawnAt, S.pushed, S.twisted, S.prevSpeed = nil, nil, nil, false, nil
+  S.vx, S.vy, S.tvx, S.tvy = v.x, v.y, v.x, v.y
+  S.heading, S.prevNose, S.noseRate, S.noseAcc = nil, nil, 0, 0
+  if sp.gear and sp.gear >= 1 and sp.gear <= (S.n or sp.gear) then S.gear = sp.gear end
+  -- the camera: behind the car at once, with a cut, its swing and hold started afresh
+  S.swing, S.easedAim, S.camYaw, S.holdAt, S.holdT, S.lookAt = nil, nil, nil, nil, nil, 0
+  S.spawnCut = true
+  scoreReset()
+end
+
 local function tick(now, dt)
   if S.leftovers then S.leftovers = false cleanLeftovers() end
   local paused = pausedNow(now)
@@ -2802,6 +2860,7 @@ local function tick(now, dt)
   end
   if not S.ready then setUp(car, me) end
   S.driveMs = S.driveMs + dt * 1000
+  HAND.spawnTick(car, now)
 
   -- motion
   local speed = vh.native("ENTITY::GET_ENTITY_SPEED", car) or 0
@@ -3040,9 +3099,10 @@ local function menu()
         slider("cam_fov", "Field of view")
       end
     end
-    vh.ui.separator()
+    -- (no line here: its row is the spawn point's, the menu being full)
     checkbox("hud", "Gear panel")
     checkbox("drift_score", "Drift score")
+    if cfg.spawn_point then checkbox("spawn_fix", "Fix car on respawn (L1 + up)") end
     if vh.ui.button("Reset to config.lua") then
       vh.store.delete("menu")
       local was = S.on

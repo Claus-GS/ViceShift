@@ -111,6 +111,8 @@ Vice Shift: ViceShift.asi 1.4.0 is there, the shift buttons are kept from the ga
 | R1 + D-pad right held half a second | F12 | Menu: on/off and every setting |
 | Right stick, pushed left or right | | Look to that side (drift camera) |
 | R3, held | | Look behind (drift camera) |
+| L1 + D-pad down held a second | | Set a spawn point where the car is |
+| L1 + D-pad up held half a second | | Back to the spawn point, at the speed and gear it had (repaired with *Fix car on respawn*) |
 
 A look flips the view and changes no camera; backing up, hold R3 to see where you're going. Holding L1 for the game's wheel stands the drift camera aside (unless L1 is your clutch). All of these can be changed in `config.lua`. The headlights stay on your runner's own key (H under VODKA).
 

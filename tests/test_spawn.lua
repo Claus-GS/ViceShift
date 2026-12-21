@@ -1,0 +1,86 @@
+-- The spawn point: L1 + D-pad down held a second keeps where the car is; L1 + D-pad up held half a second puts it back.
+local H = dofile("tests/support/sim.lua")
+local CAM = H.with({drift_cam = true})
+
+-- the car's turn, speed and repairs as the game would take them (the sim has no rotation or velocity of its own)
+local function world(w)
+  local N, st = fake.natives, w.st
+  st.fixed = 0
+  N["ENTITY::GET_ENTITY_ROTATION"] = function()
+    return {x = 0, y = 0, z = math.deg(math.atan(st.fwd.y, st.fwd.x)) - 90}
+  end
+  N["ENTITY::SET_ENTITY_ROTATION"] = function(_, r)
+    local h = math.rad(r.z + 90)
+    st.fwd = {x = math.cos(h), y = math.sin(h)}
+  end
+  N["ENTITY::SET_ENTITY_VELOCITY"] = function(_, v) st.speed = math.sqrt(v.x * v.x + v.y * v.y) end
+  N["VEHICLE::SET_VEHICLE_FIXED"] = function() st.fixed = st.fixed + 1 end
+end
+
+local function hold(w, buttons, frames, throttle)
+  for b in pairs(buttons) do fake.pad_state[b] = true end
+  w.step(frames, throttle)
+  for b in pairs(buttons) do fake.pad_state[b] = false end
+end
+
+test("L1 + down held a second sets the spawn point; L1 + up takes the car back, facing the same way, at its speed",
+  function()
+  local w = H.sim({config = CAM})
+  world(w)
+  fake.enter(w.car)
+  w.step(60 * 3, 1)
+  hold(w, {lb = true, down = true}, 64, 1)
+  local at, speed, gear = {x = w.car.pos.x, y = w.car.pos.y}, w.st.speed, w.gear()
+  ok(fake.noted("Spawn point set"), "said")
+  ok(fake.blocked[#fake.blocked] == "pad" or #fake.blocked > 0, "the pad kept from the game while held")
+  -- drive off and turn
+  w.step(60 * 2, 1)
+  w.st.fwd = {x = 1, y = 0}
+  w.step(60, 1)
+  local cams, renders = #w.st.cams, w.st.renderOffs
+  hold(w, {lb = true, up = true}, 33, 0)
+  ok(math.abs(w.car.pos.x - at.x) < 3 and math.abs(w.car.pos.y - at.y) < 3,
+    string.format("back where it was set: %.1f, %.1f against %.1f, %.1f", w.car.pos.x, w.car.pos.y, at.x, at.y))
+  ok(math.abs(w.st.fwd.x) < 0.01 and w.st.fwd.y > 0.99, "facing the same way")
+  ok(math.abs(w.st.speed - speed) < speed * 0.2, "about the speed it had: " .. w.st.speed .. " against " .. speed)
+  eq(w.gear(), gear, "in the gear it had")
+  eq(w.st.fixed, 1, "repaired once")
+  eq(#w.st.cams, cams, "no camera made")
+  eq(w.st.renderOffs, renders, "the drift camera stayed on")
+  ok(w.st.rendering ~= nil, "and shows")
+  w.step(30, 1)
+  ok(math.abs(w.st.yawOf() - 90) < 15, "the view behind the car at once: " .. w.st.yawOf())
+  ok(not w.logged("cam change"), "no change of camera kind")
+  ok(not w.logged("put back on the road"), "not taken for the game's own respawn")
+  -- once for each hold
+  hold(w, {lb = true, up = true}, 120, 0)
+  eq(w.st.fixed, 2, "one more going back for a long hold, not one a frame")
+end)
+
+test("without a spawn point L1 + up says how to set one; a short hold does nothing; with the fix off, no repair",
+  function()
+  local w = H.sim({config = H.with({drift_cam = true, spawn_fix = false})})
+  world(w)
+  fake.enter(w.car)
+  w.step(60, 1)
+  hold(w, {lb = true, up = true}, 40, 1)
+  ok(fake.noted("No spawn point yet"), "told")
+  hold(w, {lb = true, down = true}, 30, 1)
+  ok(not fake.noted("Spawn point set"), "half a second isn't enough to set it")
+  hold(w, {lb = true, down = true}, 70, 1)
+  ok(fake.noted("Spawn point set"), "a second is")
+  w.step(60, 1)
+  hold(w, {lb = true, up = true}, 40, 1)
+  eq(w.st.fixed, 0, "no repair with the fix off")
+end)
+
+test("L1 held with an arrow isn't taken for the game's wheel: the drift camera stays", function()
+  local w = H.sim({config = CAM})
+  world(w)
+  fake.enter(w.car)
+  w.step(60 * 3, 1)
+  ok(w.st.rendering ~= nil, "showing")
+  hold(w, {lb = true, down = true}, 70, 1)
+  ok(w.st.rendering ~= nil, "still showing after the hold")
+  eq(w.st.renderOffs, 0, "never off")
+end)
