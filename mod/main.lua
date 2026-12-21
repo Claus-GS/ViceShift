@@ -63,6 +63,8 @@ local DEFAULTS = {
   spawn_point = true,        -- config only: L1 + D-pad down held a second sets a spawn point, L1 + D-pad up held
                              -- half a second puts the car back there (for trying a drift line over and over)
   spawn_fix = true,          -- going back to the spawn point repairs the car
+  brake_strength = 1.0,      -- the brakes, against the game's own (1.0): above it a push slows the car more, below it
+                             -- a push takes some of the braking away (the same on every car)
   clutch = false,            -- a clutch on pad_clutch / key_clutch: hold it for no drive, let it out to kick
   clutch_kick = 1.5,         -- how hard letting the clutch out with the revs up kicks (0 = not at all)
   launch_control = true,     -- config only: standing in 1st with the brake and full throttle held, the revs hold;
@@ -115,7 +117,7 @@ local RANGES = {
   shift_time = {0, 0.5}, power = {1, 5}, engine_braking = {0, 6}, downshift_braking = {1, 30},
   low_gear_torque = {1, 2.5}, cam_swing = {0, 1}, cam_lag = {1, 12}, cam_distance = {2.5, 12},
   cam_height = {0.5, 4}, cam_fov = {40, 100}, clutch_kick = {0, 3}, launch_boost = {1, 3},
-  left_foot_brake = {0, 8},
+  left_foot_brake = {0, 8}, brake_strength = {0.5, 2},
   buzz_strength = {0.25, 3}, buzz_peak = {1, 255},
   hud_x = {0, 0.95}, hud_y = {0, 0.95}, hud_scale = {0.5, 2},
 }
@@ -130,7 +132,7 @@ local MENU_KEYS = {
   hud_scale = true, hud_x = true, hud_y = true, low_gear_torque = true, engine_braking = true, drift_cam = true,
   cam_swing = true, cam_lag = true, cam_distance = true, cam_height = true, cam_fov = true,
   race = true, clutch = true, clutch_kick = true, limiter_buzz = true, drift_score = true, buzz_strength = true,
-  spawn_fix = true,
+  spawn_fix = true, brake_strength = true,
 }
 
 -- SDL_GamepadButton numbers, for the plugin (which buttons to keep from the game), and winuser.h's VK_GAMEPAD_*
@@ -2459,6 +2461,20 @@ local function gearbox(now, dt, car, pad, speed)
   end
   S.lfb = lf
 
+  -- Brake strength (his ask, Dec 21 12:03 PM): the game's foot brake, made stronger or weaker by a push along the
+  -- way the car travels, in proportion to the pedal. GTA VI gives a mod no brake force to set, so this is the same
+  -- kind of push as left-foot braking's; HAND.BRAKE is about what the game's brake does at the full pedal.
+  if cfg.brake_strength ~= 1 and not lf and not busy and not dead and not S.noPush and S.onWheels and
+     not S.reversing and brake > 0.05 and speed > 2 and not broken["ENTITY::APPLY_FORCE_TO_ENTITY_CENTER_OF_MASS"] then
+    local v = math.sqrt(S.vx * S.vx + S.vy * S.vy)
+    if v > 1 and S.heading then
+      local dv = (cfg.brake_strength - 1) * HAND.BRAKE * brake * dt
+      local fx, fy = math.cos(S.heading), math.sin(S.heading)
+      local ux, uy = S.vx / v, S.vy / v
+      pushXY(car, -dv * (ux * fy - uy * fx), -dv * (ux * fx + uy * fy))
+    end
+  end
+
   -- the handbrake assist (drift mode): with the steering over, the car is turned in a little more while the
   -- handbrake first bites (less the further it already slides); let go with the throttle in, a short kick
   local hb = false
@@ -2768,6 +2784,7 @@ end
 -- and L1 isn't taken for the game's wheel. The camera is put behind the car with a cut, the way a look is: no other
 -- camera, no change of kind.
 HAND.SPAWN_SET_MS, HAND.SPAWN_GO_MS = 1000, 500
+HAND.BRAKE = 9  -- m/s per second: about what the game's foot brake does at the full pedal (for Brake strength)
 -- From the moment L1 is down, D-pad up and down are kept from the game by the plugin (vh.block_input comes a frame
 -- late: in his game, Dec 21 11:45 AM, the phone opened on L1 + up). So: L1 first, then the arrow.
 HAND.SPAWN_HIDE = (1 << SDL_BUTTON.up) | (1 << SDL_BUTTON.down)
@@ -2792,8 +2809,14 @@ function HAND.spawnTick(car, now)
     local mv, v = math.sqrt(S.vx * S.vx + S.vy * S.vy), S.speed or 0
     local vel = mv > 0.5 and {x = S.vx / mv * v, y = S.vy / mv * v, z = 0} or {x = 0, y = 0, z = 0}
     S.spawn = {pos = pos, rot = rot, vel = vel, gear = S.gear}
+    vh.store.set("spawn", S.spawn)  -- (kept, so a reload of the mod doesn't lose it)
     vh.notify("Spawn point set: hold L1 + up to come back here")
     return
+  end
+  if S.spawn == nil then
+    local kept = vh.store.get("spawn", false)
+    S.spawn = type(kept) == "table" and type(kept.pos) == "table" and type(kept.rot) == "table" and
+              type(kept.vel) == "table" and kept or false
   end
   local sp = S.spawn
   if not sp then return vh.notify("No spawn point yet: hold L1 + down for a second to set one") end
@@ -2977,7 +3000,7 @@ end
 local STEPS = {
   gears = 1, bike_gears = 1, spacing = 0.05, top_speed_scale = 0.05, low_gear_torque = 0.1, shift_time = 0.02,
   engine_braking = 0.25, cam_swing = 0.05, cam_lag = 0.5, cam_distance = 0.25, cam_height = 0.1, cam_fov = 1,
-  hud_scale = 0.05, hud_x = 0.01, hud_y = 0.01, clutch_kick = 0.1,
+  hud_scale = 0.05, hud_x = 0.01, hud_y = 0.01, clutch_kick = 0.1, brake_strength = 0.1,
 }
 local DIM, GOOD, WARN, BAD = 0xE8BFD4FF, 0x7DF5B0FF, 0xFFB000FF, 0xFF6B5BFF
 local claimClutch  -- (below, with the keys) says the clutch's button and key are this mod's while the clutch is on
@@ -3077,7 +3100,8 @@ local function menu()
     slider("shift_time", "Shift time")
     checkbox("lug", "Bog in too high a gear")
     if cfg.lug then checkbox("stall", "Stall in too high a gear") end
-    checkbox("protect_downshift", "Block over-rev downshift")
+    -- (Block over-rev downshift is config.lua's alone now, protect_downshift: its row is Brake strength's)
+    slider("brake_strength", "Brake strength")
     checkbox("rev_match", "Rev-match downshifts")
     local where = cfg.pad_clutch ~= "" and PAD_NAME[cfg.pad_clutch] or (cfg.key_clutch ~= "" and cfg.key_clutch)
     if checkbox("clutch", "Clutch" .. (where and " on " .. where or ": no button set")) then claimClutch() end

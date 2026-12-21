@@ -101,6 +101,8 @@ return {
   spawn_point = true,        -- L1 + D-pad down held a second sets a spawn point, L1 + D-pad up held half a second
                              -- puts the car back there (for trying a drift line over and over)
   spawn_fix = true,          -- going back to the spawn point repairs the car (in the menu too)
+  brake_strength = 1.0,      -- the brakes against the game's own (1.0), 0.5 to 2: above, a push slows the car more;
+                             -- below, a push takes some braking away (in the menu too)
   units = "kmh",             -- or "mph"
   hud_x = 0.80,              -- where the panel's top left corner sits, 0 to 0.95 of the screen
   hud_y = 0.80,

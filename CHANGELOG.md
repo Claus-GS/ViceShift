@@ -9,11 +9,15 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
 **Testers and contributors wanted.** Drive it in your cars and say how it feels, or send a pull request: see
 *Help wanted* in the README. The goal is full simulator support (wheels, pedals, shifters, force feedback).
 
+- **Brake strength** in the menu (0.5 to 2, 1.0 is the game's own): above 1 a push slows the car more while the
+  brake is down, below 1 it takes some of the braking away; the same on every car. Its row was *Block over-rev
+  downshift*, which stays in config.lua (`protect_downshift`).
+- A slider left on a whole number (Drift torque at 1.0) could no longer be moved: fixed.
 - **A spawn point, for trying a drift line again and again.** Hold L1 and D-pad down for a second to set it where
   the car is; hold L1 and D-pad up for half a second to go back there, facing the same way, at the speed and in the
   gear it had. **Fix car on respawn** in the menu (on as it comes) repairs the car each time. While L1 and an arrow
   are held the game doesn't get the pad's buttons (D-pad up is the phone). The drift camera cuts to behind the car:
-  no other camera. `spawn_point = false` in config.lua turns it off.
+  no other camera. The point is kept through a reload. `spawn_point = false` in config.lua turns it off.
 - **A new look: a Vice City sunset.** The gear panel no longer looks like Vice Bike's meter: plum glass, a low striped
   sun between two palms, a violet-to-pink rev bar with slanted gaps, and a rim that glows pink with the revs. The
   shift lights blink yellow, red and white. The gear, speed, status words and drift score are in heavy GTA-style
