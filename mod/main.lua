@@ -605,6 +605,7 @@ local BLEND_MS = 200              -- about how long a blend takes: a whole numbe
 local BLEND_ARC = math.rad(16)    -- and no more of a turn than this in one (a blend is a straight line, not an arc)
 local BLEND_FULL = math.rad(30)   -- blends are that long once the view turns this fast (a second), shorter below
 local NOSE_LAG = 0.1              -- seconds
+HAND.STEP = math.rad(8)           -- a second: and so short that the swing's own speed changes no more than this in one
 local NOSE_ACC_MIN = 0.3          -- rad/s2
 local BLEND_BOW = math.rad(0.3)   -- (a blend between a camera carried with the car and one steady in the world)
 local REST = math.rad(0.1)        -- nearer than this, with the spring still, the camera rests
@@ -1310,6 +1311,20 @@ local function camTick(car, pos, fv, dt, pad, now)
     -- with the nose by 7 degrees and snapped back, in the stand-in).
     if frames > 3 then
       frames = math.min(frames, math.floor(3 + (frames - 3) * clamp((rigid and rr or wr) / BLEND_FULL, 0, 1)))
+    end
+    -- And short while the swing gathers speed or loses it: each blend turns the view at one speed, so a long one there
+    -- ends in a step (a slide's start went from 20 to 42 to 80 degrees a second in blends of 170 and 190 ms, in his
+    -- recording of 7:54 PM). Never under three frames; once the swing turns steadily they are long again.
+    -- (counted up from three frames, to the first length by which the speed has changed more: the swing's speed
+    -- rises and falls, and a long blend that merely ends at the speed it began at would span the whole rise)
+    if frames > 3 and not (rigid or behind or cut) and hand == nil and not soft and S.ring and blendDue() then
+      local most, n = math.min(frames, 24), 3
+      while n < most do
+        local _, v = swingAhead(sw, S.easedAim, raw, ease, k, (n + 1) * S.frameMs / 1000, twRate)
+        if math.abs(v - sw.v) > HAND.STEP then break end
+        n = n + 1
+      end
+      frames = n
     end
     -- A blend from a camera carried round with the car to one steady in the world (or back) bows out by the nose's
     -- turn over a quarter of its length: such a blend is short enough to bow no more than BLEND_BOW, but never

@@ -98,6 +98,9 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   in ordinary corners. Each change slowed the view for a frame and let it catch up (a little twitch as a slide
   began, seen in a clip); a slide that starts in a corner now changes no camera at all. Not yet confirmed in the
   game.
+  And as a slide starts hard the view gathers speed in small steps, not in two jumps: blends are short while the
+  swing is picking up speed or losing it (never under three frames), long again once it turns steadily. Not yet
+  confirmed in the game.
 - **After the mod reloads, the drift camera still stands aside for cutscenes.** It used to start before the game
   said its own camera was showing again, took the game for one that can't say, and stayed over cutscenes until you
   next got in a car. It now waits for the game's camera first (a second and a half at most, once).

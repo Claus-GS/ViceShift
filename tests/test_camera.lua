@@ -592,9 +592,10 @@ test("into a slide the swing builds up softly: no sudden kick at its start, no j
   go(40, 120)  -- the tail steps out 40 degrees at once
   b = w.st.blends
   local function turn(i) return (((b[i].yaw - (i > from + 1 and b[i - 1].yaw or rest)) + 180) % 360 - 180) end
-  -- each blend's turning speed, deg/s: the first from rest over one blend, the others between blends
-  local rates = {math.abs(turn(from + 1)) / (b[from + 1].dur / 1000)}
-  for i = from + 2, #b do rates[#rates + 1] = math.abs(turn(i)) / ((b[i].at - b[i - 1].at) / 1000) end
+  -- each blend's turning speed, deg/s: what it turns the view by, over its own length (they differ in length: short
+  -- while the swing picks up speed)
+  local rates = {}
+  for i = from + 1, #b do rates[#rates + 1] = math.abs(turn(i)) / (b[i].dur / 1000) end
   local peak, kick = 0, 0
   for i, r in ipairs(rates) do
     peak = math.max(peak, r)

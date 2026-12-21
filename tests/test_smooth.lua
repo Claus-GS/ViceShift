@@ -311,6 +311,35 @@ test("a slide that starts in a slow corner changes no camera at all: nothing to 
   end
 end)
 
+test("as a slide starts hard the view gathers speed in small steps: short blends while the swing speeds up", function()
+  -- (his word, Dec 20, 7:55 PM: "It is still a little twitchy on the starts". His recording: no change of camera
+  -- kind and no missed frame, but the swing's speed rose from 23 to 77 degrees a second in 0.3 s and the view went
+  -- 20, 42, 80 in two jumps: each blend turns the view at one speed, and these were 170 and 190 ms long)
+  local sum, starts, big = 0, 0, 0
+  for seed = 1, 3 do
+    local how = C.turnin(5, 100, 15, 0.3)
+    local g = drive({seed = seed * 7919, frame = 22.9}, how, 150)
+    local last, most
+    for _ = 1, 1150 do
+      g.frame(how)
+      local s, p = g.seen[#g.seen], g.seen[#g.seen - 1]
+      local rate = ((s.yaw - p.yaw + 180) % 360 - 180) / math.max(1, s.t - p.t) * 1000
+      if g.u > 0.02 and g.u < 1 then  -- (after a second of it the camera goes over to riding with the car)
+        local d = math.abs(rate - (last or rate))
+        most = math.max(most or 0, d)
+        if d > 25 then big = big + 1 end
+      elseif most then
+        sum, starts, most = sum + most, starts + 1, nil
+      end
+      last = rate
+    end
+  end
+  ok(starts >= 12, "slides started: " .. starts)
+  ok(sum / starts < 25,
+    string.format("the biggest step in the view's turning speed as a slide starts: %.1f deg/s", sum / starts))
+  ok(big / starts < 0.5, string.format("steps of over 25 deg/s, a start: %.2f", big / starts))
+end)
+
 test("the camera is carried with the car in a donut, and in a slow circle once it has come half round", function()
   for name, o in pairs({donut = {C.circle(4, 7, 40), 400, 2500}, slow = {C.circle(10, 5.5, 0), 600, 9000}}) do
     local g = drive({miss = 0.15}, o[1], o[2])

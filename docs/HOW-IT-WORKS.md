@@ -212,6 +212,16 @@ camera at all: in the stand-in the view's turning there steps by 3.9 degrees a s
 one frame in ten missed) where it was 7.6, the biggest step 34 where it was 85. What is left: the change into a
 donut and out of it, and where a fast swing stops or turns back, the step between one blend and the next.
 
+His word an hour later (7:55 PM), on that: "still a little twitchy on the starts". His recording of the drive had
+no change of kind and no missed frame at its four slides. At the worst start (5 m/s, the nose turning 90 to 125
+degrees a second) the swing's speed rose smoothly from 23 to 77 degrees a second in 0.3 s, and the view went 20,
+42, 80 in two jumps: each blend turns the view at one speed, and above 30 degrees a second blends are at their
+full length (these were 170 and 190 ms). So a blend is now only as long as the swing's own speed stays within 8
+degrees a second of what it is (`HAND.STEP`; never under three frames, and long again once the swing turns
+steadily): the view gathers speed in steps of 10 to 19 where it took 30 to 37 (the stand-in, that start, no frames
+missed; with one frame in ten missed it is no better and no worse, more blends meaning more ends that can fall on
+a missed frame). Three frames set the floor: at 180 degrees a second squared that is 12 a blend.
+
 In the stand-in (a slow corner, a straight, a kick into a drift, the drift's end; six runs each) the view's
 turning steps from frame to frame by 1.7, 3.2 and 5.0 degrees a second (rms) with 0, 10 and 25 % of frames
 missed (10.2, 10.8 and 12.6 before), the biggest step 19, 34 and 42 (167 to 184 before). With the slide started in

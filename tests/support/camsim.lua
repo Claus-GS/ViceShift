@@ -335,6 +335,31 @@ function C.corners(rate, len, speed)
   end
 end
 
+-- A hard turn-in at low speed, left then right, every five seconds: within RAMP seconds the car turns at RATE degrees
+-- a second with its tail SLIDE degrees out, for a good second and a half (his recording of Dec 20, 7:54 PM: about
+-- 5 m/s, the nose turning 90 to 125 degrees a second). g.u: seconds since the last one began.
+function C.turnin(speed, rate, slide, ramp)
+  local t, heading = 0, math.pi / 2
+  local function ss(x)
+    x = math.max(0, math.min(1, x))
+    return x * x * (3 - 2 * x)
+  end
+  return function(g, dt)
+    local st, car = g.st, g.car
+    t = t + dt
+    local u = t % 5
+    local side = math.floor(t / 5) % 2 == 0 and 1 or -1
+    local k = ss(u / ramp) * (1 - ss((u - 1.6) / 0.5))
+    heading = heading + side * math.rad(rate * k) * dt
+    local tx, ty = math.cos(heading), math.sin(heading)
+    car.pos.x, car.pos.y = car.pos.x + tx * speed * dt, car.pos.y + ty * speed * dt
+    local n = heading + side * math.rad(slide * k)
+    st.fwd, st.travel = {x = math.cos(n), y = math.sin(n)}, {x = tx, y = ty}
+    st.speed, st.lateral = speed, 0
+    g.u = u
+  end
+end
+
 -- The body's pitch and roll on top of a drive: a slow lean of LEAN degrees and a quick shake of SHAKE degrees (a
 -- stiff, low car shakes more). The shake is drawn from its own numbers, so that two runs lean and shake alike
 -- whatever else they do.
