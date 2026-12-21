@@ -232,6 +232,21 @@ shows only a capped frame time and timer step, so half a second of hitches in a 
 8 % slow, and the exact clock was dropped for the next 240 ticks. A tick of over a tenth of a second isn't judged
 by any more. In the stand-in, with a hitch of two seconds every 200 frames, the view in a steady circle stepped by
 16.5 degrees a second from frame to frame (rms) on the fallback clock and by 6.3 with the exact one kept.
+It was dropped once more in his next drive (9:23 PM, after the menu and the mod switched off and on: 240 ticks of
+driving in which the frame time was right to half a percent; what upset the check isn't known). So the check now
+only guards the start: once the game's frame time has kept time over one stretch of 240 ticks it is trusted for
+good (it is the time the game's blends run on, in slow motion too); before that, two bad stretches in a row are
+needed to drop it, and off the exact clock it is judged again every 60 ticks.
+
+**No sway under a certain angle** (his idea, 9:24 PM: "get rid of the sway until it reaches a certain angle ...
+then it'll be known which direction the car is going"). Under 6 degrees of slide the aim is the nose; from there
+the swing comes in on a smoothstep, all of it by 18 degrees (`HAND.SWAY_FROM`, `HAND.SWAY_FULL`, in
+`swingTarget`), so a drift looks as before. While it comes in the aim turns by up to twice what the slide does,
+and against the nose: the view goes with the nose for the first degrees of a slide and back toward the travel.
+In the stand-in slide starts step about as before (biggest step 9.8 for 10.0 at 10 m/s, 4.2 for 4.9 at 16 m/s),
+a weave of under 6 degrees now carries the view with the nose from side to side. A shape that takes ten degrees
+off every slide (no turning back, but less swing in every drift) measured worse at slide starts (13.2 and 8.1).
+Not yet confirmed in the game.
 
 In the stand-in (a slow corner, a straight, a kick into a drift, the drift's end; six runs each) the view's
 turning steps from frame to frame by 1.7, 3.2 and 5.0 degrees a second (rms) with 0, 10 and 25 % of frames

@@ -127,8 +127,9 @@ test("without the game's frame time the blends go by the game's timer, and are s
   ok(rms < 0.12 and p95 < 0.2, string.format("rms %.3f, p95 %.3f", rms, p95))
 end)
 
-test("a frame time that runs slow or fast is found out within 240 frames, and the timer is used instead", function()
-  local g, rms, p95 = drive({frameTimeScale = 0.7}, C.circle(8, 9, 30), 900, 300)
+test("a frame time that runs slow or fast from the start is found out in 480 frames, and the timer is used", function()
+  -- (two stretches of 240 in a row: one alone doesn't drop the exact clock)
+  local g, rms, p95 = drive({frameTimeScale = 0.7}, C.circle(8, 9, 30), 1200, 560)
   ok(g.w.logged("the game's frame time doesn't keep time here: the camera goes by the game's timer"), "logged")
   ok(rms < 0.12 and p95 < 0.2, string.format("rms %.3f, p95 %.3f", rms, p95))
 end)
@@ -153,6 +154,38 @@ test("a hitch doesn't cost the exact clock: a tick of over a tenth of a second i
     g.frame(how)
   end
   ok(not g.w.logged("doesn't keep time here"), "the game's frame time is kept to")
+end)
+
+test("once the game's frame time has kept time it is trusted for good: a bad stretch later doesn't drop it", function()
+  -- (his recording of Dec 20, 9:23 PM: after the menu the camera went by ViceHook's clock for 240 ticks of driving in
+  -- which the frame time was right to half a percent)
+  fake.reset()
+  local opts = {config = H.with({drift_cam = true})}
+  local g = C.world(H, opts)
+  fake.enter(g.car)
+  g.st.steady = true
+  local how = C.circle(8, 9, 30)
+  for i = 1, 1300 do
+    opts.frameTimeScale = (i > 500 and i <= 800) and 0.7 or 1  -- (300 frames in which it reads 30 % short)
+    g.frame(how)
+  end
+  ok(not g.w.logged("doesn't keep time here"), "the game's frame time is kept to")
+end)
+
+test("a bad stretch before the frame time has ever kept time: one alone doesn't drop it", function()
+  fake.reset()
+  local opts = {config = H.with({drift_cam = true})}
+  local g = C.world(H, opts)
+  fake.enter(g.car)
+  g.st.steady = true
+  local how = C.circle(8, 9, 30)
+  local function run(frames, scale)
+    opts.frameTimeScale = scale
+    for _ = 1, frames do g.frame(how) end
+  end
+  run(200, 0.7)
+  run(400, 1)
+  ok(not g.w.logged("doesn't keep time here"), "one bad stretch: kept to")
 end)
 
 test("cam_third (config only): a third camera stands where the view is, so no handover jumps", function()

@@ -330,10 +330,13 @@ test("blend: a steady swing chains blends back to back, each a small even step",
   local w = H.sim({config = CAM})
   fake.enter(w.car)
   w.step(60 * 2, 1)
-  w.st.blends = {}
-  -- the slide grows steadily: the nose turns left 0.3 degrees a frame while the car keeps going straight
-  local nose = 90
+  -- the slide grows steadily: the nose turns left 0.3 degrees a frame while the car keeps going straight (from a
+  -- slide of 20 degrees: under 18 the swing is only coming in, and the aim turns the other way for a moment)
+  local nose = 110
   w.st.travel = {x = 0, y = 1}
+  w.st.fwd = {x = math.cos(math.rad(nose)), y = math.sin(math.rad(nose))}
+  w.step(60 * 3, 1)
+  w.st.blends = {}
   for _ = 1, 150 do
     nose = nose + 0.3
     w.st.fwd = {x = math.cos(math.rad(nose)), y = math.sin(math.rad(nose))}
@@ -605,6 +608,34 @@ test("into a slide the swing builds up softly: no sudden kick at its start, no j
   ok(rates[1] < peak * 0.6, string.format("it starts at %.0f deg/s, not at once at its fastest (%.0f)", rates[1], peak))
   ok(kick < peak * 0.6, string.format("its speed changes by at most %.0f deg/s from one blend to the next (of %.0f)",
     kick, peak))
+end)
+
+test("no sway until the car slides by a certain angle: under 6 degrees the camera stays behind the nose", function()
+  -- (his word, Dec 20, 9:24 PM: "get rid of the sway until it reaches a certain angle ... then it'll be known which
+  -- direction the car is going")
+  local function view(deg)  -- where the view looks along once it has settled, the car sliding DEG at 15 m/s
+    local w = H.sim({config = H.with({drift_cam = true})})
+    fake.enter(w.car)
+    w.step(60 * 2, 1)
+    local n = math.rad(90 + deg)
+    for _ = 1, 60 * 5 do
+      w.st.travel = {x = 0, y = 1}
+      w.st.fwd = {x = math.cos(n), y = math.sin(n)}
+      w.st.speed = 15
+      w.step(1, 1)
+    end
+    return ((w.st.yawOf() - 90) + 180) % 360 - 180
+  end
+  for _, deg in ipairs({3, -5}) do
+    local v = view(deg)
+    ok(math.abs(v - deg) < 0.5, string.format("sliding %d degrees the view is along the nose: %.1f", deg, v))
+  end
+  for _, deg in ipairs({20, -40}) do  -- cam_swing 0.9: a tenth of the slide off the travel
+    local v = view(deg)
+    ok(math.abs(v - deg * 0.1) < 1, string.format("sliding %d degrees it is behind the travel as before: %.1f", deg, v))
+  end
+  local v = view(12)  -- half way in
+  ok(v > 12 * 0.1 + 1 and v < 12 - 1, string.format("sliding 12 degrees it is in between: %.1f", v))
 end)
 
 test("the camera keeps the same height above the road on a low car", function()

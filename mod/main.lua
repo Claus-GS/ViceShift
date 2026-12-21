@@ -1099,6 +1099,9 @@ end
 -- there), and fades out over a wide band as the car turns past sideways (a spin, or backing up), so the aim never
 -- jumps. The same for every car. Also returns the slide angle (radians, 0 at a crawl), and how much of the nose's
 -- turning the aim turns with (1 at a crawl: the aim is the nose; a tenth in a drift: the aim is the travel).
+-- Up to HAND.SWAY_FROM of slide there is no swing at all: the camera looks along the nose, and it is a slide, with a
+-- side to it, before the view goes anywhere. From there the swing comes in softly, all of it by HAND.SWAY_FULL.
+HAND.SWAY_FROM, HAND.SWAY_FULL = math.rad(6), math.rad(18)
 local function swingTarget(nose, vx, vy)
   local v = math.sqrt(vx * vx + vy * vy)
   if v < 0.5 then return nose, 0, 1 end
@@ -1107,7 +1110,12 @@ local function swingTarget(nose, vx, vy)
   ws = ws * ws * (3 - 2 * ws)
   local wd = clamp((2.62 - math.abs(slide)) / 1.22, 0, 1)  -- all of it to 80 degrees, none past 150
   local share = cfg.cam_swing * ws * wd
-  return wrap(nose + clamp(slide, -1.4, 1.4) * share), slide, math.abs(slide) < 1.4 and 1 - share or 1
+  local wide = HAND.SWAY_FULL - HAND.SWAY_FROM
+  local u = clamp((math.abs(slide) - HAND.SWAY_FROM) / wide, 0, 1)
+  local part = u * u * (3 - 2 * u)
+  -- (while it comes in, the aim turns by more than the slide does: the part's own growth)
+  local grows = part + math.abs(slide) * 6 * u * (1 - u) / wide
+  return wrap(nose + clamp(slide, -1.4, 1.4) * share * part), slide, math.abs(slide) < 1.4 and 1 - share * grows or 1
 end
 
 -- May the drift camera be made now? Not while another camera shows (a cutscene's), when the game says so.
@@ -2858,9 +2866,19 @@ local function frameClock(now)
     w.n, w.ticks = w.n + 1, w.ticks + step
     if ft then w.ft, w.ftN, w.ftT = w.ft + ft * frames, w.ftN + 1, (w.ftT or 0) + step end
     if gms then w.gm, w.gmN, w.gmT = w.gm + gms, w.gmN + 1, (w.gmT or 0) + step end
-    if w.n >= 240 then
+    -- (off the exact clock, it is judged again every 60 ticks: back within a second and a half, not six)
+    if w.n >= (S.clockBy == 1 and 240 or 60) then
       local function keepsTime(sum, n, ticks) return n >= w.n * 0.9 and math.abs(sum - ticks) < ticks * 0.08 end
       local by = keepsTime(w.ft, w.ftN, w.ftT or 0) and 1 or (keepsTime(w.gm, w.gmN, w.gmT or 0) and 2 or 3)
+      -- Once the game's frame time has kept time for a stretch it is trusted for good, and before that one bad stretch
+      -- alone doesn't drop it: it is the time the blends run on, in slow motion too. (It was dropped again in his
+      -- recording of 9:24 PM, after the menu, for 240 ticks of driving in which it was right to half a percent.)
+      if by == 1 then
+        S.ftGood, S.ftBad = true, 0
+      elseif w.ftN >= w.n * 0.9 then
+        S.ftBad = (S.ftBad or 0) + 1
+        if S.ftGood or S.ftBad < 2 then by = 1 end
+      end
       if by ~= S.clockBy and S.clockSaid < 4 then
         S.clockSaid = S.clockSaid + 1
         vh.log(TAG .. ": " .. CLOCK_BY[S.clockBy] .. (by > S.clockBy and " doesn't keep time here" or

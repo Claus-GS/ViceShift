@@ -100,7 +100,10 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   game.
 - **A hitch no longer makes the camera twitchy for the next seconds.** After a long frame (a loading hitch, a
   menu, the game losing the window) the camera's clock was dropped for a rough one for six seconds or more, with
-  the view twitching everywhere meanwhile. A long frame isn't taken for a clock running wrong any more. Not yet
+  the view twitching everywhere meanwhile. A long frame isn't taken for a clock running wrong any more, and once the
+  game's frame time has kept time it is trusted for good. Not yet confirmed in the game.
+- **No sway until the car slides by a certain angle.** Under 6 degrees of slide the drift camera stays behind
+  the nose; from there the swing comes in softly, all of it by 18 degrees, so a drift looks as before. Not yet
   confirmed in the game.
 - **After the mod reloads, the drift camera still stands aside for cutscenes.** It used to start before the game
   said its own camera was showing again, took the game for one that can't say, and stayed over cutscenes until you
