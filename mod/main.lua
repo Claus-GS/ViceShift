@@ -1540,6 +1540,7 @@ local function setUp(car, me)
   S.skip = not driven or (name and (BICYCLES[name] or ELECTRIC[name] or SKIP[name])) or
            (not name and not cfg.unknown_models)
   S.bike = try("PED::IS_PED_ON_ANY_BIKE", me) == true or (name and QUADS[name]) == true
+  S.twoWheels = S.bike or (name and BICYCLES[name]) == true  -- what Vice Bike takes, when it runs
   local own = name and type(cfg.gears_by_model) == "table" and cfg.gears_by_model[name]
   local n = type(own) == "number" and own == own and math.floor(own) or (S.bike and cfg.bike_gears or cfg.gears)
   S.n = clamp(n, 1, 10)
@@ -2601,7 +2602,9 @@ local function tick(now, dt)
     if not S.gunHold or S.ring or S.cam or S.prop then camTick(car, pos, fv, S.camDt or dt, pad, now) end
   end
 
-  if S.skip or not S.on then
+  -- Vice Bike (a mod of its own for motorbikes, quads and bicycles) runs their gears itself, through this plugin:
+  -- while it says it is there, this gearbox leaves them alone and sends the plugin nothing
+  if S.skip or not S.on or (S.twoWheels and now - (S.viceBikeAt or -10000) <= 2000) then
     release(car, now)
     S.wantUp, S.wantDown = false, false
     scoreReset()
@@ -2781,6 +2784,10 @@ end
 
 local function toggleMenu()
   if not HAS.ui then return vh.notify(TAG .. ": this ViceHook has no in-game windows (needs 0.12 or newer)") end
+  -- on a bike that Vice Bike has, the same key and buttons open Vice Bike's menu instead (one press, one menu)
+  if not S.menuOpen and S.car and S.ready and S.twoWheels and S.viceBikeAt and vh.ticks() - S.viceBikeAt <= 2000 then
+    return
+  end
   S.menuOpen = not S.menuOpen
   S.menuTop = S.menuOpen  -- the cursor starts on the top row every time
   vh.ui.focus(S.menuOpen and MENU or nil)
@@ -2973,6 +2980,18 @@ vh.on("viceshift:plugin", function(_, v)
   end
 end)
 vh.on("viceshift:cap_refused", function() S.capRefused = true end)
+-- Vice Bike says it is there (every half second): bikes, quads and bicycles are its own. Answered now and then, so
+-- it knows this gearbox stands aside for them.
+vh.on("vicebike:alive", function(_, v)
+  if type(v) == "table" and v.on == false then S.viceBikeAt = nil return end
+  local now = vh.ticks()
+  if not S.viceBikeAt then vh.log(TAG .. ": Vice Bike is there: it has the gears of motorbikes, quads and bicycles") end
+  if not S.yieldsAt or now - S.yieldsAt >= 10000 then
+    S.yieldsAt = now
+    vh.emit("viceshift:yields", {bikes = true})
+  end
+  S.viceBikeAt = now
+end)
 -- The plugin's count of the hidden buttons' presses it kept from the game. When the pad shifted a few times while
 -- they were hidden and it kept none, the game reads this pad some other way (a DualSense that the runner reads from
 -- its HID reports): nothing can keep the buttons from it.
