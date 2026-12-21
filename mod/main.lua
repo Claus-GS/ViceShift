@@ -2784,10 +2784,6 @@ end
 
 local function toggleMenu()
   if not HAS.ui then return vh.notify(TAG .. ": this ViceHook has no in-game windows (needs 0.12 or newer)") end
-  -- on a bike that Vice Bike has, the same key and buttons open Vice Bike's menu instead (one press, one menu)
-  if not S.menuOpen and S.car and S.ready and S.twoWheels and S.viceBikeAt and vh.ticks() - S.viceBikeAt <= 2000 then
-    return
-  end
   S.menuOpen = not S.menuOpen
   S.menuTop = S.menuOpen  -- the cursor starts on the top row every time
   vh.ui.focus(S.menuOpen and MENU or nil)
