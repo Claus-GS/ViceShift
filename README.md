@@ -117,7 +117,7 @@ back when you drive forwards. Holding L1 for the game's wheel stands the drift c
 
 ## The menu
 
-F12 opens it, or R1 and D-pad right held together for half a second on the pad (as Vice Bike's menu opens); Up/Down and Left/Right (or the d-pad and the mouse) work it; F12, Esc or Circle closes it. While it's
+F12 opens it, or R1 and D-pad right held together for half a second on the pad (R1 and an arrow, like Vice Bike's menu); Up/Down and Left/Right (or the d-pad and the mouse) work it; F12, Esc or Circle closes it. While it's
 open, the d-pad and face buttons steer it and are kept from the game, so they don't open the phone or work the
 lights. What you change there is kept and survives updates. **Reset to config.lua** drops it again.
 
@@ -151,9 +151,10 @@ and the mod still see them.
 
 The drift camera is never moved while it shows: a camera a script moves every frame makes the game treat every frame
 as a cut, and the picture goes grainy under DLSS. Instead there are two cameras on the car, and the game blends from
-one to the other for each step of the swing. In a spin, a donut or a slow circle the camera rides round with the
-car, and is steady in the world otherwise (in ordinary corners too, so a slide that starts in one changes nothing); a
-third, spare camera makes the change between the two, over three frames, so that it is no cut either.
+one to the other for each step of the swing. Only in a donut (once the car has come a full round) does the camera
+ride round with the car; it is steady in the world otherwise, so a slide, a spin or a look around changes no camera.
+A third, spare camera makes that change, over three frames, so that it is no cut either. As a slide begins the camera
+holds still while the car swivels in the picture, up to 8 degrees, and only then follows.
 
 [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) has the details, for anyone building on it.
 

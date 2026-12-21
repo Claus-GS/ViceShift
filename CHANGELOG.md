@@ -9,10 +9,10 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
 **Testers and contributors wanted.** Drive it in your cars and say how it feels, or send a pull request: see
 *Help wanted* in the README. The goal is full simulator support (wheels, pedals, shifters, force feedback).
 
-- **The menu from the pad**: hold R1 and D-pad right together for half a second to open the menu (the way Vice
-  Bike's menu opens), and again to close it; no keyboard needed. R1 held for it doesn't pull the handbrake, and
-  closing the menu this way puts back anything the arrow moved meanwhile. `pad_menu` in `config.lua` names other
-  buttons (`ls+rs`: both sticks clicked in), or `""` for none.
+- **The menu from the pad**: hold R1 and D-pad right together for half a second to open the menu (R1 and an arrow,
+  like Vice Bike's menu; VISE's menu never uses this pair), and again to close it; no keyboard needed. R1 held for
+  it doesn't pull the handbrake, and closing the menu this way puts back anything the arrow moved meanwhile.
+  `pad_menu` in `config.lua` names other buttons (`ls+rs`: both sticks clicked in), or `""` for none.
 - **Race mode** (menu, or `race = true`): for grip driving. No extra pull in low gears, wheelspin that reaches the
   limiter gains no more speed (without braking the car), and the game's own camera: the drift camera is for drift
   mode only.
@@ -66,8 +66,8 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   couldn't have driven to (or turned round on the spot) and picks the gear for its speed: first, from a standstill.
 - **One switch for everything.** The menu's top row, "Vice Shift (everything)" (`mod_on`), turns the whole mod off
   at once: the gears, the drift camera, the gear panel, the rumble and the score, with the buttons back with the
-  game. The menu still opens (F12, or R1 + D-pad right) to turn it on again, as it was. "Manual gears" and "Drift camera"
-  keep their own switches. To make room, the plugin's line under them shows only when something is wrong.
+  game. The menu still opens (F12, or R1 + D-pad right) to turn it on again, as it was. "Manual gears" and
+  "Drift camera" keep their own switches. To make room, the plugin's line under them shows only when something is wrong.
 - **The camera keeps its height over the road on hills** (`cam_follow_road`, config only). It used to sit level
   in the world: behind a car that climbs it ended up a metre too high over the road, looking down on the roof, for
   as long as the hill lasted, and too low behind one that descends; and turning slowly on a slope its height swung
@@ -90,16 +90,9 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   still seen as a swing began.
   The change itself takes three frames, never one: a clip showed the game drawing a change made in one frame as a
   camera cut (a frame razor sharp without motion blur, the picture held for two or three frames: the "grain").
-  And weaving at low speed no longer changes the camera with every swing (it changed eight times in 3.6 s): the
-  camera is carried with the car only once that has been right for 0.6 s. (These two: not yet confirmed in the
-  game.)
   Where the frame rate has just dropped, the change is three frames of the slower frames (it went by the usual
   frame's length and could be squeezed into fewer), and no change of camera kind can be shorter than three frames
-  any more. Not yet confirmed in the game.
-  And the camera changes far less often: it rides round with the car only in spins, donuts and slow circles, not
-  in ordinary corners. Each change slowed the view for a frame and let it catch up (a little twitch as a slide
-  began, seen in a clip); a slide that starts in a corner now changes no camera at all. Not yet confirmed in the
-  game.
+  any more.
 - **A hitch no longer makes the camera twitchy for the next seconds.** After a long frame (a loading hitch, a
   menu, the game losing the window) the camera's clock was dropped for a rough one for six seconds or more, with
   the view twitching everywhere meanwhile. A long frame isn't taken for a clock running wrong any more, and once the
@@ -111,8 +104,11 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   where the camera rested, the camera doesn't move: a wobble or the first degrees of a turn only swivel the car in
   the picture. Past that it goes with the aim and makes up the angle softly, and it comes to rest again only once
   the car is straight and settled, never in the middle of a slide.
-- **Fewer camera changes.** The camera is carried round with the car only in a donut (once the nose has come
-  once round), no longer 0.6 s into any quick turn: a slide's start, a spin and a U-turn change no camera.
+- **Fewer camera changes.** The camera is carried round with the car only in a donut (once the nose has come a
+  full round in one go), no longer in every quick turn or low-speed weave: a slide's start, a spin, a U-turn and
+  looking around change no camera.
+- **Bikes, quads and bicycles are left to Vice Bike** while that mod says it is there: Vice Shift's gears and camera
+  stand aside for them.
 - **After the mod reloads, the drift camera still stands aside for cutscenes.** It used to start before the game
   said its own camera was showing again, took the game for one that can't say, and stayed over cutscenes until you
   next got in a car. It now waits for the game's camera first (a second and a half at most, once).
