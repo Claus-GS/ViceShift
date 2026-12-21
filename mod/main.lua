@@ -1924,9 +1924,9 @@ function HAND.UI.window(...)
     end
     plain(t, x, y - size * 0.02, size, color, align or 0, 1)
   end
-  vh.draw.text = text
+  vh.draw.text = text  -- luacheck: ignore 122
   local ok, open = pcall(vh.ui.window, ...)
-  vh.draw.text = plain
+  vh.draw.text = plain  -- luacheck: ignore 122
   return ok, open
 end
 
@@ -2052,7 +2052,8 @@ local function hud(now)
   elseif S.clutchIn then
     U.text(g, "CLUTCH", sx, 77, 16, U.WHITE, 0)
   end
-  local v, x = math.floor(toUnits(S.speed) + 0.5), 277
+  local v, x = toUnits(S.speed) + 0.5, 277
+  v = (v >= 0 and v < 10000) and math.floor(v) or (v >= 10000 and 9999 or 0)  -- (a NaN or below 0 is 0)
   repeat
     U.text(g, U.DIGITS[v % 10], x, 28, 40, U.WHITE, 1, U.BLUSH)
     v, x = math.floor(v / 10), x - 22

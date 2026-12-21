@@ -20,12 +20,13 @@ local function straight(w, secs)
 end
 
 -- the number the box shows for a running chain (the one with a multiplier beside it), or nil
+local W  -- the world driven now
 local function points()
   local alive
-  for _, t in ipairs(fake.draws) do if t.kind == "text" and t.text:match("^x%d$") then alive = true end end
+  for _, t in ipairs(W.texts()) do if t.text:match("^x%d$") then alive = true end end
   if not alive then return nil end
-  for _, t in ipairs(fake.draws) do
-    if t.kind == "text" and t.align == 0 and tonumber(t.text) then return tonumber(t.text) end
+  for _, t in ipairs(W.texts()) do
+    if t.align == 0 and tonumber(t.text) then return tonumber(t.text) end
   end
 end
 
@@ -34,6 +35,7 @@ local function drive(opts)
   fake.reset()  -- (a test may drive more than one car, one after the other)
   opts = opts or {config = H.with({hud = false})}
   local w = H.sim(opts)
+  W = w
   fake.enter(w.car)
   w.step(30, 0)
   return w
@@ -140,8 +142,8 @@ test("a hit loses the chain: a sudden loss of speed with something touched, and 
   ok(w.label("LOST"), "LOST shows")
   eq(points(), nil, "no number")
   local red
-  for _, d in ipairs(fake.draws) do if d.text == "LOST" then red = d.color end end
-  eq(red, 0xFF3B30FF, "in red")
+  for _, d in ipairs(W.texts()) do if d.text == "LOST" then red = d.color end end
+  eq(red, 0xFF2E3BFF, "in red")
   slide(w, 0.5, 30)
   ok(w.label("LOST"), "no new chain at once")
   straight(w, 2)
@@ -220,6 +222,6 @@ test("the box stays on screen, above the panel, or below it when hud_y is near 0
   slide(w, 2, 30)
   local panelTop = 0.80
   local scoreText
-  for _, d in ipairs(fake.draws) do if d.text and d.text:match("^x%d") then scoreText = d end end
+  for _, d in ipairs(w.texts()) do if d.text and d.text:match("^x%d") then scoreText = d end end
   ok(scoreText.y + scoreText.size < panelTop, "above the panel at 0.8")
 end)

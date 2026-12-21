@@ -261,12 +261,42 @@ function H.sim(opts)
   function w.cutscene(on)
     if on then st.rendering = 99 else st.rendering = nil end
   end
+  -- a text drawn plain, or in a style (its size and alignment then come from the style)
+  local function asText(d)
+    if d.kind == "text" then return d end
+    if d.kind == "text_styled" then
+      local sty = fake.text_styles[d.style + 1] or {}
+      return {kind = "text", text = d.text, x = d.x, y = d.y, size = sty.size, align = sty.align or 0, font = sty.font,
+              color = sty.color}
+    end
+  end
+  function w.texts()
+    local t = {}
+    for _, d in ipairs(fake.draws) do t[#t + 1] = asText(d) end
+    return t
+  end
   function w.text(pred)
-    for _, d in ipairs(fake.draws) do if d.kind == "text" and pred(d) then return d end end
+    for _, d in ipairs(w.texts()) do if pred(d) then return d end end
   end
   function w.label(s) return w.text(function(d) return d.text == s end) end
   function w.has(s) return w.text(function(d) return type(d.text) == "string" and d.text:find(s, 1, true) end) end
-  function w.gear() local d = w.text(function(d) return d.font == 2 and d.align == 0 end) return d and d.text end
+  -- the gear is the biggest left-aligned text on the panel
+  function w.gear()
+    local best
+    for _, d in ipairs(w.texts()) do
+      if (d.align or 0) == 0 and (not best or (d.size or 0) > (best.size or 0)) then best = d end
+    end
+    return best and best.text
+  end
+  -- the speed on the panel: its digits, right-aligned (align 1), read from the right
+  function w.speed()
+    local ds = {}
+    for _, d in ipairs(w.texts()) do if d.align == 1 and d.text:match("^%d$") then ds[#ds + 1] = d end end
+    table.sort(ds, function(a, b) return a.x < b.x end)
+    local t = {}
+    for _, d in ipairs(ds) do t[#t + 1] = d.text end
+    return tonumber(table.concat(t))
+  end
   function w.kmh() return st.speed * 3.6 end
   function w.count(pattern)
     local n = 0

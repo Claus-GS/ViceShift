@@ -392,7 +392,7 @@ test("a frame costs few natives and draws, and the panel stays on screen", funct
   w.step(60 * 5, 1)
   local n = #w.calls(1)
   ok(n <= 14, "natives in a frame: " .. n)
-  ok(#fake.draws <= 12, "draw calls: " .. #fake.draws)
+  ok(#fake.draws <= 16, "draw calls (the speed digit by digit): " .. #fake.draws)
   for _, d in ipairs(fake.draws) do
     if d.kind == "rect" then ok(d.x >= 0 and d.y >= 0 and d.x + d.w <= 1 and d.y + d.h <= 1, "rect on screen") end
     if d.kind == "text" then ok(d.x >= 0 and d.x <= 1 and d.y >= 0 and d.y + d.size <= 1, "text on screen") end
@@ -409,13 +409,13 @@ test("the bar's track is tinted where amber and red begin, and the bar blinks at
       if d.kind == "rect" then tint[d.color] = d end
     end
   end
-  ok(tint[0xFFB30048] and tint[0xFF3B3058], "amber and red on the track")
-  ok(math.abs(tint[0xFFB30048].x + tint[0xFFB30048].w - tint[0xFF3B3058].x) < 1e-9, "red starts where amber ends")
+  ok(tint[0xFFB00050] and tint[0xFF2E3B68], "amber and red on the track")
+  ok(math.abs(tint[0xFFB00050].x + tint[0xFFB00050].w - tint[0xFF2E3B68].x) < 1e-9, "red starts where amber ends")
   local function blinks(frames)
     local n = 0
     for _ = 1, frames do
       w.step(1, 1)
-      for _, d in ipairs(fake.draws) do if d.kind == "rect" and d.color == 0x58C8FFFF then n = n + 1 break end end
+      for _, d in ipairs(fake.draws) do if d.kind == "rect" and d.color == 0xFFF4F8FF then n = n + 1 break end end
     end
     return n
   end
@@ -427,7 +427,7 @@ test("the bar's track is tinted where amber and red begin, and the bar blinks at
     w.step(1, 1)
     lights = {}
     for _, d in ipairs(fake.draws) do
-      if d.kind == "rect" and (d.color == 0xFFD400FF or d.color == 0xFF3B30FF or d.color == 0x58C8FFFF) then
+      if d.kind == "rect" and (d.color == 0xFFD400FF or d.color == 0xFF2E3BFF or d.color == 0xFFF4F8FF) then
         lights[#lights + 1] = d
       end
     end
@@ -437,7 +437,7 @@ test("the bar's track is tinted where amber and red begin, and the bar blinks at
   table.sort(lights, function(a, b) return a.x < b.x end)
   local order = {}
   for i, d in ipairs(lights) do order[i] = string.format("%X", d.color) end
-  eq(table.concat(order, " "), "FFD400FF FF3B30FF 58C8FFFF FF3B30FF FFD400FF", "yellow, red, blue, red, yellow")
+  eq(table.concat(order, " "), "FFD400FF FF2E3BFF FFF4F8FF FF2E3BFF FFD400FF", "yellow, red, white, red, yellow")
   for i = 1, 4 do
     ok(math.abs(lights[i].x + lights[i].w - lights[i + 1].x) < 1e-9, "band " .. i .. " ends where the next starts")
   end
@@ -455,8 +455,8 @@ test("in the top gear the bar stays red at the top instead of blinking: there's 
   for _ = 1, 60 do
     w.step(1, 1)
     for _, d in ipairs(fake.draws) do
-      if d.kind == "rect" and d.color == 0x58C8FFFF then blue = blue + 1 end
-      if d.kind == "rect" and d.color == 0xFF3B30FF then red = red + 1 end
+      if d.kind == "rect" and d.color == 0xFFF4F8FF then blue = blue + 1 end
+      if d.kind == "rect" and d.color == 0xFF2E3BFF then red = red + 1 end
     end
   end
   eq(blue, 0, "no blinking")
@@ -467,7 +467,7 @@ test("after a shift the gear's number swells a little and settles", function()
   local w = H.sim()
   fake.enter(w.car)
   w.step(60, 1)
-  local function size() return w.text(function(d) return d.font == 2 and d.align == 0 end).size end
+  local function size() return w.text(function(d) return d.text == w.gear() end).size end
   local usual = size()
   w.press("b")
   w.step(1, 1)
@@ -485,7 +485,7 @@ test("mph shows on the panel", function()
     for _, d in ipairs(type(l) == "table" and (l.draws or l) or {}) do if d.text == "MPH" then unit = true end end
   end
   ok(unit, "unit")
-  ok(w.label(tostring(math.floor(w.st.speed * 2.23694 + 0.5))), "speed in mph")
+  eq(w.speed(), math.floor(w.st.speed * 2.23694 + 0.5), "speed in mph")
 end)
 
 test("the pause menu gets Circle and Square back, and the cap goes; both return after it", function()
