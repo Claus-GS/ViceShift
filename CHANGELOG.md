@@ -99,10 +99,15 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   game's frame time has kept time it is trusted for good. Not yet confirmed in the game.
 - **The right stick looks straight left or right** at once, with a cut, the way R3 looks behind, and straight back
   when it is let go: no slow swing round. Not yet confirmed in the game.
-- **The camera holds still while the car swivels, up to a dead point.** Until its aim has moved 8 degrees from
-  where the camera rested, the camera doesn't move: a wobble or the first degrees of a turn only swivel the car in
-  the picture. Past that it goes with the aim and makes up the angle softly, and it comes to rest again only once
-  the car is straight and settled, never in the middle of a slide.
+- **As a slide begins the camera holds still while the car swivels, up to a dead point.** From 6 degrees of slide,
+  until its aim has moved 8 degrees, the camera doesn't move: the car swivels in the picture. Past that it goes
+  with the aim and makes up the angle softly, and it holds again only for the next slide once the car is straight
+  and settled, never in the middle of one. Not sliding, the camera stays behind the car as it always did.
+- **The handbrake carries a slide on.** Held in a slide (drift mode, with the handbrake drift assist on), half the
+  speed the handbrake costs is given back along the way the car goes and the tail is kept out as the car tries to
+  straighten, the way locked rear wheels extend a drift. Not yet confirmed in the game.
+- **At high speed the camera no longer bobs over dips in the road**: above 110 km/h it follows the road's slope
+  more slowly. Not yet confirmed in the game.
 - **Fewer camera changes.** The camera is carried round with the car only in a donut (once the nose has come a
   full round in one go), no longer in every quick turn or low-speed weave: a slide's start, a spin, a U-turn and
   looking around change no camera.

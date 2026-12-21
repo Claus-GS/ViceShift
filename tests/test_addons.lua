@@ -401,6 +401,54 @@ test("already deep in a slide, the handbrake adds no more angle", function()
   eq(w.st.twists, 0, "no push")
 end)
 
+test("held in a slide, the handbrake gives back part of the speed it costs, along the way the car goes", function()
+  -- (his word, Dec 21, 1:11 AM: "like the real car with the handbrake only engages kind of like the rear tires ...
+  -- I just wanted to help it extend the drift")
+  local function run(held, deg)
+    fake.reset()
+    local w = sliding()
+    local a = math.rad(deg)
+    w.st.travel = deg ~= 0 and {x = math.sin(a), y = math.cos(a)} or nil  -- going DEG to the right of the nose
+    w.step(40, 1)
+    fake.pad_state.rb = held
+    w.step(2, 0)
+    local along0, from = w.st.pushedAlong or 0, w.st.speed
+    for _ = 1, 60 do
+      w.st.speed = w.st.speed - 0.1  -- the locked rear wheels' drag: 6 m/s a second
+      w.step(1, 0)
+    end
+    ok(not w.st.badPush, "pushes are impulses in the car's axes, by its mass")
+    return (w.st.pushedAlong or 0) - along0, from - w.st.speed
+  end
+  local with, lostWith = run(true, 25)
+  local without, lostWithout = run(false, 25)  -- (engine braking pushes too: the same in both)
+  local back = with - without
+  ok(back > 1.2 and back < 3.2, string.format("given back along the travel: %.2f m/s of the 6 the drag took", back))
+  ok(lostWith < lostWithout - 1, string.format("the slide carries on: %.1f m/s lost for %.1f", lostWith, lostWithout))
+  local straight = run(true, 0) - run(false, 0)
+  ok(math.abs(straight) < 1e-6, "not sliding: the handbrake just brakes: " .. straight)
+end)
+
+test("held in a slide, the handbrake keeps the tail out: straightening up, the car is turned back toward the slide",
+  function()
+  local w = sliding()
+  local function slide(deg)
+    local t = math.rad(deg)
+    w.st.travel = {x = math.sin(t), y = math.cos(t)}  -- going DEG to the right of the nose: the tail out to the left
+  end
+  slide(25)
+  w.step(40, 1)
+  fake.pad_state.rb, fake.pad_state.lx = true, 0
+  w.step(5, 1)
+  eq(w.st.twists, 0, "holding its angle: no push")
+  for d = 25, 12, -0.5 do slide(d) w.step(1, 1) end  -- straightening up
+  ok(w.st.twist > 0.05, "turned back left, toward the slide: " .. w.st.twist)
+  local t = w.st.twist
+  fake.pad_state.rb = false
+  for d = 12, 5, -0.5 do slide(d) w.step(1, 1) end
+  eq(w.st.twist, t, "let go: no more")
+end)
+
 test("a turning push followed twice by a jump in the car's turning, with nothing hit, turns the assist's push off",
   function()
   local w = sliding()

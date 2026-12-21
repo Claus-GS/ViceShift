@@ -497,9 +497,9 @@ test("above a crawl the swing goes on whatever the car does: a drift never start
   w.step(60 * 2, 1)  -- up to speed, driving straight
   local before = w.st.interps or 0
   w.st.travel = {x = 0, y = 1}
-  w.st.fwd = {x = -math.sin(math.rad(3)), y = math.cos(math.rad(3))}  -- a slight slide: within the dead point
+  w.st.fwd = {x = -math.sin(math.rad(1)), y = math.cos(math.rad(1))}  -- the nose a degree out: a tenth of one to go
   w.step(30, 1)
-  eq(w.st.interps or 0, before, "a slight slide moves no camera")
+  eq(w.st.interps or 0, before, "a nose a degree out moves no camera")
   w.st.travel = {x = -math.sin(math.rad(15)), y = math.cos(math.rad(15))}  -- a slide, the car's way turning with it
   w.st.fwd = {x = -math.sin(math.rad(40)), y = math.cos(math.rad(40))}
   w.step(30, 1)
@@ -633,12 +633,17 @@ test("the camera holds still while the car swivels, up to a dead point; past it,
     end
     return ((w.st.yawOf() - 90) + 180) % 360 - 180, w.st.interps or 0
   end
-  for _, deg in ipairs({3, -5, 12, 40}) do  -- (on a straight the aim moves a tenth of a slide: 4 degrees of 40)
+  -- (on a straight the aim moves a tenth of a slide, 4 degrees of 40; a slide is one from 6 degrees on, and what
+  -- the aim moved until then, half a degree, is all the camera moves)
+  for _, deg in ipairs({12, -25, 40}) do
     local v = view(deg, 0)
-    ok(math.abs(v) < 0.2, string.format("sliding %d degrees on a straight the camera hasn't moved: %.1f", deg, v))
+    ok(math.abs(v) < 1, string.format("sliding %d degrees on a straight the camera hasn't moved: %.1f", deg, v))
   end
-  local v = view(4, 3)
-  ok(math.abs(v) < 0.2, string.format("nor with the car's way 3 degrees round and the nose 7: %.1f", v))
+  -- (not sliding, nothing is held: "when you're driving straight and you're not drifting, it feels a little weird")
+  local v = view(0, 5)
+  ok(math.abs(v - 5) < 0.3, string.format("the car's way 5 degrees round, no slide: the camera goes with it: %.1f", v))
+  v = view(4, 3)
+  ok(math.abs(v - 3.4) < 0.5, string.format("nor with the nose 4 degrees out: behind the car's way: %.1f", v))
   -- (past the dead point there is no zone the swing is dead in, however little the car slides: "I still kind of
   -- feel that dead zone in the center")
   for _, deg in ipairs({3, -4, 20, -40}) do  -- cam_swing 0.9: a tenth of the slide off the travel
@@ -696,9 +701,35 @@ test("in the middle of a slide the camera doesn't come to rest: the dead point i
   ok(moved > 4, string.format("the camera goes with it at once, by all 5 degrees: %.2f", moved))
   go(45, 45, 60 * 3)  -- the slide over, straight on
   rest = w.st.yawOf()
-  go(49, 49, 60 * 2)  -- 4 degrees round: within the dead point again
+  go(49, 49, 60 * 2)  -- 4 degrees round, not sliding: nothing is held
+  moved = ((w.st.yawOf() - rest) + 180) % 360 - 180
+  ok(math.abs(moved - 4) < 0.3, string.format("straight again it goes with the car's way: moved %.2f", moved))
+  go(49, 61, 30)  -- a new slide begins
+  rest = w.st.yawOf()
+  go(54, 66, 60 * 2)  -- and the car's way comes 5 degrees round: within the dead point
   moved = math.abs(((w.st.yawOf() - rest) + 180) % 360 - 180)
-  ok(moved < 0.3, string.format("straight again it is at rest, and holds: moved %.2f", moved))
+  ok(moved < 0.3, string.format("and a new slide is held for again: moved %.2f", moved))
+end)
+
+test("round a bend without sliding the camera stays behind the car: the dead point is for slides only", function()
+  -- (his word, Dec 21, 1:13 AM: "when you're driving straight and you're not drifting, it feels a little weird ...
+  -- maybe not centering at low speeds or like the direction")
+  for _, speed in ipairs({6, 15, 30}) do
+    fake.reset()
+    local w = H.sim({config = H.with({drift_cam = true})})
+    fake.enter(w.car)
+    w.step(60 * 2, 1)
+    local worst = 0
+    for i = 1, 60 * 5 do  -- a bend of 6 degrees a second, the nose where the car goes
+      local a = math.rad(90 + i * 0.1)
+      w.st.travel = {x = math.cos(a), y = math.sin(a)}
+      w.st.fwd = {x = math.cos(a), y = math.sin(a)}
+      w.st.speed = speed
+      w.step(1, 1)
+      if i > 60 then worst = math.max(worst, math.abs(((90 + i * 0.1 - w.st.yawOf()) + 180) % 360 - 180)) end
+    end
+    ok(worst < 3.5, string.format("at %d m/s never more than a chase camera's lag behind the nose: %.1f", speed, worst))
+  end
 end)
 
 test("the right stick looks straight left or right with a cut there and back, as R3 looks behind", function()

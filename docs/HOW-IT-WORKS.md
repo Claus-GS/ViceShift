@@ -309,6 +309,20 @@ before (about 8.5 a second: each turns the view at one speed, so fewer of them m
 look would need the game's own easing of a blend, the last two arguments of SET_CAM_ACTIVE_WITH_INTERP, never
 tried with anything but 0, 0. Not yet confirmed in the game.
 
+**The dead point is for slides only** (his word, Dec 21, 1:13 AM: "when you're driving straight and you're not
+drifting, it feels a little weird ... maybe not centering at low speeds or like the direction"). The aim is nine
+tenths the car's way (`cam_swing`), so what the dead point held against in ordinary driving was the road's turning:
+the camera stood up to 8 degrees off behind the car through every bend, then caught up. Now `HAND.dead` holds only
+from where a slide begins (6 degrees, counted for less under 12 m/s, where a tight turn takes the car's middle off
+its nose with nothing sliding); a slide that ends short of the dead point lets the camera back the same soft way.
+
+**The handbrake carries a slide on** (`HAND.hbCarry`; his word, 1:11 AM: "like the real car with the handbrake only
+engages kind of like the rear tires ... I just wanted to help it extend the drift"). The game has no native for
+grip or for braking one axle, so it is done with pushes, as the other add-ons are: held in a slide of 8 degrees or
+more above 8 m/s, half the speed lost from frame to frame is given back along the car's way, and while the slide is
+shallower than when the handbrake went on the car is turned back toward it (0.8 m/s a second at each end, in full
+from ten degrees short). Not yet confirmed in the game; `handbrake_assist` switches it with the rest.
+
 **Side looks are a cut, like looking behind** (his word, Dec 21, 1:08 AM: "the side views are like too slow and too
 choppy ... can we just make like a right or a left with no gradual transition? ... The same way that it's like a
 backwards where you just click and it's back"). The right stick pushed past 0.6 looks straight to that side (90

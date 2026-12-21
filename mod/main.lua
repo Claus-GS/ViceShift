@@ -649,7 +649,13 @@ end
 -- was learnt fades over GRADE_FADE metres; nothing is learnt with a wheel off the ground. Kept in the world's
 -- axes, so a car turning on a steady slope changes nothing. roadRise: how much higher the road is X, Y metres from
 -- the car.
+-- (At speed GRADE_RATE is a third of a second, and dips of 2 to 3 % half a second long moved the camera 13 to 20 cm
+-- against the car at 33 to 41 m/s, in his recording of Dec 21, 1:12 AM: "going very high speed, it might be like
+-- moving the camera up or down". So above 20 m/s the rate comes down, to HAND.GRADE_FAST by 30: replayed on that
+-- drive, 1 halves the biggest move in half a second, 0.10 m for 0.22, for up to 0.26 m off the road's height for a
+-- moment on a hill taken that fast, from 0.17. Slower than that, turning and drifting on a slope, it is as it was.)
 local GRADE_LEN, GRADE_RATE, GRADE_FADE = 4, 3, 30  -- metres, a second, metres
+HAND.GRADE_FAST = 1
 local GRADE_MAX = 0.6                                -- (31 degrees)
 local function roadRise(x, y)
   local G = S.grade
@@ -674,7 +680,8 @@ local function gradeTick(pos, dt)
   end
   if d2 < 0.01 then return end  -- a tenth of a metre at a time
   local d = math.sqrt(d2)
-  local a = 1 - math.exp(-math.min(d / GRADE_LEN, G.t * GRADE_RATE))
+  local rate = GRADE_RATE + (HAND.GRADE_FAST - GRADE_RATE) * clamp(((S.speed or 0) - 20) / 10, 0, 1)
+  local a = 1 - math.exp(-math.min(d / GRADE_LEN, G.t * rate))
   local e = clamp(dz, -d, d) - (G.x * dx + G.y * dy)
   local gx, gy = G.x + a * e * dx / d2, G.y + a * e * dy / d2
   local ux, uy = dx / d, dy / d
@@ -1129,14 +1136,27 @@ HAND.DEAD_TURN = math.rad(8)  -- a second: the nose turning faster than this, th
 HAND.DEAD_SLIDE = math.rad(6)  -- nor has it while it slides by more than this
 HAND.SIDE, HAND.SIDE_IN, HAND.SIDE_OUT = math.rad(90), 0.6, 0.35  -- the side look: its angle, and the stick past
 HAND.LOOK_RATE = math.rad(200)  -- a second: how fast a look with the right stick goes round
-function HAND.dead(aim, rate, dt, settled)
+-- And only a slide is held for: while the car doesn't slide (SLIDE, the caller's, under HAND.DEAD_SLIDE) the camera
+-- goes with its aim as it always did, centred behind the car. His word (Dec 21, 1:13 AM): "when you're driving
+-- straight and you're not drifting, it feels a little weird ... maybe not centering at low speeds": held in
+-- ordinary driving too, the camera stood up to 8 degrees off behind the car through every bend and lane change,
+-- then caught up (the aim is nine tenths the car's way: it was the road's turning that was held against).
+function HAND.dead(aim, rate, dt, settled, slide)
   if not S.ring or not S.holdAt then
     S.holdAt, S.holdT, S.holdRef, S.holdStill = aim, nil, aim, 0
   end
   if not S.holdT then
+    local sliding = math.abs(slide or 0) >= HAND.DEAD_SLIDE
+    if not sliding and not S.holdOn then
+      S.holdAt = aim  -- not sliding: nothing is held
+      return aim, rate
+    end
+    -- a slide has begun: held from where the camera aimed then, until the aim is past the dead point, or the slide
+    -- is over short of it (then the camera goes back behind the car the same soft way)
+    S.holdOn = true
     local off = wrap(aim - S.holdAt)
-    if math.abs(off) <= HAND.DEAD then return S.holdAt, 0 end
-    S.holdT, S.holdOff, S.holdRef, S.holdStill = 0, off, aim, 0
+    if sliding and math.abs(off) <= HAND.DEAD then return S.holdAt, 0 end
+    S.holdT, S.holdOff, S.holdRef, S.holdStill, S.holdOn = 0, off, aim, 0, nil
   end
   S.holdT = S.holdT + dt
   if not settled or math.abs(wrap(aim - S.holdRef)) > HAND.DEAD_QUIET then
@@ -1249,8 +1269,12 @@ local function camTick(car, pos, fv, dt, pad, now)
     -- where to look from (from a quick travel estimate: the spring smooths it), the right stick added
     local tw, slide, own = swingTarget(nose, S.tvx, S.tvy)
     local twRate = (S.noseRate or 0) * own  -- how fast the aim turns on while a blend runs
+    -- (the slide counts for less at low speed, as the swing does: in a tight slow turn the car's middle goes well
+    -- off its nose with nothing sliding)
+    local tvq = math.sqrt(S.tvx * S.tvx + S.tvy * S.tvy)
     tw, twRate = HAND.dead(tw, twRate, dt,
-      math.abs(slide) < HAND.DEAD_SLIDE and math.abs(S.noseRate or 0) < HAND.DEAD_TURN)
+      math.abs(slide) < HAND.DEAD_SLIDE and math.abs(S.noseRate or 0) < HAND.DEAD_TURN,
+      slide * clamp((tvq - 4) / 8, 0, 1))
     tw = wrap(tw + S.lookAt)
     local k = cfg.cam_lag
     -- Reversing on purpose (from a stop, with the brake / reverse held, the car not spinning), the camera turns round
@@ -2042,8 +2066,34 @@ local HB_MS = 600         -- its push fades out over this from when the handbrak
 local HB_PUSH = 0.6       -- from this (m/s per second at each end of the car, full steering)
 local HB_KICK = 1.3       -- letting the handbrake go with the throttle in: this much power,
 local HB_KICK_MS = 500    -- fading out over this
+-- Held in a slide, the handbrake carries it on, as locking the rear wheels does in a real car: of the speed lost while
+-- it is held this share is given back along the way the car goes (the slide runs on further instead of stopping),
+-- and while the car straightens up from the angle it had when the handbrake went on it is turned back toward it
+-- (the tail stays out). His word (Dec 21, 1:11 AM): "the real car with the handbrake only engages kind of like the
+-- rear tires ... I just wanted to help it extend the drift".
+HAND.HB_CARRY = 0.5
+HAND.HB_HOLD = 0.8        -- m/s per second at each end of the car, ten degrees or more straighter than at the start,
+HAND.HB_FROM, HAND.HB_TO = math.rad(8), math.rad(45)  -- in slides of between these
 local LF_SPEED, LF_ANGLE, LF_THROTTLE = 8.0, 12, 0.2  -- left-foot braking starts above these (m/s, degrees of slide),
 local LF_SPEED_STAY, LF_ANGLE_STAY, LF_THROTTLE_STAY = 5.0, 6, 0.1  -- and carries on above these
+
+function HAND.hbCarry(car, speed, dt)
+  local a = math.acos(clamp(S.slipCos or 1, -1, 1))
+  local sliding = S.onWheels and not S.reversing and speed > HB_SPEED and a >= HAND.HB_FROM and a <= HAND.HB_TO + 0.1
+  if not sliding then
+    S.hbAngle, S.hbSpeed = nil, nil
+    return
+  end
+  local side = (S.slipSin or 0) < 0 and 1 or -1  -- the way the nose turns to slide more (the travel right of it: left)
+  if not S.hbAngle or S.hbSide ~= side then S.hbAngle, S.hbSide = math.min(a, HAND.HB_TO), side end
+  if S.hbSpeed and speed < S.hbSpeed then  -- give back part of what it lost since the last frame
+    local give = (S.hbSpeed - speed) * HAND.HB_CARRY
+    pushXY(car, -(S.slipSin or 0) * give, (S.slipCos or 1) * give)
+  end
+  S.hbSpeed = speed
+  local short = S.hbAngle - a
+  if short > 0 then twist(car, side * HAND.HB_HOLD * math.min(1, short / math.rad(10)) * dt) end
+end
 
 -- The handbrake: R1 on the pad (unless that is a shift button or the clutch), or the game's own control.
 local function handbrakeHeld(pad)
@@ -2271,7 +2321,11 @@ local function gearbox(now, dt, car, pad, speed)
       twist(car, (lx < 0 and 1 or -1) * HB_PUSH * math.min(1, math.abs(lx)) * (1 - since / HB_MS) *
         clamp((35 - slide) / 20, 0, 1) * dt)
     end
-  elseif S.hbHeld and S.hbSince then
+    HAND.hbCarry(car, speed, dt)
+  else
+    S.hbAngle, S.hbSpeed = nil, nil
+  end
+  if not hb and S.hbHeld and S.hbSince then
     if now - S.hbSince >= 150 and speed > HB_SPEED and throttle > 0.5 and not clutch and not dead and
        now >= S.kickUntil then
       S.kickUntil, S.kickMs, S.kickPower = now + HB_KICK_MS, HB_KICK_MS, HB_KICK
@@ -2616,9 +2670,10 @@ local function tick(now, dt)
     local fl = math.sqrt(fv.x * fv.x + fv.y * fv.y)
     if sv > 0.7 and fl > 0.1 then
       S.slipCos = (S.vx * fv.x + S.vy * fv.y) / (sv * fl)
+      S.slipSin = (fv.x * S.vy - fv.y * S.vx) / (sv * fl)  -- (> 0: the car goes to the left of its nose)
       S.reversing = S.slipCos < -0.3
     else
-      S.slipCos, S.reversing = 1, false
+      S.slipCos, S.slipSin, S.reversing = 1, 0, false
     end
   end
   -- A respawn (in a race, after a crash) puts the car back on the road, standing or rolling, in whatever gear it
