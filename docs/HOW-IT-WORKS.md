@@ -247,6 +247,9 @@ In the stand-in slide starts step about as before (biggest step 9.8 for 10.0 at 
 a weave of under 6 degrees now carries the view with the nose from side to side. A shape that takes ten degrees
 off every slide (no turning back, but less swing in every drift) measured worse at slide starts (13.2 and 8.1).
 His word on it (9:34 PM): "a lot better" (the clock was put right in the same install).
+TAKEN OUT AGAIN at 10:42 PM, at his word (10:36 PM: "I still kind of feel that dead zone in the center"): going
+from one slide to the other the view stood still through the 12 degrees round the middle. The swing is in
+proportion to the slide from the first degree again; the dead point below does the job at a slide's start.
 
 **The camera holds still up to a dead point** (his next idea, 9:34 PM: "the camera is fixed and the car just swivels
 until a certain dead point and then it goes to whatever the current one is"). `HAND.dead`, between `swingTarget`
@@ -290,6 +293,21 @@ In the stand-in (a slow corner, a straight, a kick into a drift, the drift's end
 turning steps from frame to frame by 1.7, 3.2 and 5.0 degrees a second (rms) with 0, 10 and 25 % of frames
 missed (10.2, 10.8 and 12.6 before), the biggest step 19, 34 and 42 (167 to 184 before). With the slide started in
 the corner: 4.0 and 5.3 (5.5 and 6.8), biggest 49 and 97 (81 and 104).
+
+**Looking with the right stick** (his word, 10:34 PM: "robotic-y or like kind of like vibrate-y. Maybe even twitchy
+when we look left and right ... decrease them to the least amount of cameras activated"). His recording showed no
+change of camera kind while looking, about nine blends a second, the view's speed stepping by 152, 80 and 20
+degrees a second at a look's start, and a flick from full left to full right going round the FRONT of the car at
+600 to 1000 degrees a second: the stick's angle was added to the aim as it came, so the look started and ended at
+whatever speed the thumb moved, and from -126 to +126 degrees the short way round is past the nose. Now the look
+is an angle of its own that is never wrapped (`S.lookAt`), going toward the stick's at 200 degrees a second
+(`HAND.LOOK_RATE`), so a flick passes behind the car; `swingAhead` is told how far the look has still to go, so a
+blend foresees the look's end instead of running past it, and the reach limit follows the look back in
+(`S.lookReach`). In the stand-in the view's speed steps by 9.8 degrees a second (rms) for 28.0 before, the biggest
+step 113 for 410; with a tenth of the frames missed 15.0 for 29.7 and 193 for 421. The blends are as many as
+before (about 8.5 a second: each turns the view at one speed, so fewer of them means bigger steps). One glide per
+look would need the game's own easing of a blend, the last two arguments of SET_CAM_ACTIVE_WITH_INTERP, never
+tried with anything but 0, 0. Not yet confirmed in the game.
 
 **The camera on hills.** The camera's place is worked out level in the world. On a hill that is wrong: a recording
 on a 6 to 10 degree slope (Dec 20) showed the camera a metre too high over the road behind a climbing car for as

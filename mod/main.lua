@@ -624,12 +624,13 @@ end
 -- crawl, a tenth in a drift). Worked out in short steps, so a blend aims where the camera will really be, the
 -- easing included.
 local EASE_RATE = 8
-local function swingAhead(sw, eased, raw, ease, k, t, rate)
+local function swingAhead(sw, eased, raw, ease, k, t, rate, look)
   local y, v, e, n = sw.y, sw.v, eased, 8
   local h = t / n
   local a = 1 - math.exp(-h * EASE_RATE)
   for i = 1, n do
-    local r = wrap(raw + (rate or 0) * h * (i - 0.5))
+    local far = HAND.LOOK_RATE * h * (i - 0.5)  -- (LOOK: what a look with the stick has still to go, at its own rate)
+    local r = wrap(raw + (rate or 0) * h * (i - 0.5) + clamp(look or 0, -far, far))
     local e2 = wrap(e + wrap(r - e) * a)
     local mid = wrap(e + wrap(e2 - e) * 0.5)
     y, v = spring(y, v, wrap(r + wrap(mid - r) * ease), k, h)
@@ -1097,9 +1098,10 @@ end
 -- there), and fades out over a wide band as the car turns past sideways (a spin, or backing up), so the aim never
 -- jumps. The same for every car. Also returns the slide angle (radians, 0 at a crawl), and how much of the nose's
 -- turning the aim turns with (1 at a crawl: the aim is the nose; a tenth in a drift: the aim is the travel).
--- Up to HAND.SWAY_FROM of slide there is no swing at all: the camera looks along the nose, and it is a slide, with a
--- side to it, before the view goes anywhere. From there the swing comes in softly, all of it by HAND.SWAY_FULL.
-HAND.SWAY_FROM, HAND.SWAY_FULL = math.rad(6), math.rad(18)
+-- (For an hour on Dec 20 there was no swing under 6 degrees of slide, coming in by 18: his idea, to have no sway
+-- until the slide had a side to it. Then the camera was made to hold still up to a dead point, HAND.dead, which
+-- does that at a slide's start, and the band was left as a zone the swing went dead in at the middle of every
+-- change from a slide one way to a slide the other: "I still kind of feel that dead zone in the center". Taken out.)
 local function swingTarget(nose, vx, vy)
   local v = math.sqrt(vx * vx + vy * vy)
   if v < 0.5 then return nose, 0, 1 end
@@ -1108,12 +1110,7 @@ local function swingTarget(nose, vx, vy)
   ws = ws * ws * (3 - 2 * ws)
   local wd = clamp((2.62 - math.abs(slide)) / 1.22, 0, 1)  -- all of it to 80 degrees, none past 150
   local share = cfg.cam_swing * ws * wd
-  local wide = HAND.SWAY_FULL - HAND.SWAY_FROM
-  local u = clamp((math.abs(slide) - HAND.SWAY_FROM) / wide, 0, 1)
-  local part = u * u * (3 - 2 * u)
-  -- (while it comes in, the aim turns by more than the slide does: the part's own growth)
-  local grows = part + math.abs(slide) * 6 * u * (1 - u) / wide
-  return wrap(nose + clamp(slide, -1.4, 1.4) * share * part), slide, math.abs(slide) < 1.4 and 1 - share * grows or 1
+  return wrap(nose + clamp(slide, -1.4, 1.4) * share), slide, math.abs(slide) < 1.4 and 1 - share or 1
 end
 
 -- The camera holds still while the car swivels, up to a dead point (his word, Dec 20, 9:34 PM: "the camera is fixed
@@ -1129,6 +1126,8 @@ end
 -- use and how fast that turns on.
 HAND.DEAD, HAND.DEAD_IN, HAND.DEAD_STILL, HAND.DEAD_QUIET = math.rad(8), 0.8, 0.7, math.rad(2.5)
 HAND.DEAD_TURN = math.rad(8)  -- a second: the nose turning faster than this, the car hasn't settled
+HAND.DEAD_SLIDE = math.rad(6)  -- nor has it while it slides by more than this
+HAND.LOOK_RATE = math.rad(200)  -- a second: how fast a look with the right stick goes round
 function HAND.dead(aim, rate, dt, settled)
   if not S.ring or not S.holdAt then
     S.holdAt, S.holdT, S.holdRef, S.holdStill = aim, nil, aim, 0
@@ -1220,7 +1219,16 @@ local function camTick(car, pos, fv, dt, pad, now)
   S.camYaw = wrap(S.camYaw + wrap(target - S.camYaw) * (1 - math.exp(-dt * cfg.cam_lag)))
   local rx = pad and pad.rx or 0  -- the right stick looks around, past a deadzone so its noise doesn't shake the view
   rx = math.abs(rx) < 0.2 and 0 or (rx - (rx > 0 and 0.2 or -0.2)) / 0.8
-  local look = S.camYaw + rx * 2.2
+  -- The look goes to where the stick asks at a steady HAND.LOOK_RATE, as an angle of its own that is never wrapped:
+  -- added to the aim at once it was a jump of up to 126 degrees, which the swing's spring took at its hardest (the
+  -- view went 152, 80, 20 degrees a second from blend to blend in his recording of Dec 20, 10:22 PM), and a flick
+  -- from full left to full right was a jump of 252: the short way between the two is round the front of the car,
+  -- and the view whipped that way at 600 degrees a second and back at 1000.
+  local lookWas = S.lookAt or 0
+  S.lookAt = lookWas + clamp(rx * 2.2 - lookWas, -HAND.LOOK_RATE * dt, HAND.LOOK_RATE * dt)
+  -- (and for a while after a look the blends may aim as far round as it went: the swing comes back behind it)
+  S.lookReach = math.max(math.abs(S.lookAt), (S.lookReach or 0) - dt)
+  local look = S.camYaw + S.lookAt
   local dx, dy = math.cos(look), math.sin(look)
   local back = cfg.cam_distance
   local W = {x = -dx * back, y = -dy * back, z = camH()}  -- where the camera sits from the car, world axes
@@ -1232,8 +1240,8 @@ local function camTick(car, pos, fv, dt, pad, now)
     local tw, slide, own = swingTarget(nose, S.tvx, S.tvy)
     local twRate = (S.noseRate or 0) * own  -- how fast the aim turns on while a blend runs
     tw, twRate = HAND.dead(tw, twRate, dt,
-      math.abs(slide) < HAND.SWAY_FROM and math.abs(S.noseRate or 0) < HAND.DEAD_TURN)
-    tw = wrap(tw + rx * 2.2)
+      math.abs(slide) < HAND.DEAD_SLIDE and math.abs(S.noseRate or 0) < HAND.DEAD_TURN)
+    tw = wrap(tw + S.lookAt)
     local k = cfg.cam_lag
     -- Reversing on purpose (from a stop, with the brake / reverse held, the car not spinning), the camera turns round
     -- to look where the car goes, as a reversing camera would, and back once it drives forwards. Knocked backwards by a
@@ -1277,7 +1285,7 @@ local function camTick(car, pos, fv, dt, pad, now)
       sw = {y = tw, v = 0}
       S.swing = sw
     elseif behind or cut then
-      sw.y, sw.v = wrap(nose + rx * 2.2), S.noseRate or 0  -- meanwhile the swing waits behind the car
+      sw.y, sw.v = wrap(nose + S.lookAt), S.noseRate or 0  -- meanwhile the swing waits behind the car
       S.easedAim, S.holdAt = sw.y, nil
     else
       sw.y, sw.v = spring(sw.y, sw.v, tw, k, dt)
@@ -1380,8 +1388,8 @@ local function camTick(car, pos, fv, dt, pad, now)
     elseif not cut and S.ring and not blendDue() then
       aim = sw.y  -- no blend starts this frame: nothing to aim
     else
-      aim = swingAhead(sw, S.easedAim, raw, ease, k, ms / 1000, twRate)
-      local reach = math.max(1.4, math.abs(rx) * 2.2 + 0.3)
+      aim = swingAhead(sw, S.easedAim, raw, ease, k, ms / 1000, twRate, rx * 2.2 - S.lookAt)
+      local reach = math.max(1.4, S.lookReach + 0.3)
       local around = (rigid or (S.ring and S.ring.carAxes)) and noseEnd or nose
       aim = wrap(around + clamp(wrap(aim - around), -reach, reach))
       -- a change of kind starts from where the view is, not from where the swing is: what lies between is taken up

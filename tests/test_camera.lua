@@ -639,11 +639,9 @@ test("the camera holds still while the car swivels, up to a dead point; past it,
   end
   local v = view(4, 3)
   ok(math.abs(v) < 0.2, string.format("nor with the car's way 3 degrees round and the nose 7: %.1f", v))
-  for _, deg in ipairs({3, -4}) do  -- under 6 degrees of slide the aim is the nose
-    v = view(deg, 30)
-    ok(math.abs(v - (30 + deg)) < 0.7, string.format("its way 30 degrees round, sliding %d: the nose: %.1f", deg, v))
-  end
-  for _, deg in ipairs({20, -40}) do  -- cam_swing 0.9: a tenth of the slide off the travel
+  -- (past the dead point there is no zone the swing is dead in, however little the car slides: "I still kind of
+  -- feel that dead zone in the center")
+  for _, deg in ipairs({3, -4, 20, -40}) do  -- cam_swing 0.9: a tenth of the slide off the travel
     v = view(deg, 30)
     ok(math.abs(v - (30 + deg * 0.1)) < 1, string.format("sliding %d: behind the travel as before: %.1f", deg, v))
   end
@@ -701,6 +699,43 @@ test("in the middle of a slide the camera doesn't come to rest: the dead point i
   go(49, 49, 60 * 2)  -- 4 degrees round: within the dead point again
   moved = math.abs(((w.st.yawOf() - rest) + 180) % 360 - 180)
   ok(moved < 0.3, string.format("straight again it is at rest, and holds: moved %.2f", moved))
+end)
+
+test("a look with the right stick goes round at a steady rate, and from full left to full right behind the car",
+  function()
+  -- (his word, Dec 20, 10:34 PM: "robotic-y or like kind of like vibrate-y. Maybe even twitchy when we look left and
+  -- right". His recording: the look was added to the aim at once, a jump the swing's spring took at its hardest;
+  -- and a flick from full left to full right, 252 degrees apart, went the short way: round the front of the car,
+  -- at 600 degrees a second, and back at 1000)
+  local w = H.sim({config = H.with({drift_cam = true})})
+  fake.enter(w.car)
+  w.step(60 * 2, 1)
+  local function off() return ((w.st.yawOf() - 90) + 180) % 360 - 180 end  -- the view, from behind the car
+  local function hold(rx, frames, each)
+    for _ = 1, frames do
+      fake.pad_state.rx = rx
+      w.step(1, 1)
+      if each then each(off()) end
+    end
+  end
+  hold(-1, 30)
+  ok(math.abs(off()) > 15 and math.abs(off()) < 105, "half a second in it is on its way, not there: " .. off())
+  hold(-1, 90)
+  local left = off()
+  ok(math.abs(left) > 115 and math.abs(left) < 135, "full stick looks 126 degrees round: " .. left)
+  local front, behind, last = 0, false, left
+  hold(1, 60 * 3, function(a)  -- flicked to the other side
+    front = math.max(front, math.abs(a))
+    if math.abs(a) < 10 then behind = true end
+    ok(math.abs(a - last) < 30, string.format("no jump in the view: %.1f to %.1f", last, a))
+    last = a
+  end)
+  ok(behind, "it comes round behind the car")
+  ok(front < 150, string.format("and never round the front: at most %.0f degrees from behind", front))
+  ok(math.abs(off() + left) < 6, "to the same angle on the other side: " .. off())
+  hold(0, 60 * 3)
+  fake.pad_state.rx = 0
+  ok(math.abs(off()) < 2, "and back behind the car on release: " .. off())
 end)
 
 test("the camera keeps the same height above the road on a low car", function()
