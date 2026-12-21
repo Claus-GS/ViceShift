@@ -1118,6 +1118,37 @@ local function swingTarget(nose, vx, vy)
   return wrap(nose + clamp(slide, -1.4, 1.4) * share * part), slide, math.abs(slide) < 1.4 and 1 - share * grows or 1
 end
 
+-- The camera holds still while the car swivels, up to a dead point (his word, Dec 20, 9:34 PM: "the camera is fixed
+-- and the car just swivels until a certain dead point and then it goes to whatever the current one is"). While the
+-- aim (swingTarget's) stays within HAND.DEAD of where the camera was last at rest, the camera is aimed there still:
+-- a wobble, a lane change, the first degrees of a turn or a slide swivel the car in the picture and move no camera.
+-- Past it the camera goes with the aim from that moment on, and makes up the angle it is behind by over
+-- HAND.DEAD_IN seconds, softly at both ends. Once the aim has stood still for HAND.DEAD_STILL seconds the camera
+-- is at rest again, where it is. Returns the aim to use and how fast that turns on.
+HAND.DEAD, HAND.DEAD_IN, HAND.DEAD_STILL, HAND.DEAD_SLOW = math.rad(8), 0.8, 0.5, math.rad(2)
+function HAND.dead(aim, rate, dt)
+  if not S.ring or not S.holdAt then
+    S.holdAt, S.holdT, S.holdPrev, S.holdRate, S.holdStill = aim, nil, aim, 0, 0
+  end
+  local turning = math.abs(wrap(aim - S.holdPrev)) / math.max(dt, 0.001)
+  S.holdPrev = aim
+  S.holdRate = S.holdRate + (turning - S.holdRate) * math.min(1, dt * 6)
+  if not S.holdT then
+    local off = wrap(aim - S.holdAt)
+    if math.abs(off) <= HAND.DEAD then return S.holdAt, 0 end
+    S.holdT, S.holdOff, S.holdStill = 0, off, 0
+  end
+  S.holdT = S.holdT + dt
+  local u = clamp(S.holdT / HAND.DEAD_IN, 0, 1)
+  if u >= 1 and S.holdRate < HAND.DEAD_SLOW then
+    S.holdStill = S.holdStill + dt
+    if S.holdStill >= HAND.DEAD_STILL then S.holdAt, S.holdT = aim, nil end
+  else
+    S.holdStill = 0
+  end
+  return wrap(aim - S.holdOff * (1 - u * u * (3 - 2 * u))), rate + S.holdOff * 6 * u * (1 - u) / HAND.DEAD_IN
+end
+
 -- May the drift camera be made now? Not while another camera shows (a cutscene's), when the game says so.
 local function camAllowed(now)
   if S.camWait and now < S.camWait then return false end
@@ -1196,8 +1227,9 @@ local function camTick(car, pos, fv, dt, pad, now)
     if not S.ring and not camAllowed(now) then return end
     -- where to look from (from a quick travel estimate: the spring smooths it), the right stick added
     local tw, _, own = swingTarget(nose, S.tvx, S.tvy)
-    tw = wrap(tw + rx * 2.2)
     local twRate = (S.noseRate or 0) * own  -- how fast the aim turns on while a blend runs
+    tw, twRate = HAND.dead(tw, twRate, dt)
+    tw = wrap(tw + rx * 2.2)
     local k = cfg.cam_lag
     -- Reversing on purpose (from a stop, with the brake / reverse held, the car not spinning), the camera turns round
     -- to look where the car goes, as a reversing camera would, and back once it drives forwards. Knocked backwards by a
@@ -1242,7 +1274,7 @@ local function camTick(car, pos, fv, dt, pad, now)
       S.swing = sw
     elseif behind or cut then
       sw.y, sw.v = wrap(nose + rx * 2.2), S.noseRate or 0  -- meanwhile the swing waits behind the car
-      S.easedAim = sw.y
+      S.easedAim, S.holdAt = sw.y, nil
     else
       sw.y, sw.v = spring(sw.y, sw.v, tw, k, dt)
     end

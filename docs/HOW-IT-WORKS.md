@@ -246,7 +246,18 @@ and against the nose: the view goes with the nose for the first degrees of a sli
 In the stand-in slide starts step about as before (biggest step 9.8 for 10.0 at 10 m/s, 4.2 for 4.9 at 16 m/s),
 a weave of under 6 degrees now carries the view with the nose from side to side. A shape that takes ten degrees
 off every slide (no turning back, but less swing in every drift) measured worse at slide starts (13.2 and 8.1).
-Not yet confirmed in the game.
+His word on it (9:34 PM): "a lot better" (the clock was put right in the same install).
+
+**The camera holds still up to a dead point** (his next idea, 9:34 PM: "the camera is fixed and the car just swivels
+until a certain dead point and then it goes to whatever the current one is"). `HAND.dead`, between `swingTarget`
+and the easing: while the aim stays within 8 degrees of where the camera last rested, the camera is aimed there
+still, so a wobble, a lane change or the first degrees of a turn swivel the car in the picture and move no camera
+(on a straight a slide moves the aim by a tenth of its angle: the camera doesn't move at all there). Past the dead
+point the camera goes with the aim from that moment and makes up the angle it is behind by over 0.8 s; once the
+aim has turned by under 2 degrees a second for half a second, the camera is at rest again where it is. In the
+stand-in it is about level with before (slide starts step by 13 for 10 at 10 m/s and 7 for 4 at 16 m/s, a hard
+turn-in at 5 m/s 36 for 34): the stand-in has misjudged what he sees before, so his word decides. Not yet
+confirmed in the game.
 
 In the stand-in (a slow corner, a straight, a kick into a drift, the drift's end; six runs each) the view's
 turning steps from frame to frame by 1.7, 3.2 and 5.0 degrees a second (rms) with 0, 10 and 25 % of frames

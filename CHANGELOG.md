@@ -103,8 +103,10 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   the view twitching everywhere meanwhile. A long frame isn't taken for a clock running wrong any more, and once the
   game's frame time has kept time it is trusted for good. Not yet confirmed in the game.
 - **No sway until the car slides by a certain angle.** Under 6 degrees of slide the drift camera stays behind
-  the nose; from there the swing comes in softly, all of it by 18 degrees, so a drift looks as before. Not yet
-  confirmed in the game.
+  the nose; from there the swing comes in softly, all of it by 18 degrees, so a drift looks as before.
+- **The camera holds still while the car swivels, up to a dead point.** Until its aim has moved 8 degrees from
+  where the camera rested, the camera doesn't move: a wobble or the first degrees of a turn only swivel the car in
+  the picture. Past that it goes with the aim and makes up the angle softly. Not yet confirmed in the game.
 - **After the mod reloads, the drift camera still stands aside for cutscenes.** It used to start before the game
   said its own camera was showing again, took the game for one that can't say, and stayed over cutscenes until you
   next got in a car. It now waits for the game's camera first (a second and a half at most, once).

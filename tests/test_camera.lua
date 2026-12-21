@@ -21,12 +21,14 @@ test("blend (the default): two cameras on the car; the game blends between them 
   local at = w.st.placed()
   ok(at.y < w.car.pos.y - 3 and math.abs(at.x - w.car.pos.x) < 1, "behind the car")
   w.st.steady = true
-  w.st.travel = {x = 0, y = 1}
-  w.st.fwd = {x = -math.sqrt(0.5), y = math.sqrt(0.5)}
-  w.step(60 * 2, 1)
+  -- (the car's way turns 20 degrees with it: on a straight the aim moves a tenth of the slide, and under 8 degrees
+  -- of that the camera holds still)
+  w.st.travel = {x = math.cos(math.rad(110)), y = math.sin(math.rad(110))}
+  w.st.fwd = {x = math.cos(math.rad(155)), y = math.sin(math.rad(155))}
+  w.step(60 * 3, 1)
   ok((w.st.interps or 0) > 3, "the swing blends: " .. tostring(w.st.interps))
   local yaw = camYaw(w)
-  ok(yaw > 91 and yaw < 112, "swung between the travel (90) and the nose (135), nearer the travel: " .. yaw)
+  ok(yaw > 111 and yaw < 132, "swung between the travel (110) and the nose (155), nearer the travel: " .. yaw)
   eq(#w.st.cams, 3, "no cameras made after the first")
   eq(w.st.touchedShowing, 0, "the camera that shows is never moved by the mod")
   fake.enter(nil)
@@ -330,17 +332,16 @@ test("blend: a steady swing chains blends back to back, each a small even step",
   local w = H.sim({config = CAM})
   fake.enter(w.car)
   w.step(60 * 2, 1)
-  -- the slide grows steadily: the nose turns left 0.3 degrees a frame while the car keeps going straight (from a
-  -- slide of 20 degrees: under 18 the swing is only coming in, and the aim turns the other way for a moment)
+  -- the car turns steadily, sliding 20 degrees: its way and its nose turn left 0.3 degrees a frame (measured once the
+  -- camera has left its dead point and made up the angle)
   local nose = 110
-  w.st.travel = {x = 0, y = 1}
-  w.st.fwd = {x = math.cos(math.rad(nose)), y = math.sin(math.rad(nose))}
-  w.step(60 * 3, 1)
   w.st.blends = {}
-  for _ = 1, 150 do
+  for i = 1, 400 do
     nose = nose + 0.3
+    w.st.travel = {x = math.cos(math.rad(nose - 20)), y = math.sin(math.rad(nose - 20))}
     w.st.fwd = {x = math.cos(math.rad(nose)), y = math.sin(math.rad(nose))}
     w.step(1, 1)
+    if i == 250 then w.st.blends = {} end
   end
   local b = w.st.blends
   ok(#b >= 6, "blends: " .. #b)
@@ -349,7 +350,8 @@ test("blend: a steady swing chains blends back to back, each a small even step",
     ok(gap <= 0, "the next blend starts before this one ends, so there's no pause: " .. gap .. " ms")
   end
   for i = 3, #b do
-    local step1, step2 = b[i - 1].yaw - b[i - 2].yaw, b[i].yaw - b[i - 1].yaw
+    local step1 = (b[i - 1].yaw - b[i - 2].yaw + 180) % 360 - 180
+    local step2 = (b[i].yaw - b[i - 1].yaw + 180) % 360 - 180
     ok(math.abs(step2 - step1) < 3, string.format("even steps: %.2f then %.2f degrees", step1, step2))
   end
 end)
@@ -359,16 +361,16 @@ test("blend: the swing never overshoots, even with the stiffest setting and long
   fake.enter(w.car)
   w.step(60 * 4, 1)  -- up to speed, where the whole swing applies
   fake.frame_ms = 100  -- a game running at 10 frames a second
-  w.st.travel = {x = 0, y = 1}
-  w.st.fwd = {x = -math.sqrt(0.5), y = math.sqrt(0.5)}
+  w.st.travel = {x = math.cos(math.rad(120)), y = math.sin(math.rad(120))}
+  w.st.fwd = {x = math.cos(math.rad(165)), y = math.sin(math.rad(165))}
   local most = -1e9
   for _ = 1, 60 do
     w.step(1, 1)
     most = math.max(most, w.st.yawOf())
   end
-  -- the target: the nose (135) less 45 degrees of slide times the swing of 0.9: looking along 94.5 degrees
-  ok(most <= 94.5 + 1.5, "never swings past the target: " .. most)
-  ok(math.abs(w.st.yawOf() - 94.5) < 3, "settles on the swing: " .. w.st.yawOf())
+  -- the target: the nose (165) less 45 degrees of slide times the swing of 0.9: looking along 124.5 degrees
+  ok(most <= 124.5 + 1.5, "never swings past the target: " .. most)
+  ok(math.abs(w.st.yawOf() - 124.5) < 3, "settles on the swing: " .. w.st.yawOf())
 end)
 
 test("blend: the view holds steady when the car's nose flicks; it doesn't turn with the body", function()
@@ -495,9 +497,13 @@ test("above a crawl the swing goes on whatever the car does: a drift never start
   w.step(60 * 2, 1)  -- up to speed, driving straight
   local before = w.st.interps or 0
   w.st.travel = {x = 0, y = 1}
-  w.st.fwd = {x = -math.sin(math.rad(3)), y = math.cos(math.rad(3))}  -- a slight slide: the swing still follows it
+  w.st.fwd = {x = -math.sin(math.rad(3)), y = math.cos(math.rad(3))}  -- a slight slide: within the dead point
   w.step(30, 1)
-  ok((w.st.interps or 0) > before, "the camera swings with a slight slide too")
+  eq(w.st.interps or 0, before, "a slight slide moves no camera")
+  w.st.travel = {x = -math.sin(math.rad(15)), y = math.cos(math.rad(15))}  -- a slide, the car's way turning with it
+  w.st.fwd = {x = -math.sin(math.rad(40)), y = math.cos(math.rad(40))}
+  w.step(30, 1)
+  ok((w.st.interps or 0) > before, "the camera swings with a slide")
 end)
 
 test("driving backwards the camera turns round to look where the car goes, and back when it drives forwards", function()
@@ -610,32 +616,37 @@ test("into a slide the swing builds up softly: no sudden kick at its start, no j
     kick, peak))
 end)
 
-test("no sway until the car slides by a certain angle: under 6 degrees the camera stays behind the nose", function()
-  -- (his word, Dec 20, 9:24 PM: "get rid of the sway until it reaches a certain angle ... then it'll be known which
-  -- direction the car is going")
-  local function view(deg)  -- where the view looks along once it has settled, the car sliding DEG at 15 m/s
+test("the camera holds still while the car swivels, up to a dead point; past it, it goes to the swing", function()
+  -- (his words, Dec 20: 9:24 PM "get rid of the sway until it reaches a certain angle ... then it'll be known which
+  -- direction the car is going", 9:34 PM "the camera is fixed and the car just swivels until a certain dead point and
+  -- then it goes to whatever the current one is")
+  local function view(deg, way)  -- where the view looks along once settled: sliding DEG at 15 m/s, its way turned WAY
     local w = H.sim({config = H.with({drift_cam = true})})
     fake.enter(w.car)
     w.step(60 * 2, 1)
-    local n = math.rad(90 + deg)
+    local n, t = math.rad(90 + way + deg), math.rad(90 + way)
     for _ = 1, 60 * 5 do
-      w.st.travel = {x = 0, y = 1}
+      w.st.travel = {x = math.cos(t), y = math.sin(t)}
       w.st.fwd = {x = math.cos(n), y = math.sin(n)}
       w.st.speed = 15
       w.step(1, 1)
     end
-    return ((w.st.yawOf() - 90) + 180) % 360 - 180
+    return ((w.st.yawOf() - 90) + 180) % 360 - 180, w.st.interps or 0
   end
-  for _, deg in ipairs({3, -5}) do
-    local v = view(deg)
-    ok(math.abs(v - deg) < 0.5, string.format("sliding %d degrees the view is along the nose: %.1f", deg, v))
+  for _, deg in ipairs({3, -5, 12, 40}) do  -- (on a straight the aim moves a tenth of a slide: 4 degrees of 40)
+    local v = view(deg, 0)
+    ok(math.abs(v) < 0.2, string.format("sliding %d degrees on a straight the camera hasn't moved: %.1f", deg, v))
+  end
+  local v = view(4, 3)
+  ok(math.abs(v) < 0.2, string.format("nor with the car's way 3 degrees round and the nose 7: %.1f", v))
+  for _, deg in ipairs({3, -4}) do  -- under 6 degrees of slide the aim is the nose
+    v = view(deg, 30)
+    ok(math.abs(v - (30 + deg)) < 0.7, string.format("its way 30 degrees round, sliding %d: the nose: %.1f", deg, v))
   end
   for _, deg in ipairs({20, -40}) do  -- cam_swing 0.9: a tenth of the slide off the travel
-    local v = view(deg)
-    ok(math.abs(v - deg * 0.1) < 1, string.format("sliding %d degrees it is behind the travel as before: %.1f", deg, v))
+    v = view(deg, 30)
+    ok(math.abs(v - (30 + deg * 0.1)) < 1, string.format("sliding %d: behind the travel as before: %.1f", deg, v))
   end
-  local v = view(12)  -- half way in
-  ok(v > 12 * 0.1 + 1 and v < 12 - 1, string.format("sliding 12 degrees it is in between: %.1f", v))
 end)
 
 test("the camera keeps the same height above the road on a low car", function()
@@ -690,9 +701,9 @@ test("once the ride height is known, both cameras aim at the same point, so the 
   fake.enter(w.car)
   w.step(70, 0)  -- standing: the ride height is measured, after the cameras were made
   w.st.speed = 15
-  for i = 1, 60 * 4 do  -- slides left and right: blends on both cameras
-    local n = math.rad(90 + 30 * math.sin(i / 20))
-    w.st.travel = {x = 0, y = 1}
+  for i = 1, 60 * 4 do  -- slides left and right, the car's way turning with them: blends on both cameras
+    local n, t = math.rad(90 + 60 * math.sin(i / 20)), math.rad(90 + 30 * math.sin(i / 20))
+    w.st.travel = {x = math.cos(t), y = math.sin(t)}
     w.st.fwd = {x = math.cos(n), y = math.sin(n)}
     w.step(1, 1)
   end
