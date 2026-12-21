@@ -673,9 +673,13 @@ local function gradeTick(pos, dt)
   G.t = G.t + dt
   local dx, dy, dz = pos.x - G.at.x, pos.y - G.at.y, pos.z - G.at.z
   local d2 = dx * dx + dy * dy
-  if not S.onWheels or d2 > 25 then  -- in the air, or put somewhere else: nothing to learn from that step
+  -- (put somewhere else: further than its speed explains. Five metres was the mark at any speed, and at 60 m/s a
+  -- frame of a tenth of a second, a hitch as traffic loads, is six: the slope was forgotten and the camera dropped
+  -- or rose by all the road's rise at once, 0.9 m in half a second in his recording of Dec 21, 1:26 AM)
+  local far = 5 + (S.speed or 0) * 1.0
+  if not S.onWheels or d2 > far * far then  -- in the air, or put somewhere else: nothing to learn from that step
     G.at, G.t = {x = pos.x, y = pos.y, z = pos.z}, 0
-    if d2 > 25 then G.x, G.y = 0, 0 end
+    if d2 > far * far then G.x, G.y = 0, 0 end
     return
   end
   if d2 < 0.01 then return end  -- a tenth of a metre at a time
@@ -1135,28 +1139,32 @@ HAND.DEAD, HAND.DEAD_IN, HAND.DEAD_STILL, HAND.DEAD_QUIET = math.rad(8), 0.8, 0.
 HAND.DEAD_TURN = math.rad(8)  -- a second: the nose turning faster than this, the car hasn't settled
 HAND.DEAD_SLIDE = math.rad(6)  -- nor has it while it slides by more than this
 HAND.SIDE, HAND.SIDE_IN, HAND.SIDE_OUT = math.rad(90), 0.6, 0.35  -- the side look: its angle, and the stick past
+-- No turning round by itself to look where a reversing car goes: his word (Dec 21, 1:32 AM), "when you crash and like
+-- you reverse, it does some kind of twitch" (the cut, then a camera carried by the rocking body). R3 looks behind.
+HAND.AUTO_BACK = false
 HAND.LOOK_RATE = math.rad(200)  -- a second: how fast a look with the right stick goes round
--- And only a slide is held for: while the car doesn't slide (SLIDE, the caller's, under HAND.DEAD_SLIDE) the camera
--- goes with its aim as it always did, centred behind the car. His word (Dec 21, 1:13 AM): "when you're driving
--- straight and you're not drifting, it feels a little weird ... maybe not centering at low speeds": held in
--- ordinary driving too, the camera stood up to 8 degrees off behind the car through every bend and lane change,
--- then caught up (the aim is nine tenths the car's way: it was the road's turning that was held against).
-function HAND.dead(aim, rate, dt, settled, slide)
+-- Going straight again with the camera resting a little off behind the car (the aim steady within HAND.DEAD_STRAIGHT
+-- for HAND.DEAD_STILL seconds, the car settled), the camera goes back behind it the same soft way. His words (Dec
+-- 21): 1:13 AM, "when you're driving straight and you're not drifting, it feels a little weird ... maybe not
+-- centering at low speeds or like the direction": after a bend of under 8 degrees the camera stayed that far off
+-- for good. For twenty minutes the hold was for slides only instead, and the camera went with every small turn of
+-- the wheel again: 1:33 AM, "significantly" twitchier "since the last changes".
+HAND.DEAD_STRAIGHT, HAND.DEAD_OFF = math.rad(1), math.rad(1)
+function HAND.dead(aim, rate, dt, settled)
   if not S.ring or not S.holdAt then
     S.holdAt, S.holdT, S.holdRef, S.holdStill = aim, nil, aim, 0
   end
   if not S.holdT then
-    local sliding = math.abs(slide or 0) >= HAND.DEAD_SLIDE
-    if not sliding and not S.holdOn then
-      S.holdAt = aim  -- not sliding: nothing is held
-      return aim, rate
-    end
-    -- a slide has begun: held from where the camera aimed then, until the aim is past the dead point, or the slide
-    -- is over short of it (then the camera goes back behind the car the same soft way)
-    S.holdOn = true
     local off = wrap(aim - S.holdAt)
-    if sliding and math.abs(off) <= HAND.DEAD then return S.holdAt, 0 end
-    S.holdT, S.holdOff, S.holdRef, S.holdStill, S.holdOn = 0, off, aim, 0, nil
+    if math.abs(off) <= HAND.DEAD then
+      if not settled or math.abs(off) <= HAND.DEAD_OFF or math.abs(wrap(aim - S.holdRef)) > HAND.DEAD_STRAIGHT then
+        S.holdRef, S.holdStill = aim, 0
+        return S.holdAt, 0
+      end
+      S.holdStill = S.holdStill + dt
+      if S.holdStill < HAND.DEAD_STILL then return S.holdAt, 0 end
+    end
+    S.holdT, S.holdOff, S.holdRef, S.holdStill = 0, off, aim, 0
   end
   S.holdT = S.holdT + dt
   if not settled or math.abs(wrap(aim - S.holdRef)) > HAND.DEAD_QUIET then
@@ -1269,12 +1277,8 @@ local function camTick(car, pos, fv, dt, pad, now)
     -- where to look from (from a quick travel estimate: the spring smooths it), the right stick added
     local tw, slide, own = swingTarget(nose, S.tvx, S.tvy)
     local twRate = (S.noseRate or 0) * own  -- how fast the aim turns on while a blend runs
-    -- (the slide counts for less at low speed, as the swing does: in a tight slow turn the car's middle goes well
-    -- off its nose with nothing sliding)
-    local tvq = math.sqrt(S.tvx * S.tvx + S.tvy * S.tvy)
     tw, twRate = HAND.dead(tw, twRate, dt,
-      math.abs(slide) < HAND.DEAD_SLIDE and math.abs(S.noseRate or 0) < HAND.DEAD_TURN,
-      slide * clamp((tvq - 4) / 8, 0, 1))
+      math.abs(slide) < HAND.DEAD_SLIDE and math.abs(S.noseRate or 0) < HAND.DEAD_TURN)
     tw = wrap(tw + S.lookAt)
     local k = cfg.cam_lag
     -- Reversing on purpose (from a stop, with the brake / reverse held, the car not spinning), the camera turns round
@@ -1295,7 +1299,7 @@ local function camTick(car, pos, fv, dt, pad, now)
            (S.backSince or now) - S.stopped < 2500 and
            ((pad and (pad.lt or 0) > 0.3) or try("PAD::IS_CONTROL_PRESSED", 0, INPUT_BRAKE) == true) then
       S.backSince = S.backSince or now
-      if now - S.backSince >= 300 then S.autoBack = true end
+      if HAND.AUTO_BACK and now - S.backSince >= 300 then S.autoBack = true end
     else
       S.backSince = nil
     end
@@ -2987,17 +2991,71 @@ local function frameClock(now)
   local gt = HAS.game_time and vh.game_time() or nil
   local gms = type(gt) == "number" and type(S.lastGt) == "number" and gt - S.lastGt or nil
   S.lastGt, S.frameTime, S.gameMs = gt, ft, gms
-  if ft and (ft <= 2 or ft >= 250) then ft = nil end
+  -- Slow motion (a crash): the game's time, its frame time and its timer, goes on at a share of the real time, and
+  -- its blends and the car with it. Both say so on the very tick: a frame time and a timer step of well under half
+  -- the tick (frames the mod wasn't run on make the frame time short, never the timer's step). The clock then goes
+  -- by the game's time too, however short the frames: a frame time of under 2 ms used to be thrown away as no frame
+  -- time at all, the clock went by ViceHook's instead, ten times too fast for the blends, and every blend was cut
+  -- off a tenth of the way through. (His log, Dec 21, 1:16 AM, at a crash: "the game's frame time doesn't keep time
+  -- here"; his word: "when you crash and the screen goes like slow mo ... if it's not too choppy". In the stand-in
+  -- the view's turning stepped by 170 to 320 degrees a second from frame to frame at a tenth speed, for 2 to 5.)
+  local slow = ft ~= nil and ft > 0.05 and gms ~= nil and gms > 0 and step >= 10 and
+               step <= (S.slowMo and 250 or 100) and ft < step * 0.45 and gms < step * 0.45
+  -- (and over the last six ticks together: at a high frame rate vh.ticks() reads 0 for most ticks and 15 or 16 for
+  -- the rest, and the timer's whole milliseconds read 0 for a frame of under one)
+  local W = S.slowWin
+  if not W or step > 100 or gms == nil then  -- (a hitch: the game shows only a capped time for a long frame)
+    W = {n = 0, i = 0, step = 0, gms = 0, steps = {}, gmss = {}}
+    S.slowWin = W
+  end
+  if gms ~= nil and step <= 100 then
+    W.i = W.i % 6 + 1
+    W.step, W.gms = W.step + step - (W.steps[W.i] or 0), W.gms + gms - (W.gmss[W.i] or 0)
+    W.steps[W.i], W.gmss[W.i], W.n = step, gms, math.min(W.n + 1, 6)
+    slow = slow or (W.n == 6 and W.step >= 30 and W.step <= 600 and W.gms < W.step * 0.55 and ft ~= nil and
+                    ft > 0.05 and ft * 6 < W.step * 0.55)
+  end
+  -- Three such ticks running and it is slow motion, until the timer has kept up with the real time for three: one
+  -- tick that reads otherwise (vh.ticks() reads 15 for a frame of 24, a run of frames the mod wasn't run on) mustn't
+  -- put the clock back on the real time for that tick, forty frames of the game's time at a tenth speed.
+  if slow then
+    S.slowN = math.min((S.slowN or 0) + 1, 3)
+    if S.slowN == 3 and not S.slowMo then
+      S.slowMo = {frameMs = S.frameMs, frameSlow = S.frameSlow, at = now, back = 0}
+      S.frameMs = clamp(ft, 1, 60)  -- (the frames are this short now, on the game's time; a blend is whole ms)
+      S.frameSlow = S.frameMs
+      if cfg.cam_debug then
+        vh.log(string.format("%s: slow motion: the game's time at %.0f %% (frames of %.1f ms in ticks of %d)", TAG,
+          ft / math.max(step, 1) * 100, ft, step))
+      end
+    end
+    if S.slowMo then S.slowMo.back = 0 end
+  else
+    S.slowN = 0
+    local M = S.slowMo
+    if M then
+      if gms ~= nil and step >= 10 and gms >= step * 0.7 then M.back = M.back + 1 end
+      if M.back >= 3 or gms == nil or ft == nil or ft <= 0.05 then
+        S.frameMs, S.frameSlow = M.frameMs, M.frameSlow
+        if cfg.cam_debug then vh.log(string.format("%s: slow motion over after %d ms", TAG, now - M.at)) end
+        S.slowMo = nil
+      else
+        slow = true
+      end
+    end
+  end
+  if ft and ((ft <= 2 and not slow) or ft >= 250) then ft = nil end
   local paused = gms == 0  -- (the game's timer stands still in the pause menu: nothing to judge by)
   if gms and (gms <= 2 or gms >= 250) then gms = nil end
   -- the frames the game drew since the last tick
   local frames = 1
-  if ft and gms then
+  local fc = try("MISC::GET_FRAME_COUNT")
+  local drawn = type(fc) == "number" and type(S.lastFc) == "number" and fc > S.lastFc and fc - S.lastFc or nil
+  S.lastFc = fc
+  if ft and gms and not slow then
     frames = math.max(1, math.floor(gms / ft + 0.5))
-  elseif ft and type(gt) ~= "number" then
-    local fc = try("MISC::GET_FRAME_COUNT")
-    if type(fc) == "number" and type(S.lastFc) == "number" and fc > S.lastFc then frames = fc - S.lastFc end
-    S.lastFc = fc
+  elseif ft and (slow or type(gt) ~= "number") then  -- (in slow motion the timer's whole milliseconds are too rough)
+    frames = drawn or 1
   end
   local gap = frames > 6
   -- what the frame time makes of this tick
@@ -3006,7 +3064,7 @@ local function frameClock(now)
   -- away as too long and the frame time is one frame's: one of two seconds drops the exact clock for the next 240
   -- ticks. In his recording of 9:03 PM it was dropped for the first eleven seconds of a drive, though it kept time to
   -- half a percent, and the blends were timed by steps of 16 and 31 ms)
-  if not paused and not gap and step <= 100 then
+  if not paused and not gap and step <= 100 and not slow then
     local w = S.clockSums
     w.n, w.ticks = w.n + 1, w.ticks + step
     if ft then w.ft, w.ftN, w.ftT = w.ft + ft * frames, w.ftN + 1, (w.ftT or 0) + step end
@@ -3034,12 +3092,17 @@ local function frameClock(now)
     end
   end
   local ms = not gap and (S.clockBy == 1 and byFt or (S.clockBy == 2 and gms)) or step
-  if math.abs(ms - step) > 24 then ms = step end
-  ms = clamp(ms, 1, 250)
+  if slow then
+    ms = clamp(ft * math.min(frames, 6), 0.05, 250)  -- (the game's time, whichever clock is in use otherwise)
+  else
+    if math.abs(ms - step) > 24 then ms = step end
+    ms = clamp(ms, 1, 250)
+  end
   S.clock = (S.clock or now) + ms
   if not gap then
     local one = ms / frames
-    S.frameMs = clamp(S.frameMs + (clamp(one, S.frameMs * 0.85, S.frameMs * 1.15) - S.frameMs) * 0.2, 5, 60)
+    S.frameMs = clamp(S.frameMs + (clamp(one, S.frameMs * 0.85, S.frameMs * 1.15) - S.frameMs) * 0.2,
+      S.slowMo and 1 or 5, 60)
     -- (and the longest of the last half dozen frames, for a change of camera kind: HAND.len)
     S.frameSlow = math.max(S.frameMs, math.min(one, S.frameMs * 1.6), (S.frameSlow or 0) - S.frameMs * 0.1)
   end

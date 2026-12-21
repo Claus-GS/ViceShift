@@ -157,6 +157,61 @@ test("a hitch doesn't cost the exact clock: a tick of over a tenth of a second i
   ok(not g.w.logged("doesn't keep time here"), "the game's frame time is kept to")
 end)
 
+test("in slow motion the camera keeps to the game's time: its blends aren't cut short, the view turns as evenly",
+  function()
+  -- (his log of Dec 21, 1:16 AM, at a crash: "the game's frame time doesn't keep time here: the camera goes by
+  -- ViceHook's clock"; his word: "when you crash and the screen goes like slow mo ... if it's not too choppy". A
+  -- frame time of under 2 ms was thrown away, the clock ran ten times too fast for the game's blends, and each was
+  -- cut off a tenth of the way through: the view's turning stepped by 170 to 320 degrees a second from frame to frame)
+  for _, c in ipairs({{0.1, 0, 24}, {0.3, 0.1, 24}, {0.1, 0.25, 24}, {0.2, 0, 33}}) do
+    fake.reset()
+    local g = C.world(H, {seed = 7919, frame = c[3], miss = c[2],
+      config = H.with({drift_cam = true, cam_debug = true})})
+    fake.enter(g.car)
+    g.st.steady = true
+    local how = C.bends(15, 30, 3, 25)
+    local last, ssq, n, ssq0, n0 = nil, 0, 0, 0, 0
+    for i = 1, 1300 do
+      g.slow = (i > 600 and i <= 900) and c[1] or nil
+      g.frame(how)
+      local s, p = g.seen[#g.seen], g.seen[#g.seen - 1]
+      if s and p and i > 300 and s.t > p.t then
+        local rate = ((s.yaw - p.yaw + 180) % 360 - 180) / (s.t - p.t) * 1000  -- in the game's time
+        if last then
+          local d = rate - last
+          if i > 600 and i <= 900 then ssq, n = ssq + d * d, n + 1 else ssq0, n0 = ssq0 + d * d, n0 + 1 end
+        end
+        last = rate
+      end
+    end
+    local slow, usual = math.sqrt(ssq / n), math.sqrt(ssq0 / n0)
+    local what = string.format("at %.0f %% speed, %.0f %% of frames missed, frames of %d ms", c[1] * 100, c[2] * 100,
+      c[3])
+    ok(slow < usual * 1.5 + 2, string.format("%s: steps of %.1f deg/s in slow motion for %.1f otherwise", what, slow,
+      usual))
+    ok(not g.w.logged("doesn't keep time here"), what .. ": the game's frame time is kept to")
+    ok(g.w.logged("slow motion: the game's time at"), what .. ": seen, and said with cam_debug")
+    ok(g.w.logged("slow motion over"), what .. ": and its end")
+  end
+end)
+
+test("ordinary driving is never taken for slow motion: missed frames, a high frame rate, hitches", function()
+  for _, c in ipairs({{24, 0.33}, {7, 0.1}, {3.3, 0}, {40, 0.2}}) do
+    fake.reset()
+    local g = C.world(H, {seed = 4242, frame = c[1], miss = c[2],
+      config = H.with({drift_cam = true, cam_debug = true})})
+    fake.enter(g.car)
+    g.st.steady = true
+    local how = C.spins(true)
+    for i = 1, 1500 do
+      if i % 300 == 150 then g.hitch = {real = 180, game = 66} end
+      if i % 300 == 250 then g.hitch = {real = 2000, game = 66} end
+      g.frame(how)
+    end
+    ok(not g.w.logged("slow motion"), string.format("frames of %.1f ms, %.0f %% missed", c[1], c[2] * 100))
+  end
+end)
+
 test("once the game's frame time has kept time it is trusted for good: a bad stretch later doesn't drop it", function()
   -- (his recording of Dec 20, 9:23 PM: after the menu the camera went by ViceHook's clock for 240 ticks of driving in
   -- which the frame time was right to half a percent)

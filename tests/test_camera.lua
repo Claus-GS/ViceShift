@@ -497,16 +497,18 @@ test("above a crawl the swing goes on whatever the car does: a drift never start
   w.step(60 * 2, 1)  -- up to speed, driving straight
   local before = w.st.interps or 0
   w.st.travel = {x = 0, y = 1}
-  w.st.fwd = {x = -math.sin(math.rad(1)), y = math.cos(math.rad(1))}  -- the nose a degree out: a tenth of one to go
+  w.st.fwd = {x = -math.sin(math.rad(3)), y = math.cos(math.rad(3))}  -- a slight slide: within the dead point
   w.step(30, 1)
-  eq(w.st.interps or 0, before, "a nose a degree out moves no camera")
+  eq(w.st.interps or 0, before, "a slight slide moves no camera")
   w.st.travel = {x = -math.sin(math.rad(15)), y = math.cos(math.rad(15))}  -- a slide, the car's way turning with it
   w.st.fwd = {x = -math.sin(math.rad(40)), y = math.cos(math.rad(40))}
   w.step(30, 1)
   ok((w.st.interps or 0) > before, "the camera swings with a slide")
 end)
 
-test("driving backwards the camera turns round to look where the car goes, and back when it drives forwards", function()
+test("driving backwards the camera stays behind the nose: no turning round by itself; R3 looks behind", function()
+  -- (his word, Dec 21, 1:32 AM: "when you crash and like you reverse, it does some kind of twitch": the cut to the
+  -- reversing view, then a camera carried by the rocking body)
   local w = H.sim({config = CAM})
   fake.enter(w.car)
   w.step(30, 0)
@@ -516,18 +518,16 @@ test("driving backwards the camera turns round to look where the car goes, and b
   drive(-4, 10)
   ok(math.abs(w.st.yawOf() - 90) < 3, "not at once: " .. w.st.yawOf())
   drive(-4, 50)
-  ok(math.abs(w.st.yawOf() + 90) < 3, "reversing: in front of the car, looking back the way it goes: " .. w.st.yawOf())
-  local cuts = w.st.cuts or 0
-  ok(cuts >= 1, "a cut, not a blend through the car")
+  ok(math.abs(w.st.yawOf() - 90) < 3, "reversing: still behind the nose: " .. w.st.yawOf())
+  eq(w.st.cuts or 0, 0, "and no cut")
   fake.pad_state.rs = true
   w.step(2, 0)
-  ok(math.abs(w.st.yawOf() - 90) < 3, "R3 then looks the other way: " .. w.st.yawOf())
+  ok(math.abs(w.st.yawOf() + 90) < 3, "R3 looks behind, the way it goes: " .. w.st.yawOf())
   fake.pad_state.rs = false
   w.step(2, 0)
   drive(0, 60)
-  ok(math.abs(w.st.yawOf() + 90) < 3, "stopped, it stays turned round")
   drive(4, 30)
-  ok(math.abs(w.st.yawOf() - 90) < 3, "driving forwards, behind the car again: " .. w.st.yawOf())
+  ok(math.abs(w.st.yawOf() - 90) < 3, "driving forwards, behind the car: " .. w.st.yawOf())
 end)
 
 test("a fast spin through backwards doesn't turn the camera round", function()
@@ -633,17 +633,18 @@ test("the camera holds still while the car swivels, up to a dead point; past it,
     end
     return ((w.st.yawOf() - 90) + 180) % 360 - 180, w.st.interps or 0
   end
-  -- (on a straight the aim moves a tenth of a slide, 4 degrees of 40; a slide is one from 6 degrees on, and what
-  -- the aim moved until then, half a degree, is all the camera moves)
-  for _, deg in ipairs({12, -25, 40}) do
+  for _, deg in ipairs({3, -5, 12, 40}) do  -- (on a straight the aim moves a tenth of a slide: 4 degrees of 40)
     local v = view(deg, 0)
-    ok(math.abs(v) < 1, string.format("sliding %d degrees on a straight the camera hasn't moved: %.1f", deg, v))
+    ok(math.abs(v) < 0.2, string.format("sliding %d degrees on a straight the camera hasn't moved: %.1f", deg, v))
   end
-  -- (not sliding, nothing is held: "when you're driving straight and you're not drifting, it feels a little weird")
-  local v = view(0, 5)
-  ok(math.abs(v - 5) < 0.3, string.format("the car's way 5 degrees round, no slide: the camera goes with it: %.1f", v))
+  local v = view(12, 5)
+  ok(math.abs(v) < 0.2, string.format("nor with the car's way 5 degrees round, sliding 12: %.1f", v))
+  -- (going straight again a little off, it goes back behind the car: "when you're driving straight and you're not
+  -- drifting, it feels a little weird ... maybe not centering at low speeds or like the direction")
+  v = view(0, 5)
+  ok(math.abs(v - 5) < 0.3, string.format("the car's way 5 degrees round, straight on: behind the car again: %.1f", v))
   v = view(4, 3)
-  ok(math.abs(v - 3.4) < 0.5, string.format("nor with the nose 4 degrees out: behind the car's way: %.1f", v))
+  ok(math.abs(v - 3.4) < 0.5, string.format("and with the nose 4 degrees out: behind the car's way: %.1f", v))
   -- (past the dead point there is no zone the swing is dead in, however little the car slides: "I still kind of
   -- feel that dead zone in the center")
   for _, deg in ipairs({3, -4, 20, -40}) do  -- cam_swing 0.9: a tenth of the slide off the travel
@@ -701,9 +702,12 @@ test("in the middle of a slide the camera doesn't come to rest: the dead point i
   ok(moved > 4, string.format("the camera goes with it at once, by all 5 degrees: %.2f", moved))
   go(45, 45, 60 * 3)  -- the slide over, straight on
   rest = w.st.yawOf()
-  go(49, 49, 60 * 2)  -- 4 degrees round, not sliding: nothing is held
+  go(49, 49, 30)  -- 4 degrees round: within the dead point again
+  moved = math.abs(((w.st.yawOf() - rest) + 180) % 360 - 180)
+  ok(moved < 0.3, string.format("straight again it is at rest, and holds: moved %.2f", moved))
+  go(49, 49, 60 * 3)  -- and straight on that way: back behind the car
   moved = ((w.st.yawOf() - rest) + 180) % 360 - 180
-  ok(math.abs(moved - 4) < 0.3, string.format("straight again it goes with the car's way: moved %.2f", moved))
+  ok(math.abs(moved - 4) < 0.3, string.format("going straight on it goes back behind the car: moved %.2f", moved))
   go(49, 61, 30)  -- a new slide begins
   rest = w.st.yawOf()
   go(54, 66, 60 * 2)  -- and the car's way comes 5 degrees round: within the dead point
@@ -711,24 +715,35 @@ test("in the middle of a slide the camera doesn't come to rest: the dead point i
   ok(moved < 0.3, string.format("and a new slide is held for again: moved %.2f", moved))
 end)
 
-test("round a bend without sliding the camera stays behind the car: the dead point is for slides only", function()
-  -- (his word, Dec 21, 1:13 AM: "when you're driving straight and you're not drifting, it feels a little weird ...
-  -- maybe not centering at low speeds or like the direction")
+test("a small turn of the wheel moves no camera; straight again a little off, the camera goes back behind the car",
+  function()
+  -- (his words, Dec 21: 1:13 AM "maybe not centering at low speeds or like the direction": it stayed up to 8 degrees
+  -- off for good; 1:33 AM, with nothing held outside a slide: "significantly" twitchier "since the last changes")
   for _, speed in ipairs({6, 15, 30}) do
     fake.reset()
     local w = H.sim({config = H.with({drift_cam = true})})
     fake.enter(w.car)
     w.step(60 * 2, 1)
-    local worst = 0
-    for i = 1, 60 * 5 do  -- a bend of 6 degrees a second, the nose where the car goes
-      local a = math.rad(90 + i * 0.1)
-      w.st.travel = {x = math.cos(a), y = math.sin(a)}
-      w.st.fwd = {x = math.cos(a), y = math.sin(a)}
-      w.st.speed = speed
-      w.step(1, 1)
-      if i > 60 then worst = math.max(worst, math.abs(((90 + i * 0.1 - w.st.yawOf()) + 180) % 360 - 180)) end
+    local function go(deg, frames)
+      local a = math.rad(90 + deg)
+      for _ = 1, frames do
+        w.st.travel = {x = math.cos(a), y = math.sin(a)}
+        w.st.fwd = {x = math.cos(a), y = math.sin(a)}
+        w.st.speed = speed
+        w.step(1, 1)
+      end
     end
-    ok(worst < 3.5, string.format("at %d m/s never more than a chase camera's lag behind the nose: %.1f", speed, worst))
+    go(0, 60)
+    local before = w.st.interps or 0
+    for i = 1, 120 do go(2.5 * math.sin(i / 10), 1) end  -- the wheel a little to and fro: 2.5 degrees each way
+    eq(w.st.interps or 0, before, "at " .. speed .. " m/s a wobble moves no camera")
+    go(0, 90)
+    go(5, 20)  -- a slight bend: 5 degrees round, then straight on
+    local off = math.abs(((95 - w.st.yawOf()) + 180) % 360 - 180)
+    ok(off > 4, string.format("at %d m/s the camera holds at first: %.1f degrees off", speed, off))
+    go(5, 60 * 2)
+    off = math.abs(((95 - w.st.yawOf()) + 180) % 360 - 180)
+    ok(off < 0.5, string.format("at %d m/s two seconds on it is behind the car again: %.1f degrees off", speed, off))
   end
 end)
 

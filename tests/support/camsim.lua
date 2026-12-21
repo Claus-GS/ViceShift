@@ -118,6 +118,12 @@ function C.world(H, opts)
     if g.hitch then
       ft, g.lag, g.hitch = g.hitch.game, (g.lag or 0) + g.hitch.real - g.hitch.game, nil
     end
+    -- g.slow = 0.1: slow motion. The frame takes as long as ever, the game's time (its frame time, its timer, its
+    -- blends and the car) goes on by that share of it
+    if g.slow then
+      g.lag = (g.lag or 0) + ft * (1 - g.slow)
+      ft = ft * g.slow
+    end
     g.T, g.lastFt, g.frames = g.T + ft, ft, g.frames + 1
     if drive then drive(g, ft / 1000) end
     fake.game_time = not opts.noTimer and math.floor(g.T) or nil

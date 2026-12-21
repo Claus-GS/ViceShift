@@ -309,12 +309,35 @@ before (about 8.5 a second: each turns the view at one speed, so fewer of them m
 look would need the game's own easing of a blend, the last two arguments of SET_CAM_ACTIVE_WITH_INTERP, never
 tried with anything but 0, 0. Not yet confirmed in the game.
 
-**The dead point is for slides only** (his word, Dec 21, 1:13 AM: "when you're driving straight and you're not
-drifting, it feels a little weird ... maybe not centering at low speeds or like the direction"). The aim is nine
-tenths the car's way (`cam_swing`), so what the dead point held against in ordinary driving was the road's turning:
-the camera stood up to 8 degrees off behind the car through every bend, then caught up. Now `HAND.dead` holds only
-from where a slide begins (6 degrees, counted for less under 12 m/s, where a tight turn takes the car's middle off
-its nose with nothing sliding); a slide that ends short of the dead point lets the camera back the same soft way.
+**The dead point re-centres** (his words, Dec 21: 1:13 AM "when you're driving straight and you're not drifting,
+it feels a little weird ... maybe not centering at low speeds or like the direction"). The aim is nine tenths the
+car's way (`cam_swing`), so after a bend of under 8 degrees the camera rested that far off behind the car for good.
+For twenty minutes (1:24 to 1:45 AM) the hold was for slides only: the camera then went with every small turn of
+the wheel again, about eleven blends a second, and he found it "significantly" twitchier. So the hold is for
+everything again, and `HAND.dead` re-centres: at rest more than a degree off, the car settled and the aim steady
+within a degree for 0.7 s, the camera goes behind the car over the same 0.8 s ease.
+
+**Slow motion** (a crash). The game's frame time and timer go at a share of real time then, and so do its blends.
+A frame time of under 2 ms was thrown away as none, the clock fell back on `vh.ticks()`, real time, and at a tenth
+speed every blend was handed over a tenth of the way through: in the stand-in the view's turning stepped by 170 to
+320 degrees a second from frame to frame (2 to 5 otherwise); his log at a crash said "the game's frame time doesn't
+keep time here". `frameClock` now sees slow motion on the tick (frame time and timer step both under 0.45 of the
+tick, or under 0.55 over six ticks for high frame rates), keeps to the game's time through it (frames counted by
+the game's frame counter, the timer's whole milliseconds being too rough), takes `S.frameMs` down to the game-time
+frame and back, and stays in that state until the timer has kept up with real time for three ticks. Stand-in: 1 to
+7 degrees a second in slow motion at 5 to 40 % speed with up to a quarter of the frames missed. Still rough: game
+frames of under a millisecond (a tenth speed at 144 fps), a blend's length being whole milliseconds. With
+`cam_debug` the log says when slow motion begins and ends. Not yet confirmed in the game: whether the game's timer
+and blends do slow down together is taken from that one log line.
+
+**The slope is not forgotten on a long frame at speed.** `gradeTick` took a step of over 5 m for the car having
+been put somewhere else and forgot the slope; at 60 m/s a frame of a tenth of a second is 6 m, and the camera rose
+or fell by all the road's rise at once (0.9 m in half a second in his recording of 1:26 AM; his "when you pass a
+big vehicle" may be traffic loading). The mark is now 5 m plus a second of the car's speed.
+
+**No reversing view** (`HAND.AUTO_BACK = false`, put in on his PC at 1:34 AM at his word: "when you crash and like
+you reverse, it does some kind of twitch"): the cut to the reversing view, then a rigid camera nodding with the
+rocking body. Reversing, the camera stays behind the nose; R3 looks behind.
 
 **The handbrake carries a slide on** (`HAND.hbCarry`; his word, 1:11 AM: "like the real car with the handbrake only
 engages kind of like the rear tires ... I just wanted to help it extend the drift"). The game has no native for
