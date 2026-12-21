@@ -113,13 +113,19 @@ function C.world(H, opts)
   function g.frame(drive, throttle)
     local ft = g.ft * (1 + (rnd() * 2 - 1) * g.jitter) * (1 + (opts.wander or 0) * math.sin(g.T / 700))
     if rnd() < g.skip then ft = ft * 2 end
+    -- g.hitch = {real = ms, game = ms}: the next frame takes REAL ms, of which the game's frame time and timer show
+    -- only GAME (the game caps a long frame's time)
+    if g.hitch then
+      ft, g.lag, g.hitch = g.hitch.game, (g.lag or 0) + g.hitch.real - g.hitch.game, nil
+    end
     g.T, g.lastFt, g.frames = g.T + ft, ft, g.frames + 1
     if drive then drive(g, ft / 1000) end
     fake.game_time = not opts.noTimer and math.floor(g.T) or nil
     if (opts.miss or 0) > 0 and rnd() < opts.miss then
       g.missed, g.missedAll = (g.missed or 0) + 1, (g.missedAll or 0) + 1  -- drawn without the mod being run
     else
-      local now = g.quantum > 0 and math.floor(math.floor(g.T / g.quantum) * g.quantum) or math.floor(g.T + 0.5)
+      local real = g.T + (g.lag or 0)
+      local now = g.quantum > 0 and math.floor(math.floor(real / g.quantum) * g.quantum) or math.floor(real + 0.5)
       fake.frame_ms = math.max(0, now - fake.now)
       local pad = fake.pad_state or {}
       pad.rt, pad.lt = throttle or 0.6, 0

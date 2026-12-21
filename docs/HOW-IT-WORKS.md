@@ -216,11 +216,22 @@ His word an hour later (7:55 PM), on that: "still a little twitchy on the starts
 no change of kind and no missed frame at its four slides. At the worst start (5 m/s, the nose turning 90 to 125
 degrees a second) the swing's speed rose smoothly from 23 to 77 degrees a second in 0.3 s, and the view went 20,
 42, 80 in two jumps: each blend turns the view at one speed, and above 30 degrees a second blends are at their
-full length (these were 170 and 190 ms). So a blend is now only as long as the swing's own speed stays within 8
-degrees a second of what it is (`HAND.STEP`; never under three frames, and long again once the swing turns
-steadily): the view gathers speed in steps of 10 to 19 where it took 30 to 37 (the stand-in, that start, no frames
-missed; with one frame in ten missed it is no better and no worse, more blends meaning more ends that can fall on
-a missed frame). Three frames set the floor: at 180 degrees a second squared that is 12 a blend.
+full length (these were 170 and 190 ms). **Tried and taken out again:** blends only as long as the swing's own
+speed stayed within 8 degrees a second (never under three frames). In the stand-in the start's biggest step went
+from 37 to 19; in the game (8:09 PM) he found it "way twitchier", "everywhere". That verdict isn't clean (the
+clock, below, was wrong in the same drives), but more blends mean more ends, and every end that falls on a frame
+the mod isn't run on is a stand-still: don't shorten blends while the view turns fast without a recording that
+says so. The two jumps at a hard start are still there.
+
+**The clock after a hitch** (found in his recording of 9:03 PM). The camera went by ViceHook's clock, in steps of
+16 and 31 ms, for the first eleven seconds of that drive, and for a third to a half of the two recordings before
+it, though the game's frame time kept time to within 0.7 % all along: blends timed wrong and a usual frame of 29 ms
+where it was 25 ("twitchy everywhere"; none of it in the recordings he called super smooth). The check that
+compares the game's frame time with ViceHook's clock over 240 ticks counted a hitch in: for a long frame the game
+shows only a capped frame time and timer step, so half a second of hitches in a window looked like a clock running
+8 % slow, and the exact clock was dropped for the next 240 ticks. A tick of over a tenth of a second isn't judged
+by any more. In the stand-in, with a hitch of two seconds every 200 frames, the view in a steady circle stepped by
+16.5 degrees a second from frame to frame (rms) on the fallback clock and by 6.3 with the exact one kept.
 
 In the stand-in (a slow corner, a straight, a kick into a drift, the drift's end; six runs each) the view's
 turning steps from frame to frame by 1.7, 3.2 and 5.0 degrees a second (rms) with 0, 10 and 25 % of frames

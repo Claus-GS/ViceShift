@@ -605,7 +605,6 @@ local BLEND_MS = 200              -- about how long a blend takes: a whole numbe
 local BLEND_ARC = math.rad(16)    -- and no more of a turn than this in one (a blend is a straight line, not an arc)
 local BLEND_FULL = math.rad(30)   -- blends are that long once the view turns this fast (a second), shorter below
 local NOSE_LAG = 0.1              -- seconds
-HAND.STEP = math.rad(8)           -- a second: and so short that the swing's own speed changes no more than this in one
 local NOSE_ACC_MIN = 0.3          -- rad/s2
 local BLEND_BOW = math.rad(0.3)   -- (a blend between a camera carried with the car and one steady in the world)
 local REST = math.rad(0.1)        -- nearer than this, with the spring still, the camera rests
@@ -1311,20 +1310,6 @@ local function camTick(car, pos, fv, dt, pad, now)
     -- with the nose by 7 degrees and snapped back, in the stand-in).
     if frames > 3 then
       frames = math.min(frames, math.floor(3 + (frames - 3) * clamp((rigid and rr or wr) / BLEND_FULL, 0, 1)))
-    end
-    -- And short while the swing gathers speed or loses it: each blend turns the view at one speed, so a long one there
-    -- ends in a step (a slide's start went from 20 to 42 to 80 degrees a second in blends of 170 and 190 ms, in his
-    -- recording of 7:54 PM). Never under three frames; once the swing turns steadily they are long again.
-    -- (counted up from three frames, to the first length by which the speed has changed more: the swing's speed
-    -- rises and falls, and a long blend that merely ends at the speed it began at would span the whole rise)
-    if frames > 3 and not (rigid or behind or cut) and hand == nil and not soft and S.ring and blendDue() then
-      local most, n = math.min(frames, 24), 3
-      while n < most do
-        local _, v = swingAhead(sw, S.easedAim, raw, ease, k, (n + 1) * S.frameMs / 1000, twRate)
-        if math.abs(v - sw.v) > HAND.STEP then break end
-        n = n + 1
-      end
-      frames = n
     end
     -- A blend from a camera carried round with the car to one steady in the world (or back) bows out by the nose's
     -- turn over a quarter of its length: such a blend is short enough to bow no more than BLEND_BOW, but never
@@ -2619,7 +2604,7 @@ local function tick(now, dt)
 
   -- Vice Bike (a mod of its own for motorbikes, quads and bicycles) runs their gears itself, through this plugin:
   -- while it says it is there, this gearbox leaves them alone and sends the plugin nothing
-  if S.skip or not S.on or (S.twoWheels and now - (S.viceBikeAt or -10000) <= 2000) then
+  if S.skip or not S.on or ((S.twoWheels or S.viceBikeHas) and now - (S.viceBikeAt or -10000) <= 2000) then
     release(car, now)
     S.wantUp, S.wantDown = false, false
     scoreReset()
@@ -2864,7 +2849,11 @@ local function frameClock(now)
   local gap = frames > 6
   -- what the frame time makes of this tick
   local byFt = ft and (frames == 1 and ft or (gms and math.abs(gms - step) <= 24 and gms) or ft * frames)
-  if not paused and not gap then
+  -- (nor by a tick of over a tenth of a second: a hitch, a loading screen or a menu, where the timer's step is thrown
+  -- away as too long and the frame time is one frame's: one of two seconds drops the exact clock for the next 240
+  -- ticks. In his recording of 9:03 PM it was dropped for the first eleven seconds of a drive, though it kept time to
+  -- half a percent, and the blends were timed by steps of 16 and 31 ms)
+  if not paused and not gap and step <= 100 then
     local w = S.clockSums
     w.n, w.ticks = w.n + 1, w.ticks + step
     if ft then w.ft, w.ftN, w.ftT = w.ft + ft * frames, w.ftN + 1, (w.ftT or 0) + step end
@@ -2994,7 +2983,10 @@ vh.on("viceshift:cap_refused", function() S.capRefused = true end)
 -- Vice Bike says it is there (every half second): bikes, quads and bicycles are its own. Answered now and then, so
 -- it knows this gearbox stands aside for them.
 vh.on("vicebike:alive", function(_, v)
-  if type(v) == "table" and v.on == false then S.viceBikeAt = nil return end
+  if type(v) == "table" and v.on == false then S.viceBikeAt, S.viceBikeHas = nil, nil return end
+  -- (has: Vice Bike is running the vehicle the player is on now, whatever this mod takes it for: the game calls
+  -- some motorbikes no bike)
+  S.viceBikeHas = type(v) == "table" and v.has == true
   local now = vh.ticks()
   if not S.viceBikeAt then vh.log(TAG .. ": Vice Bike is there: it has the gears of motorbikes, quads and bicycles") end
   if not S.yieldsAt or now - S.yieldsAt >= 10000 then
