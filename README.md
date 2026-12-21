@@ -28,7 +28,7 @@ the slide, like the chase cams in Assetto Corsa or Forza.
 - The pad taps once at the shift point and throbs on the limiter, so you feel when to shift.
 - Circle and Square (and L1 with the clutch on) are kept from the game while you drive in manual, so they don't flash
   the headlights or open the door. Menus, the phone and the pause menu get them back.
-- The drift camera steps aside while the phone is open, turns round by itself when you reverse, and R3 looks behind.
+- The drift camera steps aside while the phone is open; R3 looks behind and the right stick looks left or right.
 - Every car feels the same: the same gears (6th to 247 km/h) whatever the car's own top speed, and the same drift
   camera, the same height above the road on a low car as on a tall one.
 - Gear panel with a rev bar that shows where the shift point is and flashes shift lights when you reach it (yellow
@@ -112,8 +112,7 @@ Vice Shift: ViceShift.asi 1.4.0 is there, the shift buttons are kept from the ga
 | Right stick, pushed left or right | | Look to that side (drift camera) |
 | R3, held | | Look behind (drift camera) |
 
-Backing up (from a stop, reverse held), the drift camera turns round by itself to look the way you're going, and
-back when you drive forwards. Holding L1 for the game's wheel stands the drift camera aside (unless L1 is your clutch). All of these can be changed in `config.lua`. The headlights stay on your runner's own key (H under VODKA).
+A look flips the view and changes no camera; backing up, hold R3 to see where you're going. Holding L1 for the game's wheel stands the drift camera aside (unless L1 is your clutch). All of these can be changed in `config.lua`. The headlights stay on your runner's own key (H under VODKA).
 
 ## The menu
 
@@ -152,7 +151,7 @@ and the mod still see them.
 The drift camera is never moved while it shows: a camera a script moves every frame makes the game treat every frame
 as a cut, and the picture goes grainy under DLSS. Instead there are two cameras on the car, and the game blends from
 one to the other for each step of the swing. Only in a donut (once the car has come a full round) does the camera
-ride round with the car; it is steady in the world otherwise, so a slide, a spin or a look around changes no camera.
+ride round with the car; it is steady in the world otherwise, so a slide, a spin or a look (a flip of the same view) changes no camera.
 A third, spare camera makes that change, over three frames, so that it is no cut either. As a slide begins the camera
 holds still while the car swivels in the picture, up to 8 degrees, and only then follows.
 

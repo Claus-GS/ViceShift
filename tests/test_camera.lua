@@ -272,6 +272,30 @@ test("cam_debug writes two minutes of the camera and the car to camdebug-<car>.c
   ok(n > 500, "rows: " .. n)
 end)
 
+test("cam_debug keeps the last two minutes driven; after the first two it writes only with the car standing", function()
+  -- (Dec 21, 1:47 AM: what he asked about had been driven after the record of the first two minutes was full)
+  local w = H.sim({config = H.with({drift_cam = true, cam_debug = true})})
+  fake.enter(w.car)
+  local function rows()
+    local first, last, n
+    for line in (fake.files["camdebug-banshee.csv"] or ""):gmatch("[^\n]+") do
+      local ms = tonumber(line:match("^(%d+),"))
+      if ms then first, last, n = first or ms, ms, (n or 0) + 1 end
+    end
+    return first, last, n
+  end
+  for _ = 1, 60 * 200 do w.st.speed = 20 w.step(1, 0) end  -- 200 seconds without a stop
+  local _, last = rows()
+  ok(last > 110000 and last < 125000, "at speed nothing is written past the first two minutes: " .. tostring(last))
+  for _ = 1, 60 * 4 do w.st.speed = 0 w.step(1, 0) end
+  local first, last2 = rows()
+  ok(last2 > 185000, "standing, the file is written: up to " .. tostring(last2))
+  ok(first > last2 - 125000 and first < last2 - 55000, "and holds the last minute or two, not the first: from " ..
+    tostring(first))
+  local writes = w.count("camdebug-banshee.csv written")
+  ok(writes >= 12 and writes <= 15, "twelve writes in the first two minutes and one or two standing: " .. writes)
+end)
+
 test("a new camera that doesn't show for its first frames isn't taken for a cutscene", function()
   local w = H.sim({config = CAM})
   local madeAt, frame = {}, 0
@@ -915,4 +939,62 @@ test("a game that never says its own camera shows delays the drift camera once o
   fake.enter(w.car)
   w.step(12, 1)
   eq(w.starts(), 2, "made at once the second time")
+end)
+
+test("a look is a flip of the view: no camera changes kind, and let go the view is back where it had got to", function()
+  -- (his word, Dec 21, 1:51 AM: "there's no switches from the camera even when you look in reverse ... We need to
+  -- flip views. We need to no switches at any point." A look used to go over to a camera rigid on the car and back.)
+  local w = H.sim({config = H.with({drift_cam = true, cam_debug = true})})
+  fake.enter(w.car)
+  local function near(a, b) return math.abs(((a - b) + 180) % 360 - 180) end
+  local carried = 0
+  local function steps(n)
+    for _ = 1, n do
+      w.st.speed = 15
+      w.step(1, 0)
+      if w.st.camRel[w.st.active] ~= false then carried = carried + 1 end
+    end
+  end
+  local swung = heldSlide(w, 15, 30)  -- a steady slide: the view is swung out, off the nose
+  ok(near(swung, 120) > 10, "in a slide the view is off the nose: " .. swung)
+  local interps = w.st.interps or 0
+  fake.pad_state.rs = true
+  steps(2)
+  ok(near(w.st.yawOf(), swung + 180) < 3, "R3: the view the other way round at once: " .. w.st.yawOf())
+  steps(40)
+  ok(near(w.st.yawOf(), swung + 180) < 3, "and stays while held: " .. w.st.yawOf())
+  fake.pad_state.rs = false
+  steps(2)
+  ok(near(w.st.yawOf(), swung) < 3, "let go: back where the view was, swung out as before: " .. w.st.yawOf())
+  fake.pad_state.rx = 1
+  steps(2)
+  ok(near(w.st.yawOf(), swung - 90) < 3 or near(w.st.yawOf(), swung + 90) < 3, "a side look: " .. w.st.yawOf())
+  steps(40)
+  fake.pad_state.rx = 0
+  steps(2)
+  ok(near(w.st.yawOf(), swung) < 3, "and back: " .. w.st.yawOf())
+  eq(w.st.cuts, 4, "four cuts: there and back, twice")
+  eq(carried, 0, "no camera was carried rigid on the car at any moment")
+  ok((w.st.interps or 0) - interps <= 2, "nor did the view blend about while held: " .. ((w.st.interps or 0) - interps))
+  w.st.speed = 0
+  w.step(60, 0)
+  ok(not w.logged("cam change"), "and the log has no change of camera kind")
+end)
+
+test("a look in a slide that goes on turning follows the view, and the swing never stops for it", function()
+  local w = H.sim({config = CAM})
+  fake.enter(w.car)
+  local function near(a, b) return math.abs(((a - b) + 180) % 360 - 180) end
+  heldSlide(w, 15, 10)
+  fake.pad_state.rs = true
+  w.step(2, 0)
+  heldSlide(w, 15, 35)  -- the slide deepens while he looks back
+  local held = w.st.yawOf()
+  fake.pad_state.rs = false
+  w.step(2, 0)
+  ok(near(w.st.yawOf(), held + 180) < 3, "let go: just the other way round from the look, no catching up: " ..
+    w.st.yawOf() .. " after " .. held)
+  local settled = heldSlide(w, 15, 35)
+  ok(near(settled, w.st.yawOf()) < 1 and near(settled, held + 180) < 3,
+    "and it was where the swing belongs: " .. settled)
 end)

@@ -352,6 +352,38 @@ backwards where you just click and it's back"). The right stick pushed past 0.6 
 degrees from the nose, `HAND.SIDE`), with a cut there, a cut to the other side on a flick, and a cut back once the
 stick is under 0.35; R3 looking behind wins over it. The gradual look above is gone with it (`S.lookAt` stays 0).
 
+**A look is a flip of the view** (his word, Dec 21, 1:51 AM: "the default cam view that comes with the game ...
+there's no switches from the camera even when you look in reverse ... We need to flip views. We need to no switches at
+any point"). Till then a look cut to a camera carried rigid on the car (the car's kind) and cut back: two changes of
+kind a look (his log had 26 changes in five minutes, most of them looks), a view that nodded with the body, and on
+letting go the swing started again from behind the nose. Now the look is an angle (`snap`: 180 or 90 degrees) added
+to where the camera looks from, after everything else: the swing, the hold and the camera's kind go on as in
+driving. The cut there and the cut back are between the ring's own two cameras, in the kind that shows; while a look
+is held no change of kind is started (`rigid = kind`). After a cut the camera the view left isn't used for
+`HAND.CUT_REST` frames, and the ring forgets that there was a blend between the two (`R.yaw[from]`), so nothing
+that asks how fast the last blend turned the view sees 180 degrees in a frame. `R.look` is the look the showing
+camera was placed with. The only changes of kind left are into and out of a donut; each `cam change` line in the
+log (with `cam_debug`) says why (`S.kindWhy`).
+
+**No hurrying** (`HAND.behindBy`; his words, 1:43 and 1:45 AM: "on the reverse, there's still a tiny bit of
+twitchiness", "slow turns have twitches"). His recording and the stand-in agree on what is left in slow, tight
+turns in the world's axes: (1) where the mod isn't run on the frame a blend ends on, the view stands for a frame
+(a step of the whole turning speed down and up again); (2) the blend after it made the lost angle up at once,
+turning faster than the swing for its whole length and stepping back after (72, 1, 99 degrees a second with the
+nose at a steady 63, in his recording); (3) each blend has one speed, so where the swing speeds up or slows the
+view does so in steps of the swing's acceleration times a blend's length. (2) is gone: a blend ends where the
+swing will be plus what the view is off the swing by now, less the share taken up meanwhile (all of it within about
+`HAND.OFF_S` = 0.6 s; past `HAND.OFF_MAX` = 12 degrees the rest at once). Only for a camera steady in the world, and
+not while a change of kind is eased (`S.handEase` does the same there). In the stand-in (5 m/s, 60 degrees a
+second, a tenth and a quarter of the frames missed) the frames running over 1.15 times the turn fell from 3.6 and
+8.8 % to 1.4 and 1.9 %; slide starts got a little better too (the worst step 166 to 123 at a hard low-speed start).
+(1) and (3) are as they were: 1.5 to 3.8 % of the frames in such a turn stand still. Nothing in the world's axes
+can help (1) (see *Frames the mod isn't run on*); carrying the camera with the car in slow turns would, at the price
+of a change of kind into and out of every turn, which he ruled out ("no more switches ... throughout any point").
+Shorter blends make (3) smaller and (1) more frequent: he found them twitchier (8:09 PM, Dec 20). Still to find out
+from a recording: whether the frames the mod misses in slow turns come at regular times (then blends could be made
+to end on a frame the mod will be run on).
+
 **The camera on hills.** The camera's place is worked out level in the world. On a hill that is wrong: a recording
 on a 6 to 10 degree slope (Dec 20) showed the camera a metre too high over the road behind a climbing car for as
 long as the climb lasted, and its height swinging between 1.37 and 2.06 m within three seconds while the car turned
@@ -497,7 +529,8 @@ the car (below).
   of the body reaches it.
 - *The gears* (above).
 
-**What the recordings show.** `cam_debug = true` writes two minutes a car to `camdebug-<car>.csv`: the car, the
+**What the recordings show.** `cam_debug = true` writes the last two minutes driven in a car to
+`camdebug-<car>.csv` (every ten seconds for the first two minutes, after that whenever the car stands): the car, the
 camera, the view the game drew, the clock and each blend's start. From six of them (three cars, GTA VI 1.0.2.1 under
 VODKA): the mod runs about once a game frame, about 23 ms (later ones showed the frames it misses); the blend is
 linear; over 219 handovers the view's extra turn
@@ -511,8 +544,9 @@ handover (between the two cameras of the blend under way, as far along as the bl
 from it. Then nothing jumps however early the next blend is asked for, and the frame clock hardly matters. In the
 stand-in it is all but perfect; it is untried in the game, so it is off.
 
-**Looking behind.** R3 held cuts to a camera riding in front of the car, looking back, and cuts back on release (a
-blend between the two would pass through the car). Backing up on purpose does the same until the car drives forwards:
+**Looking behind.** R3 held cuts to the view from in front of the car, looking back, and cuts back on release (a
+blend between the two would pass through the car); see *A look is a flip of the view* above for how. Backing up on
+purpose did the same until Dec 21 (`HAND.AUTO_BACK`, now false):
 within 45 degrees of straight back, between 1 and 11 m/s, turning slower than 1 rad/s, within 2.5 s of a real stop
 (under 1 m/s for a quarter second; a hit passes through 0 far quicker), with the brake / reverse held, for 0.3 s.
 R3 then looks the other way.

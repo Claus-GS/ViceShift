@@ -473,10 +473,12 @@ function HAND.spy(pos, tv)
   end
   S.spyLines = S.spyLines or {}
   if #S.spyLines >= 360 then return end
-  S.spyLines[#S.spyLines + 1] = (string.format("%s: cam change %d (%s, to %s) +%d ms: view %.2f deg, %.2f m off, " ..
-    "%.2f m up; " ..
+  -- (why: the only changes of kind left are into and out of a donut; a look changes none since Dec 21)
+  S.spyLines[#S.spyLines + 1] = (string.format("%s: cam change %d (%s, to %s: %s) +%d ms: view %.2f deg, " ..
+    "%.2f m off, %.2f m up; " ..
     "now/from rendering %s/%s blending %s/%s; nose turns %.0f deg/s, frame %.1f ms", TAG, S.spyN,
-    S.spyOver and "over" or "blend", kind and "car" or "world", math.floor(S.clock - S.spyAt + 0.5), yaw, d, h,
+    S.spyOver and "over" or "blend", kind and "car" or "world", S.kindWhy or "no reason noted",
+    math.floor(S.clock - S.spyAt + 0.5), yaw, d, h,
     flag("CAM::IS_CAM_RENDERING", a), flag("CAM::IS_CAM_RENDERING", f),
     flag("CAM::IS_CAM_INTERPOLATING", a), flag("CAM::IS_CAM_INTERPOLATING", f),
     math.deg(S.noseRate or 0), S.frameMs))
@@ -1018,8 +1020,15 @@ local function blendTick(car, yaw, nose, noseEnd, now, rest, rigid, cut, ms, pos
     try("CAM::SET_CAM_ACTIVE_WITH_INTERP", R.cams[b], R.cams[from], ms, 0, 0)
   end
   R.yaw[b], R.phi[b], R.rel[b], R.off[b], R.att[b] = yaw, wrap(yaw - noseEnd), rel, off, att
-  R.active, R.from = b, from
+  R.active, R.from, R.look = b, from, R.lookNext or 0
   R.startAt, R.dur, R.endAt = S.clock, math.max(ms, 1), cut and S.clock or S.clock + ms
+  if cut then
+    -- (a cut is no blend: nothing turned the view from the one camera to the other, for those who ask how fast the
+    -- last blend turned it; and the camera the view has just left is let be for HAND.CUT_REST frames before the
+    -- next blend moves it)
+    R.yaw[from], R.phi[from] = R.yaw[b], R.phi[b]
+    R.endAt = S.clock + HAND.CUT_REST * S.frameMs
+  end
   R.d, R.h = cfg.cam_distance, camH()
   S.cam = R.cams[b]
   if hand ~= nil and not cut then HAND.ready(car, pos, nose, hand) end
@@ -1054,14 +1063,20 @@ end
 -- roll too), once the car moves at over 5 m/s, to camdebug-<car>.csv in the mod's folder (written every ten seconds),
 -- again for each car got into. For finding where a judder comes from.
 local REC = nil
-local REC_MS = 120000  -- (two minutes: long enough to meet a truck at speed, or a crash, after a reload)
+local REC_MS = 120000  -- (two minutes: long enough to meet a truck at speed, or a crash)
+-- The file holds the last two minutes driven, not the first two after a load (what he asked about at 1:47 AM,
+-- Dec 21, had been driven after the record was full): the lines are kept in two halves of a minute, the older
+-- dropped as the newer fills. Written every ten seconds for the first two minutes; after that only with the car
+-- standing (a file of that size written at speed could cost a frame), so stop for a moment before reading it.
 local function camRecord(now, dt, pos, fx, fy, L, moved, rx, angles)
-  if REC == false or S.speed < 5 and not REC then return end
-  REC = REC or {from = now, writes = 0, file = "camdebug-" .. tostring(S.name or "car"):gsub("[^%w_]", "") .. ".csv",
-    lines = {"ms,dt_ms,speed,slide_deg,rx,want_x,want_y,moved,cam_x,cam_y," ..
+  if S.speed < 5 and not REC then return end
+  REC = REC or {from = now, wrote = now, half = now,
+    file = "camdebug-" .. tostring(S.name or "car"):gsub("[^%w_]", "") .. ".csv",
+    head = "ms,dt_ms,speed,slide_deg,rx,want_x,want_y,moved,cam_x,cam_y," ..
     "final_x,final_y,prop_x,prop_y,nose_deg,target_deg,spring_deg,final_yaw_deg,frame,rot_yaw_deg,rot_pitch_deg," ..
     "final_z,aim_deg,raw_deg,rigid,tv,car_z,cam_z,pitch,roll,ground," ..
-    "clock,frame_ms,game_ms,usual_ms,clock_by,blend_ms,blend_from,rot_z,rot_x"}}
+    "clock,frame_ms,game_ms,usual_ms,clock_by,blend_ms,blend_from,rot_z,rot_x,look", lines = {}}
+  if now - REC.half >= REC_MS / 2 then REC.old, REC.lines, REC.half = REC.lines, {}, now end
   local function rel(c)
     if type(c) ~= "table" then return "," end
     local dxx, dyy = c.x - pos.x, c.y - pos.y
@@ -1091,16 +1106,19 @@ local function camRecord(now, dt, pos, fx, fy, L, moved, rx, angles)
   -- the clock the blends are timed by, the frame's length by the game and by its timer, the usual frame, which
   -- clock is in use; a blend started this tick: its length and how far along the last one was; the view's rotation
   REC.clock = REC.clock or S.clock
-  REC.lines[#REC.lines] = REC.lines[#REC.lines] .. string.format(",%.2f,%s,%s,%.2f,%d,%d,%s,%s,%s",
+  REC.lines[#REC.lines] = REC.lines[#REC.lines] .. string.format(",%.2f,%s,%s,%.2f,%d,%d,%s,%s,%s,%d",
     S.clock - REC.clock, S.frameTime and string.format("%.3f", S.frameTime) or "", S.gameMs or "", S.frameMs,
     S.clockBy, moved and an.ms or 0, moved and string.format("%.3f", S.blendFrom or 0) or "",
-    rt and string.format("%.5f", rot.z) or "", rt and string.format("%.5f", rot.x) or "")
-  local due = math.min(REC_MS, (REC.writes + 1) * 10000)
-  if now - REC.from > due then
-    REC.writes = REC.writes + 1
-    vh.write_file(REC.file, table.concat(REC.lines, "\n") .. "\n")
-    vh.log(TAG .. ": " .. REC.file .. " written (" .. (#REC.lines - 1) .. " ticks)")
-    if due >= REC_MS then REC = false end
+    rt and string.format("%.5f", rot.z) or "", rt and string.format("%.5f", rot.x) or "",
+    math.floor(math.deg(an.look or 0) + 0.5))
+  local early = now - REC.from <= REC_MS + 1000
+  if early or (an.tv or 0) >= 1 then REC.dirty = true end
+  if REC.dirty and now - REC.wrote >= (early and 10000 or 3000) and (early or (an.tv or 0) < 1) then
+    REC.wrote, REC.dirty = now, false
+    local n = #REC.lines + (REC.old and #REC.old or 0)
+    vh.write_file(REC.file, REC.head .. "\n" .. (REC.old and table.concat(REC.old, "\n") .. "\n" or "") ..
+      table.concat(REC.lines, "\n") .. "\n")
+    vh.log(TAG .. ": " .. REC.file .. " written (" .. n .. " ticks)")
   end
 end
 
@@ -1142,6 +1160,25 @@ HAND.SIDE, HAND.SIDE_IN, HAND.SIDE_OUT = math.rad(90), 0.6, 0.35  -- the side lo
 -- No turning round by itself to look where a reversing car goes: his word (Dec 21, 1:32 AM), "when you crash and like
 -- you reverse, it does some kind of twitch" (the cut, then a camera carried by the rocking body). R3 looks behind.
 HAND.AUTO_BACK = false
+HAND.CUT_REST = 2  -- frames after a look's cut before the camera the view left is used again
+-- No hurrying. A blend ends where the swing was expected to be, and the next starts when the mod is next run: so
+-- the view is seldom just where the swing is as a blend starts. It has stood still for a frame where the mod wasn't
+-- run on the frame the blend ended on, or for several after a long frame; and where the nose turned otherwise than
+-- expected, it is a little ahead or behind. Each blend used to make all of that up at once, by turning faster or
+-- slower than the swing for its whole length and then stepping back: in his recording of Dec 21, 1:42 AM, backing
+-- up with the nose turning a steady 63 degrees a second, the view stood for a frame and then ran at 93 to 99 for a
+-- whole blend, "the biggest jerk in the whole reverse" (his words, 1:43 and 1:45 AM: "on the reverse, there's still
+-- a tiny bit of twitchiness", "slow turns have twitches"). Now the view goes on as fast as the swing does, and what
+-- it is off by is taken up little by little, a share of it each blend (all of it within about HAND.OFF_S seconds):
+-- nobody sees a camera two degrees off behind a car, everybody sees it hurry. Past HAND.OFF_MAX the rest is made
+-- up at once, as before. Only for a camera steady in the world; one carried with the car goes on turning with it
+-- through such frames anyway.
+HAND.OFF_S, HAND.OFF_MAX = 0.6, math.rad(12)
+function HAND.behindBy(sw, ms)
+  local R = S.ring
+  local e = clamp(wrap(R.yaw[R.active] - (R.look or 0) - sw.y), -HAND.OFF_MAX, HAND.OFF_MAX)
+  return e * math.exp(-ms / 1000 / HAND.OFF_S)
+end
 HAND.LOOK_RATE = math.rad(200)  -- a second: how fast a look with the right stick goes round
 -- Going straight again with the camera resting a little off behind the car (the aim steady within HAND.DEAD_STRAIGHT
 -- for HAND.DEAD_STILL seconds, the car settled), the camera goes back behind it the same soft way. His words (Dec
@@ -1308,7 +1345,14 @@ local function camTick(car, pos, fv, dt, pad, now)
     local snap = behind and math.pi or (S.side or 0) ~= 0 and S.side * HAND.SIDE or nil
     local cut = snap ~= S.snap
     S.snap = snap
-    behind = snap ~= nil  -- (from here on: a held look of either kind, rigid on the car, the swing waiting)
+    -- A look is a flip of the view, not another camera: the camera that shows goes on as it does in driving (the
+    -- swing, the hold, its kind: steady in the world, or carried with the car in a donut), and the look is an angle
+    -- added to where it looks from, there with a cut and back with a cut to where the view has got to meanwhile. His
+    -- word (Dec 21, 1:51 AM): "the default cam view that comes with the game ... there's no switches from the camera
+    -- even when you look in reverse ... We need to flip views. We need to no switches at any point." (Till then a
+    -- look went over to a camera carried rigid on the car and back: two changes of camera kind a look, and a view
+    -- that nodded with the body on rough ground.)
+    behind = snap ~= nil  -- (from here on: a held look of either kind)
     local sw = S.swing
     -- At drift speeds the aim is eased into the spring (a first-order lag of an eighth of a second), so a swing into,
     -- out of or across a slide starts and ends softly instead of jumping to its full turning speed: smoother to the
@@ -1325,9 +1369,6 @@ local function camTick(car, pos, fv, dt, pad, now)
     if not S.ring or not sw then
       sw = {y = tw, v = 0}
       S.swing = sw
-    elseif behind or cut then
-      sw.y, sw.v = wrap(nose + S.lookAt), S.noseRate or 0  -- meanwhile the swing waits behind the car
-      S.easedAim, S.holdAt = sw.y, nil
     else
       sw.y, sw.v = spring(sw.y, sw.v, tw, k, dt)
     end
@@ -1349,6 +1390,7 @@ local function camTick(car, pos, fv, dt, pad, now)
         S.straightAt = nil
       end
       if rr > wr * 1.25 + HAND.LEAVE or tv > 10 or (S.straightAt and S.clock - S.straightAt >= HAND.STRAIGHT_MS) then
+        S.kindWhy = tv > 10 and "over 10 m/s" or S.straightAt and "going straight again" or "the round is over"
         S.carFrame, S.straightAt = false, nil
       end
     elseif rr < wr * 0.8 - HAND.ENTER and tv < 8 then
@@ -1361,12 +1403,13 @@ local function camTick(car, pos, fv, dt, pad, now)
       S.enterTurn = (S.enterTurn or 0) + (S.noseRate or 0) * dt
       if math.abs(S.enterTurn) >= HAND.ROUND then
         S.carFrame, S.straightAt, S.enterAt, S.enterTurn = true, nil, nil, nil
+        S.kindWhy = "a full round at low speed"
       end
     elseif S.enterAt then
       S.enterGap = S.enterGap or S.clock  -- (a tick or two where the rule doesn't ask for it doesn't start it afresh)
       if S.clock - S.enterGap > 200 or tv >= 8 then S.enterAt, S.enterTurn, S.enterGap = nil, nil, nil end
     end
-    local rigid = behind or S.carFrame == true
+    local rigid = S.carFrame == true
     -- The other kind of camera than the one that shows is wanted. A blend between the two kinds bows by the nose's
     -- turn while it runs (the one camera is carried round, the other isn't), so the change is made where the nose
     -- hardly turns: an ordinary short blend then (SOFT), with nothing to see. The rule above asks for the change early
@@ -1378,7 +1421,9 @@ local function camTick(car, pos, fv, dt, pad, now)
       local R0 = S.ring
       local kind = R0 and R0.rel[R0.active]
       local want = rigid or (R0 and R0.carAxes) or false
-      if R0 and not cut and not behind and want ~= kind then
+      if R0 and (cut or behind) then
+        rigid = kind  -- (no change of kind in a look: it waits until the look is over)
+      elseif R0 and want ~= kind then
         local ahead = HAND.turn(HAND.PREP * S.frameMs)  -- the nose over the frames such a blend takes
         local nr = math.max(math.abs(S.noseRate or 0), ahead and math.abs(ahead) / (HAND.PREP * S.frameMs / 1000) or 0)
         if nr <= HAND.SOFT then
@@ -1424,9 +1469,7 @@ local function camTick(car, pos, fv, dt, pad, now)
     acc = acc - clamp(acc, -NOSE_ACC_MIN, NOSE_ACC_MIN)  -- (less than this is as likely the estimate's own noise)
     local noseEnd = wrap(nose + (S.noseRate or 0) * T + acc * T * (NOSE_LAG + T / 2))
     local aim
-    if behind then
-      aim = wrap(noseEnd + snap)
-    elseif not cut and S.ring and not blendDue() then
+    if not cut and S.ring and not blendDue() then
       aim = sw.y  -- no blend starts this frame: nothing to aim
     else
       aim = swingAhead(sw, S.easedAim, raw, ease, k, ms / 1000, twRate, rx * 2.2 - S.lookAt)
@@ -1455,8 +1498,12 @@ local function camTick(car, pos, fv, dt, pad, now)
         else
           aim = wrap(aim + e.off * (1 - u * u * (3 - 2 * u)) + e.rate * HAND.EASE_MS / 1000 * u * (1 - u) * (1 - u))
         end
+      elseif R0 and not cut and not rigid and not R0.rel[R0.active] and not R0.carAxes and hand == nil and not soft then
+        aim = wrap(aim + HAND.behindBy(sw, ms))
       end
     end
+    if snap then aim = wrap(aim + snap) end
+    if S.ring and (cut or blendDue()) then S.ring.lookNext = snap or 0 end
     local blended = blendTick(car, aim, nose, noseEnd, now, rigid and rr < REST_SPEED * 3 or wr < REST_SPEED,
       rigid, cut, ms, pos, hand)
     ringAxesCheck(pos, nose)
@@ -1469,7 +1516,7 @@ local function camTick(car, pos, fv, dt, pad, now)
     if cfg.cam_debug then
       local o = ringOffset(S.ring.yaw[S.ring.active], nose, S.ring.rel[S.ring.active])
       camRecord(now, dt, pos, fx, fy, {x = o.x * fy - o.y * fx, y = o.x * fx + o.y * fy}, blended, rx,
-        {nose = nose, tw = tw, y = sw.y, aim = aim, raw = raw, rigid = rigid, tv = tv, ms = ms})
+        {nose = nose, tw = tw, y = sw.y, aim = aim, raw = raw, rigid = rigid, tv = tv, ms = ms, look = snap})
     end
     if S.camCheckAt and now > S.camCheckAt then
       S.camCheckAt = nil  -- once: does the game say when this camera shows, and when its own does?

@@ -99,6 +99,16 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   game's frame time has kept time it is trusted for good. Not yet confirmed in the game.
 - **The right stick looks straight left or right** at once, with a cut, the way R3 looks behind, and straight back
   when it is let go: no slow swing round. Not yet confirmed in the game.
+- **A look is a flip of the view, not another camera.** Looking behind or to a side used to go over to a camera
+  fixed on the car and back: two camera changes a look, and a view that nodded with the body on rough ground. Now
+  the camera that shows just looks from the other side, and lets go to exactly where the view had got to (swung
+  out in a drift, not snapped behind the nose). No look changes a camera any more; the only change left is into
+  and out of a donut. Not yet confirmed in the game.
+- **No hurrying in slow turns and in reverse.** When a frame is lost as one camera move hands over to the next,
+  the view stands for a frame. It used to make that up at once by running faster for a whole move and then
+  stepping back, which showed as a twitch in slow, tight turns and when backing up. It now carries on at the
+  right speed and takes the lost angle up little by little. The frame it stands for is still there. Not yet
+  confirmed in the game.
 - **The camera holds still while the car swivels, up to a dead point.** Until its aim has moved 8 degrees from
   where the camera rested, the camera doesn't move: a wobble or the first degrees of a turn or a slide only swivel
   the car in the picture. Past that it goes with the aim and makes up the angle softly, and it comes to rest again
@@ -115,6 +125,9 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   the game.
 - **Reversing no longer turns the camera round by itself.** The cut after a crash felt like a twitch; R3 looks
   behind.
+- `cam_debug` keeps the **last** two minutes driven in `camdebug-<car>.csv` (it used to stop after the first two):
+  written every ten seconds at first, afterwards whenever the car stands. Each camera change in the log says why it
+  happened.
 - **Fewer camera changes.** The camera is carried round with the car only in a donut (once the nose has come a
   full round in one go), no longer in every quick turn or low-speed weave: a slide's start, a spin, a U-turn and
   looking around change no camera.

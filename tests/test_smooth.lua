@@ -529,3 +529,37 @@ test("weaving at low speed the camera stays steady in the world: it doesn't chan
     eq(changes, 0, name .. ": changes of kind")
   end
 end)
+
+test("after a frame the view stood still on, it doesn't hurry: what it lost is made up little by little", function()
+  -- (his recording of Dec 21, 1:42 AM, backing up with the nose turning a steady 63 degrees a second: the view stood
+  -- for a frame, then ran at 93 to 99 for a whole blend. In a slow circle steady in the world's axes, with a tenth
+  -- and a quarter of the frames missed, 3.6 % and 8.8 % of the frames ran over 1.15 times the turn before.)
+  for _, c in ipairs({{0.1, 2.5}, {0.25, 4}}) do
+    local fast, n, off = 0, 0, 0
+    for seed = 1, 4 do
+      fake.reset()
+      local g = C.world(H, {miss = c[1], seed = seed * 7919,
+        config = H.with({drift_cam = true, cam_ride_with_car = false})})
+      fake.enter(g.car)
+      g.st.steady = true
+      local how = C.circle(4.77, 5, 0)  -- 60 degrees a second
+      for i = 1, 1500 do
+        g.frame(how)
+        local s, p = g.seen[#g.seen], g.seen[#g.seen - 1]
+        if s and p and i > 300 then
+          local rate = ((s.yaw - p.yaw + 180) % 360 - 180) / (s.t - p.t) * 1000
+          n = n + 1
+          if rate > 60 * 1.15 then fast = fast + 1 end
+        end
+      end
+      -- and the view is never left far off: behind the nose by the swing's own lag (24 degrees at this turn), and
+      -- by no more than a few degrees on top
+      local s = g.seen[#g.seen]
+      local nose = math.deg(math.atan(g.st.fwd.y, g.st.fwd.x))
+      off = math.max(off, math.abs(((nose - s.yaw) + 180) % 360 - 180))
+    end
+    ok(fast / n * 100 < c[2], string.format("with %.0f %% of the frames missed: %.1f %% of the frames over " ..
+      "1.15 times the turn (under %.1f)", c[1] * 100, fast / n * 100, c[2]))
+    ok(off > 15 and off < 34, "the view stays with the swing: " .. off .. " degrees behind the nose")
+  end
+end)
