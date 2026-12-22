@@ -608,10 +608,10 @@ end
 -- The direction the camera looks along follows a critically damped spring (stiffness cam_lag) towards the slide; each
 -- blend aims where that spring will be when the blend ends (its exact solution, which never overshoots), and the next
 -- blend starts on the frame this one ends on, so they run on into each other with no pause and no jump.
-local BLEND_MS = 200              -- about how long a blend takes: a whole number of the game's frames near this
-local BLEND_ARC = math.rad(16)    -- and no more of a turn than this in one (a blend is a straight line, not an arc)
-local BLEND_FULL = math.rad(30)   -- blends are that long once the view turns this fast (a second), shorter below
-local NOSE_LAG = 0.1              -- seconds
+HAND.BLEND_MS = 200              -- about how long a blend takes: a whole number of the game's frames near this
+HAND.BLEND_ARC = math.rad(16)    -- and no more of a turn than this in one (a blend is a straight line, not an arc)
+HAND.BLEND_FULL = math.rad(30)   -- blends are that long once the view turns this fast (a second), shorter below
+HAND.NOSE_LAG = 0.1              -- seconds
 local NOSE_ACC_MIN = 0.3          -- rad/s2
 local BLEND_BOW = math.rad(0.3)   -- (a blend between a camera carried with the car and one steady in the world)
 local REST = math.rad(0.1)        -- nearer than this, with the spring still, the camera rests
@@ -632,11 +632,11 @@ end
 -- itself turning on at RATE meanwhile (the nose's turning, as far as the aim goes with the nose: all of it at a
 -- crawl, a tenth in a drift). Worked out in short steps, so a blend aims where the camera will really be, the
 -- easing included.
-local EASE_RATE = 8
+HAND.EASE_AIM = 8
 local function swingAhead(sw, eased, raw, ease, k, t, rate, look)
   local y, v, e, n = sw.y, sw.v, eased, 8
   local h = t / n
-  local a = 1 - math.exp(-h * EASE_RATE)
+  local a = 1 - math.exp(-h * HAND.EASE_AIM)
   for i = 1, n do
     local far = HAND.LOOK_RATE * h * (i - 0.5)  -- (LOOK: what a look with the stick has still to go, at its own rate)
     local r = wrap(raw + (rate or 0) * h * (i - 0.5) + clamp(look or 0, -far, far))
@@ -1369,7 +1369,7 @@ local function camTick(car, pos, fv, dt, pad, now)
     if not S.ring or not sw or not S.easedAim then
       S.easedAim = tw
     else
-      S.easedAim = wrap(S.easedAim + wrap(tw - S.easedAim) * (1 - math.exp(-dt * EASE_RATE)))
+      S.easedAim = wrap(S.easedAim + wrap(tw - S.easedAim) * (1 - math.exp(-dt * HAND.EASE_AIM)))
     end
     local ease = clamp((tv - 4) / 8, 0, 1)
     ease = ease * ease * (3 - 2 * ease)
@@ -1441,21 +1441,22 @@ local function camTick(car, pos, fv, dt, pad, now)
         end
       end
     end
-    -- The blend's length: a whole number of frames, about BLEND_MS, fewer while the view turns fast (in the frame it
-    -- is carried in), so that no blend's straight line cuts more than BLEND_ARC off the circle round the car.
-    local frames = math.floor(BLEND_MS / S.frameMs + 0.5)
+    -- The blend's length: a whole number of frames, about HAND.BLEND_MS, fewer while the view turns fast (in the
+    -- frame it is carried in), so that no blend's straight line cuts more than HAND.BLEND_ARC off the circle round the
+    -- car.
+    local frames = math.floor(HAND.BLEND_MS / S.frameMs + 0.5)
     local turn = (rigid and rr or wr) * S.frameMs / 1000
-    if turn * frames > BLEND_ARC then frames = math.floor(BLEND_ARC / turn) end
+    if turn * frames > HAND.BLEND_ARC then frames = math.floor(HAND.BLEND_ARC / turn) end
     -- A blend turns the view at one speed from end to end, and nothing new shows until it has ended: so while
     -- the view turns slowly (resting behind the car, settling back there) the blends are short, as short as three
     -- frames at a standstill, and a swing starts within a few frames and builds up in small steps instead of
     -- waiting out a long blend and then jumping to speed. The faster the view turns the longer they get (every
-    -- handover risks a frame's hiccup, the bigger the faster the view turns), to the full length at BLEND_FULL.
+    -- handover risks a frame's hiccup, the bigger the faster the view turns), to the full length at HAND.BLEND_FULL.
     -- For a camera carried with the car too (by how fast the view turns round the car): a slide that starts while
     -- it rides must not wait out a long blend aimed by where the nose was going before (the view was dragged round
     -- with the nose by 7 degrees and snapped back, in the stand-in).
     if frames > 3 then
-      frames = math.min(frames, math.floor(3 + (frames - 3) * clamp((rigid and rr or wr) / BLEND_FULL, 0, 1)))
+      frames = math.min(frames, math.floor(3 + (frames - 3) * clamp((rigid and rr or wr) / HAND.BLEND_FULL, 0, 1)))
     end
     -- A blend from a camera carried round with the car to one steady in the world (or back) bows out by the nose's
     -- turn over a quarter of its length: such a blend is short enough to bow no more than BLEND_BOW, but never
@@ -1471,11 +1472,11 @@ local function camTick(car, pos, fv, dt, pad, now)
     local ms = math.floor(clamp(frames, least, 24) * per + 0.5)
     -- the blend aims where the spring will be when it ends, kept within reach of the nose (the nose then, where the
     -- camera turns with the car)
-    -- (the nose's turning speed is a tenth of a second behind, being smoothed: NOSE_LAG makes that up)
+    -- (the nose's turning speed is a tenth of a second behind, being smoothed: HAND.NOSE_LAG makes that up)
     local T = ms / 1000
     local acc = S.noseAcc or 0
     acc = acc - clamp(acc, -NOSE_ACC_MIN, NOSE_ACC_MIN)  -- (less than this is as likely the estimate's own noise)
-    local noseEnd = wrap(nose + (S.noseRate or 0) * T + acc * T * (NOSE_LAG + T / 2))
+    local noseEnd = wrap(nose + (S.noseRate or 0) * T + acc * T * (HAND.NOSE_LAG + T / 2))
     local aim
     if not cut and S.ring and not blendDue() then
       aim = sw.y  -- no blend starts this frame: nothing to aim
@@ -3065,6 +3066,7 @@ local function menu()
       for _ = 1, 27 do vh.ui.label("") end  -- (empty rows, so the window keeps its length for that frame)
       return
     end
+    if S.devPage and HAND.dev then return HAND.dev.page() end  -- (the developer page: HAND.devLoad)
     -- the top switch: everything (gears, camera, panel, rumble, score) off at once, and on again as it was
     local all = vh.ui.checkbox("Vice Shift (everything)", cfg.mod_on)
     if all ~= cfg.mod_on then
@@ -3157,11 +3159,41 @@ local function menu()
   end
 end
 
-local function toggleMenu()
+local function toggleMenu(dev)
   if not HAS.ui then return vh.notify(TAG .. ": this ViceHook has no in-game windows (needs 0.12 or newer)") end
   S.menuOpen = not S.menuOpen
   S.menuTop = S.menuOpen  -- the cursor starts on the top row every time
+  S.devPage = S.menuOpen and dev == true
   vh.ui.focus(S.menuOpen and MENU or nil)
+end
+
+-- The developer page, for trying the camera's numbers live while driving. It is NOT part of the mod: it is dev.lua,
+-- a file kept beside main.lua on the developer's own PC, never in the release zip (scripts/build.sh packs main.lua,
+-- config.lua and the docs alone). Without that file none of this does anything. With it, R1 + D-pad left held half a
+-- second opens the menu on dev.lua's page (and closes it again); dev.lua gets HAND, S, cfg and vh, and gives back
+-- {page = function() ... end}, the page's rows (vh.ui widgets).
+function HAND.devLoad()
+  local text = vh.read_file("dev.lua")
+  if type(text) ~= "string" or text == "" then return end
+  local env = setmetatable({HAND = HAND, S = S, cfg = cfg, vh = vh, MENU = MENU}, {__index = _G})
+  local chunk, err = load(text, "=dev.lua", "t", env)
+  local ok, dev = false, err
+  if chunk then ok, dev = pcall(chunk) end
+  if ok and type(dev) == "table" and type(dev.page) == "function" then
+    HAND.dev = dev
+    vh.log(TAG .. ": dev.lua loaded: R1 + D-pad left opens the developer page")
+  else
+    vh.log(TAG .. ": dev.lua didn't load: " .. tostring(dev))
+  end
+end
+HAND.devLoad()
+function HAND.devCombo(now)
+  local pad = HAND.dev and HAS.pad and not S.paused and vh.pad() or nil
+  if not (pad and pad.rb == true and pad.left == true) then S.devSince, S.devDone = nil, false return end
+  S.devSince = S.devSince or now
+  if S.devDone or now - S.devSince < 500 then return end
+  S.devDone = true
+  if S.menuOpen and not S.devPage then S.devPage = true else toggleMenu(true) end
 end
 
 -- The menu from the pad: pad_menu's buttons (R1 and a d-pad arrow, like Vice Bike's menu) held together for half a
@@ -3368,6 +3400,7 @@ vh.on_frame(function()
   local dt = frameClock(now)
   S.sentThisFrame = false
   local ok, err = pcall(padMenu, now)
+  if ok and HAND.dev then ok, err = pcall(HAND.devCombo, now) end
   if ok then ok, err = pcall(tick, now, dt) end
   if ok and S.menuOpen then ok, err = pcall(menu) end
   -- out of a car (or out of manual) the gearbox doesn't tell the plugin anything: the menu's buttons, then none
