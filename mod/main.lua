@@ -2867,11 +2867,17 @@ function HAND.assists(now, dt, car, pad, speed, throttle, brake, busy, dead, clu
   -- Brake strength (his ask, Dec 21 12:03 PM): the game's foot brake, made stronger or weaker by a push along the
   -- way the car travels, in proportion to the pedal. GTA VI gives a mod no brake force to set, so this is the same
   -- kind of push as left-foot braking's; HAND.BRAKE is about what the game's brake does at the full pedal.
+  -- (a keyboard's brake has no pedal to read, and pedals() only looks at it standing: pressed is the full pedal)
+  local pedal = brake
+  if cfg.brake_strength ~= 1 and pedal < 0.05 and speed > 2 and not S.reversing and not lf and
+     try("PAD::IS_CONTROL_PRESSED", 0, INPUT_BRAKE) == true then
+    pedal = 1
+  end
   if cfg.brake_strength ~= 1 and not lf and not busy and not dead and not S.noPush and S.onWheels and
-     not S.reversing and brake > 0.05 and speed > 2 and not broken["ENTITY::APPLY_FORCE_TO_ENTITY_CENTER_OF_MASS"] then
+     not S.reversing and pedal > 0.05 and speed > 2 and not broken["ENTITY::APPLY_FORCE_TO_ENTITY_CENTER_OF_MASS"] then
     local v = math.sqrt(S.vx * S.vx + S.vy * S.vy)
     if v > 1 and S.heading then
-      local dv = (cfg.brake_strength - 1) * HAND.BRAKE * brake * dt
+      local dv = (cfg.brake_strength - 1) * HAND.BRAKE * pedal * dt
       local fx, fy = math.cos(S.heading), math.sin(S.heading)
       local ux, uy = S.vx / v, S.vy / v
       pushXY(car, -dv * (ux * fy - uy * fx), -dv * (ux * fx + uy * fy))

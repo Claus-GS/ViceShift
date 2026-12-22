@@ -136,3 +136,20 @@ test("Brake strength: above 1 the brake slows the car more, below 1 less; at 1 n
   ok(weak < normal * 0.9 and weak > 0, string.format("weaker, but still braking: %.2f against %.2f", weak, normal))
   ok(w.st.speed >= 0, "never pushed backwards")
 end)
+
+test("Brake strength works for a keyboard's brake too (no pedal to read: pressed is the full pedal)", function()
+  local function stop(strength)
+    fake.reset()
+    local w = H.sim({config = H.with({brake_strength = strength}), noPad = true})
+    fake.enter(w.car)
+    w.st.keyThrottle = true
+    w.step(60 * 4, 1)
+    w.st.keyThrottle = false
+    local from = w.st.speed
+    w.st.keyBrake = true
+    w.step(30, 0, 1)
+    return from - w.st.speed
+  end
+  local normal, strong = stop(1.0), stop(2.0)
+  ok(strong > normal * 1.15, string.format("stronger: %.2f against %.2f", strong, normal))
+end)
