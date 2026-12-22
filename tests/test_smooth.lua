@@ -47,6 +47,43 @@ test("as it comes, the camera never changes its kind: donuts, spins on the spot,
   end
 end)
 
+test("a spin faster than the swing can follow never flips the view to the car's other side", function()
+  -- (found Dec 22 on his brief to check the angles' wrapping in donuts: past 400 degrees a second the swing fell
+  -- half a turn behind the nose and came round the other way, the camera passing through the car)
+  for _, dir in ipairs({1, -1}) do
+    for _, rate in ipairs({300, 460, 600}) do
+      fake.reset()
+      local g = C.world(H, {config = H.with({drift_cam = true}), frame = 22, jitter = 0.08})
+      fake.enter(g.car)
+      g.st.steady = true
+      local t, n = 0, 1
+      local function spin(gg, dt)
+        t = t + dt
+        local w = dir * math.rad(rate) * math.min(1, t / 3) * (1 + 0.15 * math.sin(t * 3.7))
+        n = n + w * dt
+        local tr = n - dir * math.rad(60) * math.min(1, t / 3)
+        gg.car.pos.x, gg.car.pos.y = gg.car.pos.x + math.cos(tr) * 4 * dt, gg.car.pos.y + math.sin(tr) * 4 * dt
+        gg.st.fwd, gg.st.travel = {x = math.cos(n), y = math.sin(n)}, {x = math.cos(tr), y = math.sin(tr)}
+        gg.st.speed, gg.st.lateral = 4, 0
+      end
+      for _ = 1, 900 do g.frame(spin) end
+      local what = (dir > 0 and "left, " or "right, ") .. rate .. " degrees a second"
+      local worst, near, back = 0, math.huge, 0
+      for j = 200, #g.seen do
+        local a, b = g.seen[j - 1], g.seen[j]
+        if a and b then
+          local turn = ((b.yaw - a.yaw + 180) % 360 - 180) * dir
+          worst, near = math.max(worst, math.abs(turn)), math.min(near, b.d)
+          if turn < -1 then back = back + 1 end
+        end
+      end
+      ok(worst < 45, what .. ": the most the view turns in a frame is " .. worst .. " degrees")
+      eq(back, 0, what .. ": frames the view turns back against the spin")
+      ok(near > 4.5, what .. ": the camera stays " .. near .. " m from the car")
+    end
+  end
+end)
+
 test("a donut's view turns evenly: a blend hands over to the next on the frame it ends", function()
   for _, ft in ipairs({16.7, 23.4, 33.3}) do
     local g, rms, p95, n = drive({frame = ft}, C.circle(8, 9, 30))

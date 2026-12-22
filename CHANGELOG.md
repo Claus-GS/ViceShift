@@ -12,6 +12,9 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
 - **The menu is a short main page now**, with a page each for **Gearing**, **Braking** and the **Drift camera
   settings** (a button opens each; Back, Esc or Circle goes back). Engine braking has a slider again, on the
   brakes' page.
+- **A very fast spin no longer flips the drift camera to the car's other side.** Past about 400 degrees a second
+  the view fell half a turn behind the nose and came round the other way, through the car. Slower spins and
+  everything else look as they did.
 - **The menu leaves the screen when the game is paused or the map is open**, from any page, and its key and the
   pad's combo don't open it over them. What it had changed is kept.
 - **Game's own gearbox** is a switch on the menu's main page, under Manual gears, and is kept like the rest.

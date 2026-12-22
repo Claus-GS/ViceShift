@@ -643,6 +643,14 @@ HAND.BLEND_MS = 200              -- about how long a blend takes: a whole number
 HAND.BLEND_ARC = math.rad(16)    -- and no more of a turn than this in one (a blend is a straight line, not an arc)
 HAND.BLEND_FULL = math.rad(30)   -- blends are that long once the view turns this fast (a second), shorter below
 HAND.NOSE_LAG = 0.1              -- seconds
+-- The swing follows its aim from behind: by twice the aim's turning speed over the camera's lag setting, which is
+-- 80 degrees in a donut of 200 degrees a second and half a turn at 450 (lag 5). Past half a turn the short way to
+-- the aim is the other way round: the view flipped to the car's other side and back, 144 degrees in a frame, with
+-- the camera going through the car on its way (the stand-in, Dec 22: a spin speeding up past 400 degrees a second).
+-- So the swing is never further behind its aim than this, and is carried along from there. The view shows less of
+-- it than that anyway (a blend's aim stays within reach of the nose, 80 degrees), so a slower spin looks as it did:
+-- the same game calls, call for call, in every recorded test drive.
+HAND.FAR = math.rad(120)
 local NOSE_ACC_MIN = 0.3          -- rad/s2
 local BLEND_BOW = math.rad(0.3)   -- (a blend between a camera carried with the car and one steady in the world)
 local REST = math.rad(0.1)        -- nearer than this, with the spring still, the camera rests
@@ -1412,6 +1420,8 @@ local function camTick(car, pos, fv, dt, pad, now)
       S.swing = sw
     else
       sw.y, sw.v = spring(sw.y, sw.v, tw, k, dt)
+      local far = wrap(tw - sw.y)  -- (HAND.FAR: carried along from there)
+      if math.abs(far) > HAND.FAR then sw.y = wrap(tw - (far > 0 and HAND.FAR or -HAND.FAR)) end
     end
     -- Below about 30 km/h the camera is carried in whichever frame its aim moves least in: turning with the car
     -- through a slow turn, a donut or at a crawl (the game carries it every frame it draws, whether the mod ran on
