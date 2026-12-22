@@ -3693,6 +3693,9 @@ local function tick(now, dt)
     local avg, most = vh.perf()
     vh.log(string.format("%s: %.2f ms a frame on average, %.2f ms at most", TAG, avg or 0, most or 0))
   end
+  -- >>> dev (dev.lua's own work each tick of driving, if it has any: a measuring tool of the developer's)
+  if HAND.dev and HAND.dev.frame then HAND.dev.frame() end
+  -- <<< dev
 end
 
 -- ---- the menu ------------------------------------------------------------------------------------------------------

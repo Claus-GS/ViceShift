@@ -166,6 +166,30 @@ test("closing the menu with the pad's combo puts the developer page's sliders ba
   ok(not w.label("DEV PAGE") and not w.logged("stopped after an error"), "closed, no error")
 end)
 
+test("a dev.lua with work of its own each tick (a measuring tool) gets it while driving; one without is left alone",
+  function()
+  local function ticks()
+    local n = 0
+    for _, l in ipairs(fake.logs) do if l == "DEV TICK" then n = n + 1 end end
+    return n
+  end
+  fake.files["dev.lua"] = DEV  -- (no work of its own: the page only)
+  local w = H.sim({config = H.with({drift_cam = true})})
+  fake.enter(w.car)
+  w.step(60, 1)
+  ok(not w.logged("stopped after an error"), "no work of its own: nothing stops")
+  fake.reset()
+  fake.files["dev.lua"] = (DEV:gsub("return D", 'function D.frame() vh.log("DEV TICK") end\nreturn D'))
+  w = H.sim({config = H.with({drift_cam = true})})
+  w.step(30, 0)
+  eq(ticks(), 0, "on foot: not run")
+  fake.enter(w.car)
+  w.step(60, 1)
+  ok(ticks() >= 55 and ticks() <= 60, "run once each tick of driving: " .. ticks())
+  ok(not w.logged("stopped after an error"), "nothing stops")
+  fake.files["dev.lua"] = nil
+end)
+
 test("a dev.lua that doesn't load is said in the log and harms nothing", function()
   fake.files["dev.lua"] = "return 5 +"
   local w = H.sim()
