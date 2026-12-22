@@ -3652,7 +3652,13 @@ local function menu()
       regear = true
       vh.notify(TAG .. ": back to config.lua's values")
     end
-    if vh.ui.button("Close (" .. (cfg.key_menu ~= "" and cfg.key_menu or "Esc") .. ")") then S.closeMenu = true end
+    if HAND.dev then
+      -- only with dev.lua: the Developer page takes Close's row, so no player loses a row (the menu fits 16:9 only
+      -- so); it still closes with its key or the pad's combo. (Beside Close on one row, a click there was Close's too.)
+      if vh.ui.button("Developer") then S.devPage = true end
+    elseif vh.ui.button("Close (" .. (cfg.key_menu ~= "" and cfg.key_menu or "Esc") .. ")") then
+      S.closeMenu = true
+    end
   end)
   if tinted > 0 then vh.ui.pop_color(tinted) end
   if not ok then error(open, 0) end
@@ -3673,10 +3679,9 @@ end
 
 -- The developer page, for trying the camera's numbers live while driving. It is NOT part of the mod: it is dev.lua,
 -- a file kept beside main.lua on the developer's own PC, never in the release zip (scripts/build.sh packs main.lua,
--- config.lua and the docs alone). Without that file none of this does anything. With it, the menu's own combo
--- (R1 + D-pad right) held on for two seconds opens the menu on dev.lua's page: no buttons of its own, so none that
--- another mod's menu uses (his question, Dec 21). Whatever the held arrow moved in the open menu meanwhile is put
--- back. dev.lua gets HAND, S, cfg and vh, and gives back
+-- config.lua and the docs alone). Without that file none of this does anything. With it, a Developer button in
+-- Close's row opens dev.lua's page in the menu (his ask, Dec 21: a tab in the menu; no pad combo of its own, so none
+-- another mod's menu uses). dev.lua gets HAND, S, cfg and vh, and gives back
 -- {page = function() ... end}, the page's rows (vh.ui widgets).
 function HAND.devLoad()
   local text = vh.read_file("dev.lua")
@@ -3687,31 +3692,12 @@ function HAND.devLoad()
   if chunk then ok, dev = pcall(chunk) end
   if ok and type(dev) == "table" and type(dev.page) == "function" then
     HAND.dev = dev
-    vh.log(TAG .. ": dev.lua loaded: the menu's combo held two seconds opens the developer page")
+    vh.log(TAG .. ": dev.lua loaded: the menu's Developer button opens the developer page")
   else
     vh.log(TAG .. ": dev.lua didn't load: " .. tostring(dev))
   end
 end
 HAND.devLoad()
-function HAND.devCombo(now)
-  local pad = HAND.dev and HAS.pad and not S.paused and vh.pad() or nil
-  local all = pad ~= nil and cfg.menu_combo ~= nil
-  if all then for _, b in ipairs(cfg.menu_combo) do all = all and pad[b] == true end end
-  if not all then S.devSince, S.devDone, S.devKeep = nil, false, nil return end
-  if not S.devSince then
-    local saved, was, c = vh.store.get("menu", {}), {}, {}
-    for k, v in pairs(type(saved) == "table" and saved or {}) do was[k] = v end
-    for k, v in pairs(cfg) do if type(v) ~= "table" then c[k] = v end end
-    S.devSince, S.devKeep = now, {menu = was, cfg = c}
-  end
-  if S.devDone or now - S.devSince < 2000 then return end
-  S.devDone = true
-  local moved = false
-  for k, v in pairs(S.devKeep.cfg) do if cfg[k] ~= v then cfg[k], moved = v, true end end
-  if moved then vh.store.set("menu", S.devKeep.menu) S.ready = false end
-  S.devKeep = nil
-  if S.menuOpen then S.devPage = true else toggleMenu(true) end
-end
 
 -- The menu from the pad: pad_menu's buttons (R1 and a d-pad arrow, like Vice Bike's menu) held together for half a
 -- second open it, and close it again. Once for each hold.
@@ -3917,7 +3903,6 @@ vh.on_frame(function()
   local dt = frameClock(now)
   S.sentThisFrame = false
   local ok, err = pcall(padMenu, now)
-  if ok and HAND.dev then ok, err = pcall(HAND.devCombo, now) end
   if ok then ok, err = pcall(tick, now, dt) end
   if ok and S.menuOpen then ok, err = pcall(menu) end
   -- out of a car (or out of manual) the gearbox doesn't tell the plugin anything: the menu's buttons, then none
