@@ -2662,10 +2662,10 @@ end
 
 -- The key's dial, in the look of Vice Bike's kickstart dial (his asks, Dec 21: "white, clear, somewhere in the
 -- middle"; then no words on it, only the left stick's mark and a little arrow for the way to turn it): while the
--- engine is off, a little below the middle of the screen, the left stick as a white ring with L in it (its cap
+-- engine is off, right of and below the middle of the screen (off the car, his word), the left stick as a white ring with L in it (its cap
 -- leaning the way the stick does) and an arc of dots over it, the half turn, ending in an arrowhead. The dots light
 -- up as the stick goes round; all of it turns green as the engine catches, and goes. About twenty things drawn.
-HAND.KD = {X = 0.5, Y = 0.62, R = 32, N = 13, styles = {}, made = 0}
+HAND.KD = {X = 0.68, Y = 0.72, R = 32, N = 13, styles = {}, made = 0}
 function HAND.kdWrite(g, text, x, y, size, color, align)
   local K = HAND.KD
   if HAS.styled then
