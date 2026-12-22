@@ -52,3 +52,4 @@ inline void* GetProcAddress(HMODULE m, const char* name) {
     return m == g_testSdl && strcmp(name, "SDL_GetGamepadButton") == 0 ? g_testButtonFn : nullptr;
 }
 inline BOOL DisableThreadLibraryCalls(HMODULE) { return TRUE; }
+inline void Sleep(DWORD) {}

@@ -18,8 +18,9 @@
 //
 //   3. With "native": 1 in "viceshift:state" (the mod's native_gears switch), the game's OWN gearbox: the player's car
 //      keeps its own gears, and "gear": n (1 = first forward gear, 0 = none) holds the n-th of them. It hooks the
-//      game's gearbox update (game build 1.0.2.1; the hook is refused on any other build, its first bytes checked)
-//      and, for the player's gearbox only, narrows the gears the game may pick to the held one for that one call.
+//      game's gearbox update (game build 1.0.2.1 only: the executable's timestamp or name as ViceHook gives them,
+//      and the update's first bytes, are checked first) and, for the player's gearbox only, narrows the gears the
+//      game may pick to the held one for that one call.
 //      The facts about the game (where the update is, its arguments, the fields, the way from a car to its gearbox)
 //      are Manual 6's research (github.com/jackonick/Manual-6) and vise-manuals' notes; the code here is our own.
 //   plugin -> Lua  "viceshift:gearbox" {"ok": true, "count": forward gears, "gear": engaged forward gear, "rpm": 0..1}
@@ -65,6 +66,9 @@ using HookVersionFn = uint32_t (*)();
 using GameBaseFn = void* (*)();
 using MemReadFn = BOOL (*)(const void*, void*, size_t);
 using HookInstallFn = int (*)(HMODULE, void*, void*, void**, const void*, int);
+using HookRemoveFn = BOOL (*)(int);
+using GameVersionFn = uint32_t (*)();
+using GameBuildNameFn = int (*)(char*, int);
 
 ScriptRegisterFn pScriptRegister;
 ScriptUnregisterFn pScriptUnregister;
@@ -82,6 +86,9 @@ HookVersionFn pHookVersion;
 GameBaseFn pGameBase;
 MemReadFn pMemRead;
 HookInstallFn pHookInstall;
+HookRemoveFn pHookRemove;
+GameVersionFn pGameVersion;
+GameBuildNameFn pGameBuildName;
 
 HMODULE g_module;
 constexpr uint32_t kSpeedCap = 0x03F0E258u;  // VH_HANDLING_SPEED_CAP (ViceHook 0.24.0)
@@ -334,8 +341,14 @@ void unhook() {
 // mod holds a gear, the lowest and highest gears the update may pick are both set to that gear for the call and put
 // back after it, so the game shifts there itself (its own shift, clutch and sound) and keeps it. Held in first, the
 // reverse gear stays allowed, so braking to a stop still backs up as in the game. Only those two fields are written,
-// and only for the length of the call.
+// only for the length of the call, and only ever narrowed: a limit the game itself set (a mission's or a script's
+// cap on the gears) is never widened.
+//
+// The addresses belong to one game executable. Three checks, all passed before anything is hooked or called: ViceHook
+// names this executable 1.0.2.1 (its timestamp, or its build name); the update starts with the bytes it has there;
+// and the two functions that lead from a car to its gearbox are code that can be read.
 
+constexpr uint32_t kBuildStamp = 1794606036u;    // the executable's PE timestamp: Xbox Series 1.0.2.1 (ViceHook's main.h)
 constexpr uintptr_t kGearboxUpdate = 0x5199C60;  // RVAs in game build 1.0.2.1
 constexpr uintptr_t kGuidToVehicle = 0x4372D0;
 constexpr uintptr_t kVehicleToC10 = 0x5056860;
@@ -350,12 +363,14 @@ using GearboxUpdateFn = float (*)(void*, float, float, float, float, uint8_t, fl
 using GuidToVehicleFn = void* (*)(const Ent*);
 using VehicleToC10Fn = void* (*)(uint32_t);
 
-GearboxUpdateFn g_update;                // the game's update, as it was
+// The game's update as it was. ViceHook writes it here itself, before its jump goes live: the detour can run on a
+// physics thread the moment it does, so it is never copied over afterwards.
+void* g_original;
 std::atomic<uint8_t*> g_gearbox{nullptr};  // the player's car's gearbox, while it is driven with "native" on
 std::atomic<float> g_engine{0.f}, g_redline{0.f};
 std::atomic<int> g_engagedSeen{-1};
-int g_hookId;                            // script thread
-bool g_hookTried;                        // tried once this load: the answer doesn't change
+int g_hookId;           // script thread
+const char* g_hookWhy;  // why the hook isn't in; tried once a load, the answer doesn't change
 
 int32_t i32(const uint8_t* p, size_t at) {
     int32_t v;
@@ -366,55 +381,108 @@ void setI32(uint8_t* p, size_t at, int32_t v) { memcpy(p + at, &v, 4); }
 
 float hkGearbox(void* gearbox, float throttle, float idle, float top, float engine, uint8_t a6, float a7, float a8,
                 float a9, float a10, float a11, float a12, float a13, float a14) {
+    const auto next = reinterpret_cast<GearboxUpdateFn>(__atomic_load_n(&g_original, __ATOMIC_ACQUIRE));
+    if (!next) return 0.f;  // (never seen: the hook going in on another thread. One step skipped; the caller
+                            // doesn't use the result)
     auto* p = static_cast<uint8_t*>(gearbox);
+    // every other car's gearbox (traffic): passed on at once, not read
+    if (!p || p != g_gearbox.load(std::memory_order_relaxed))
+        return next(gearbox, throttle, idle, top, engine, a6, a7, a8, a9, a10, a11, a12, a13, a14);
+    g_engine.store(engine, std::memory_order_relaxed), g_redline.store(top, std::memory_order_relaxed);
     const int hold = g_holdGear.load(std::memory_order_relaxed);
     const bool fresh = GetTickCount64() - g_stateAt.load(std::memory_order_relaxed) < 400;
-    if (!p || p != g_gearbox.load(std::memory_order_acquire))
-        return g_update(gearbox, throttle, idle, top, engine, a6, a7, a8, a9, a10, a11, a12, a13, a14);
-    g_engine.store(engine, std::memory_order_relaxed), g_redline.store(top, std::memory_order_relaxed);
     const int32_t count = i32(p, kCount), first = i32(p, kFirst), reverse = i32(p, kReverse);
-    if (!hold || !fresh || count < 2 || count > 24 || first < 0 || count - first <= 1) {
-        const float r = g_update(gearbox, throttle, idle, top, engine, a6, a7, a8, a9, a10, a11, a12, a13, a14);
+    const int32_t highest = i32(p, kHighest), lowest = i32(p, kLowest);
+    // the gear to hold, inside the game's own limits
+    int32_t gear = first + hold - 1;
+    if (gear > highest) gear = highest;
+    if (gear < lowest) gear = lowest;
+    const bool sane = count >= 2 && count <= 24 && first >= 0 && count - first > 1 && lowest >= 0 &&
+                      highest < count && lowest <= highest && gear >= first;
+    if (hold < 1 || !fresh || !sane) {
+        const float r = next(gearbox, throttle, idle, top, engine, a6, a7, a8, a9, a10, a11, a12, a13, a14);
         g_engagedSeen.store(i32(p, kEngaged), std::memory_order_relaxed);
         return r;
     }
-    const int32_t highest = i32(p, kHighest), lowest = i32(p, kLowest);
-    int32_t gear = first + hold - 1;
-    if (gear > count - 1) gear = count - 1;
+    int32_t low = gear;
+    if (gear == first && reverse >= 0 && reverse < first) low = reverse > lowest ? reverse : lowest;
     setI32(p, kHighest, gear);
-    setI32(p, kLowest, hold == 1 && reverse >= 0 && reverse < first ? reverse : gear);
-    const float r = g_update(gearbox, throttle, idle, top, engine, a6, a7, a8, a9, a10, a11, a12, a13, a14);
-    setI32(p, kHighest, highest);
-    setI32(p, kLowest, lowest);
+    setI32(p, kLowest, low);
+    const float r = next(gearbox, throttle, idle, top, engine, a6, a7, a8, a9, a10, a11, a12, a13, a14);
+    // put back, unless the update set a limit of its own meanwhile (then that one stays)
+    if (i32(p, kHighest) == gear) setI32(p, kHighest, highest);
+    if (i32(p, kLowest) == low) setI32(p, kLowest, lowest);
     g_engagedSeen.store(i32(p, kEngaged), std::memory_order_relaxed);
     return r;
 }
 
-// The hook, once a load. NULL reason when it is in.
+// Is this the game executable the addresses belong to? SAID gets what ViceHook calls it, for the log.
+bool knownBuild(char* said, size_t cap) {
+    const uint32_t stamp = pGameVersion ? pGameVersion() : 0;
+    char name[64] = "";
+    if (pGameBuildName) pGameBuildName(name, static_cast<int>(sizeof(name)) - 1);
+    name[sizeof(name) - 1] = 0;
+    snprintf(said, cap, "%s, timestamp %u", name[0] ? name : "a build ViceHook has no name for",
+             static_cast<unsigned>(stamp));
+    return stamp == kBuildStamp || strstr(name, "1.0.2.1") != nullptr;
+}
+
+// The hook, once a load. NULL when it is in, else why not (plain words, no quotes: it goes into a JSON string).
 const char* hookGearbox() {
     if (g_hookId) return nullptr;
-    if (g_hookTried) return "the game's gearbox couldn't be hooked (see the line above)";
-    g_hookTried = true;
-    if (!pHookInstall || !pGameBase || !pMemRead) {
+    if (g_hookWhy) return g_hookWhy;
+    if (!pHookInstall || !pGameBase || !pMemRead || !(pGameVersion || pGameBuildName)) {
         log("the game's own gearbox needs ViceHook 0.12.0 or newer");
-        return "ViceHook is too old for the game's own gearbox";
+        return g_hookWhy = "ViceHook is too old for the game's own gearbox";
+    }
+    char said[128];
+    if (!knownBuild(said, sizeof(said))) {
+        log("the game's own gearbox is known in game build 1.0.2.1 only; ViceHook says this one is %s", said);
+        return g_hookWhy = "this game build isn't 1.0.2.1, the one the game's own gearbox is known in";
     }
     auto* base = static_cast<uint8_t*>(pGameBase());
-    void* original = nullptr;
-    g_hookId = pHookInstall(g_module, base + kGearboxUpdate, reinterpret_cast<void*>(&hkGearbox), &original,
-                            kGearboxHead, sizeof(kGearboxHead));
-    if (!g_hookId || !original) {
-        g_hookId = 0;
-        log("the game's own gearbox can't be used: its update isn't where game build 1.0.2.1 has it (another build?)");
-        return "this game build isn't the one the game's own gearbox is known in (1.0.2.1)";
+    uint8_t head[8];
+    if (!base || !pMemRead(base + kGearboxUpdate, head, sizeof(head))) {
+        log("the game's own gearbox can't be used: the game's code can't be read where its gearbox update is");
+        return g_hookWhy = "the game's gearbox update can't be read";
     }
-    g_update = reinterpret_cast<GearboxUpdateFn>(original);
-    log("the game's own gearbox is hooked (its gearbox update, build 1.0.2.1)");
+    if (memcmp(head, kGearboxHead, sizeof(head)) != 0) {
+        if (head[0] == 0xE9 || (head[0] == 0xFF && head[1] == 0x25)) {
+            log("the game's own gearbox can't be used: another mod has hooked the game's gearbox update already (a "
+                "manual gearbox mod?), and two can't work it at once");
+            return g_hookWhy = "another mod already works the game's gearbox";
+        }
+        log("the game's own gearbox can't be used: its update doesn't start as it does in game build 1.0.2.1 (%s)",
+            said);
+        return g_hookWhy = "the game's gearbox update isn't where game build 1.0.2.1 has it";
+    }
+    const uintptr_t called[] = {kGuidToVehicle, kVehicleToC10};
+    for (const uintptr_t rva : called) {
+        uint8_t b = 0;
+        if (!pMemRead(base + rva, &b, 1) || b == 0xCC || b == 0x00) {
+            log("the game's own gearbox can't be used: no function at +0x%llX, where game build 1.0.2.1 has one",
+                static_cast<unsigned long long>(rva));
+            return g_hookWhy = "the way from a car to its gearbox isn't where game build 1.0.2.1 has it";
+        }
+    }
+    const int id = pHookInstall(g_module, base + kGearboxUpdate, reinterpret_cast<void*>(&hkGearbox), &g_original,
+                                kGearboxHead, sizeof(kGearboxHead));
+    if (!id) {
+        log("the game's own gearbox can't be used: ViceHook refused the hook on its update (ViceHook.log says why)");
+        return g_hookWhy = "ViceHook refused the hook on the game's gearbox update";
+    }
+    if (!__atomic_load_n(&g_original, __ATOMIC_ACQUIRE)) {
+        if (pHookRemove) pHookRemove(id);
+        log("the game's own gearbox can't be used: ViceHook gave no way to call the game's own update");
+        return g_hookWhy = "ViceHook gave no way to call the game's own gearbox update";
+    }
+    g_hookId = id;
+    log("the game's own gearbox is hooked (its gearbox update, %s)", said);
     return nullptr;
 }
 
 // The player's car's gearbox: car -> CVehicle -> its handling component -> the gearbox in it. Only once the hook is
-// in (its byte check is what says this is the build these addresses belong to). Checked as a gearbox before use.
+// in (its checks are what say this is the build these addresses belong to). Checked as a gearbox before use.
 uint8_t* gearboxOf(Ent car, const char** why) {
     auto* base = static_cast<uint8_t*>(pGameBase());
     auto* vehicle = static_cast<uint8_t*>(reinterpret_cast<GuidToVehicleFn>(base + kGuidToVehicle)(&car));
@@ -445,8 +513,7 @@ void nativeTick(Ent car, bool driving, ULONGLONG now) {
     const bool want = g_native.load(std::memory_order_relaxed) &&
                       now - g_stateAt.load(std::memory_order_relaxed) < 1000;
     if (!want || !driving) {
-        g_gearbox.store(nullptr, std::memory_order_release);
-        g_holdGear.store(0, std::memory_order_relaxed);
+        g_gearbox.store(nullptr, std::memory_order_release);  // (the gear to hold is the mod's to set: onState)
         seenCar = Ent{}, said = nullptr;
         return;
     }
@@ -458,7 +525,7 @@ void nativeTick(Ent car, bool driving, ULONGLONG now) {
     g_gearbox.store(gb, std::memory_order_release);
     if (car != seenCar) said = nullptr;
     seenCar = car;
-    char json[160];
+    char json[192];
     if (!gb) {
         if (why != said) log("the game's own gearbox: %s", why), said = why;
         snprintf(json, sizeof(json), "{\"ok\":false,\"why\":\"%s\"}", why);
@@ -520,6 +587,14 @@ void dropCap() {
 void onUnload() {
     dropCap();
     unhook();
+    // the gearbox: left alone from here on, the hook out, and a moment for a physics thread still in the detour to
+    // leave it before this module goes (ViceHook takes the hook out too, just before that)
+    g_gearbox.store(nullptr, std::memory_order_release);
+    if (g_hookId && pHookRemove) {
+        pHookRemove(g_hookId);
+        g_hookId = 0;
+        Sleep(30);
+    }
 }
 
 void scriptMain() {
@@ -601,6 +676,9 @@ bool resolve() {
     pGameBase = reinterpret_cast<GameBaseFn>(get("getGameBase"));
     pMemRead = reinterpret_cast<MemReadFn>(get("memRead"));
     pHookInstall = reinterpret_cast<HookInstallFn>(get("hookInstall"));
+    pHookRemove = reinterpret_cast<HookRemoveFn>(get("hookRemove"));
+    pGameVersion = reinterpret_cast<GameVersionFn>(get("getGameVersion"));
+    pGameBuildName = reinterpret_cast<GameBuildNameFn>(get("getGameBuildName"));
     if (!pScriptRegister || !pWait || !pInit || !pPush || !pCall || !pHandlingSet || !pHandlingReset || !pSubscribe ||
         !pEmit) {
         log("this ViceHook.dll lacks what the plugin needs (0.24.0 or newer): not started");
