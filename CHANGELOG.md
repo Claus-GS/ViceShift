@@ -16,9 +16,14 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   brake is down, below 1 it takes some of the braking away; the same on every car. Its row was *Block over-rev
   downshift*, which stays in config.lua (`protect_downshift`).
 - A slider left on a whole number (Drift torque at 1.0) could no longer be moved: fixed.
+- **The handbrake is the game's own control**, whatever button or key it is on (Cross / A on a pad). R1 was taken
+  for it as well, so R1 alone gave the drift assist's turn and kick with no handbrake on: fixed.
+- Motorbikes the game itself calls no bike (a Sanchez, a Manchez) are bikes here by name: the bikes' gears, no key
+  to turn, and Vice Bike's when it runs.
 - **A spawn point, for trying a drift line again and again.** Hold L1 and D-pad down for a second to set it where
   the car is; hold L1 and D-pad up for half a second to go back there, facing the same way, at the speed and in the
-  gear it had. **Fix car on respawn** in the menu (on as it comes) repairs the car each time. While L1 and an arrow
+  gear it had, its engine running as it was there (a stall on the way isn't brought along). **Fix car on respawn**
+  in the menu (on as it comes) repairs the car each time. While L1 and an arrow
   are held the game doesn't get the pad's buttons (D-pad up is the phone). The drift camera cuts to behind the car:
   no other camera. The point is kept through a reload. `spawn_point = false` in config.lua turns it off.
 - **A new look: a Vice City sunset.** The gear panel no longer looks like Vice Bike's meter: plum glass, a low striped
@@ -27,8 +32,9 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   lettering with a black outline, and the menu uses the same lettering and colours under a yellow **VICE SHIFT**
   title. All the art is drawn once and kept, so a frame costs about the same as before.
 - **The menu from the pad**: hold R1 and D-pad right together for half a second to open the menu (R1 and an arrow,
-  like Vice Bike's menu; VISE's menu never uses this pair), and again to close it; no keyboard needed. R1 held for
-  it doesn't pull the handbrake, and closing the menu this way puts back anything the arrow moved meanwhile.
+  like Vice Bike's menu; VISE's menu never uses this pair), and again to close it; no keyboard needed. While the
+  two are held the handbrake's assist stays out, and closing the menu this way puts back anything the arrow moved
+  meanwhile.
   `pad_menu` in `config.lua` names other buttons (`ls+rs`: both sticks clicked in), or `""` for none.
 - **Race mode** (menu, or `race = true`): for grip driving. No extra pull in low gears, wheelspin that reaches the
   limiter gains no more speed (without braking the car), and the game's own camera: the drift camera is for drift

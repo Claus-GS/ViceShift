@@ -387,7 +387,10 @@ local function release(car, now, pause)
   S.lfb, S.lfFrom = false, nil
   buzzStop()
   local hide = (S.menuOpen and not S.paused) and MENU_HIDE or 0
-  if S.sentCap ~= 0 or S.sentHide ~= hide then sendState(now or vh.ticks(), 0, hide, true) end
+  -- (a gear held in the game's own gearbox is let go at once too, not when the plugin's 0.4 s run out)
+  if S.sentCap ~= 0 or S.sentHide ~= hide or (S.sentGear or 0) ~= 0 then
+    sendState(now or vh.ticks(), 0, hide, true)
+  end
 end
 
 -- ---- the drift camera ----------------------------------------------------------------------------------------------
@@ -1699,6 +1702,16 @@ local function bestGear(speed)
   return S.n
 end
 
+-- Motorbikes by name. The game's own word (IS_PED_ON_ANY_BIKE) is "no" for some of them: a Sanchez was set up as a
+-- car here, with a car's gears and the key (his log, Dec 21, 2:22 AM: "sanchez, car, 6 gears"), and a Manchez and a
+-- Sanchez in Vice Bike's rides. The list is Vice Bike's. (Here, not a local: the file is at Lua's 200 locals.)
+HAND.MOTORBIKES = set({"akuma", "avarus", "bagger", "bati", "bati2", "bf400", "carbonrs", "chimera", "cliffhanger",
+  "daemon", "daemon2", "defiler", "diablous", "diablous2", "double", "enduro", "esskey", "faggio", "faggio2",
+  "faggio3", "fcr", "fcr2", "gargoyle", "hakuchou", "hakuchou2", "hexer", "innovation", "lectro", "manchez",
+  "manchez2", "manchez3", "nemesis", "nightblade", "pcj", "powersurge", "ratbike", "reever", "rrocket", "ruffian",
+  "sanchez", "sanchez2", "sanctus", "shinobi", "shotaro", "sovereign", "stryder", "thrust", "vader", "vindicator",
+  "vortex", "wolfsbane", "zombiea", "zombieb"})
+
 local function setUp(car, me)
   local key = vh.model_key and vh.model_key(car)
   local name = key and vh.model_name and vh.model_name(key)
@@ -1708,7 +1721,7 @@ local function setUp(car, me)
   S.camOk = driven
   S.skip = not driven or (name and (BICYCLES[name] or ELECTRIC[name] or SKIP[name])) or
            (not name and not cfg.unknown_models)
-  S.bike = try("PED::IS_PED_ON_ANY_BIKE", me) == true or (name and QUADS[name]) == true
+  S.bike = try("PED::IS_PED_ON_ANY_BIKE", me) == true or (name and (QUADS[name] or HAND.MOTORBIKES[name])) == true
   S.twoWheels = S.bike or (name and BICYCLES[name]) == true  -- what Vice Bike takes, when it runs
   local own = name and type(cfg.gears_by_model) == "table" and cfg.gears_by_model[name]
   local n = type(own) == "number" and own == own and math.floor(own) or (S.bike and cfg.bike_gears or cfg.gears)
@@ -2493,7 +2506,10 @@ local function scoreTick(dt, car, fv)
     return
   end
   if not sc then scoreReset() sc = S.score end
-  if not sc.best then sc.best = tonumber(vh.store.get("score", {}).best) or 0 end
+  if not sc.best then
+    local kept = vh.store.get("score", {})  -- (store.json is the player's to edit: anything may be in it)
+    sc.best = type(kept) == "table" and tonumber(kept.best) or 0
+  end
   dt = clamp(dt or 0, 0, 0.1)
   sc.shown, sc.lost = math.max(0, sc.shown - dt), math.max(0, sc.lost - dt)
 
@@ -2589,12 +2605,11 @@ function HAND.hbCarry(car, speed, dt)
   if short > 0 then twist(car, side * HAND.HB_HOLD * math.min(1, short / math.rad(10)) * dt) end
 end
 
--- The handbrake: R1 on the pad (unless that is a shift button or the clutch), or the game's own control.
-local function handbrakeHeld(pad)
-  if pad and pad.rb == true and cfg.pad_up ~= "rb" and cfg.pad_down ~= "rb" and
-     not (cfg.clutch and cfg.pad_clutch == "rb") and not HAND.menuHold(pad, "rb") then
-    return true
-  end
+-- The handbrake: the game's own control, whatever button or key it is on (Cross / A on a pad in GTA VI). R1 was
+-- taken for it here as well, as in GTA V, so R1 alone gave the assist's turn and kick with no handbrake on (his
+-- word, Dec 21, 7:59 PM: "Handbrake on gta is x or a"). Not while the menu's combo is held.
+local function handbrakeHeld()
+  if S.comboSince then return false end
   return try("PAD::IS_CONTROL_PRESSED", 0, INPUT_HANDBRAKE) == true
 end
 
@@ -2673,7 +2688,8 @@ function HAND.nativeTick(now, dt, car, pad, speed, busy)
   if now < S.kickUntil then kick = 1 + (S.kickPower - 1) * (S.kickUntil - now) / (S.kickMs or KICK_MS) end
   local power = S.stalled and 1 or math.min(5, cfg.power * kick)
   if power > 1.001 or S.powered then
-    try("VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE", car, power)
+    -- (the game's own power exactly, once the extra is gone: not the last hair of a fading kick, for good)
+    try("VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE", car, power > 1.001 and power or 1.0)
     S.powered = power > 1.001
   end
   S.holdGear = S.gear
@@ -2888,7 +2904,11 @@ function HAND.assists(now, dt, car, pad, speed, throttle, brake, busy, dead, clu
   -- handbrake first bites (less the further it already slides); let go with the throttle in, a short kick
   local hb = false
   if cfg.handbrake_assist and not cfg.race and not busy and (speed > HB_SPEED or S.hbHeld) then
-    hb = handbrakeHeld(pad)
+    hb = handbrakeHeld()
+    if hb and not S.hbSaid then
+      S.hbSaid = true  -- (once a load, for the log: here the game does say when the handbrake is on)
+      vh.log(TAG .. ": the handbrake is on (the game's own control says so): its drift assist works here")
+    end
   end
   if hb then
     if not S.hbHeld then S.hbSince = now end
@@ -3107,7 +3127,8 @@ local function gearbox(now, dt, car, pad, speed)
   if dead then boost, kick = 1, 1 end
   local power = math.min(5, cfg.power * boost * kick)
   if power > 1.001 or S.powered then
-    try("VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE", car, power)
+    -- (the game's own power exactly, once the extra is gone: not the last hair of a fading kick, for good)
+    try("VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE", car, power > 1.001 and power or 1.0)
     S.powered = power > 1.001
   end
 
@@ -3394,15 +3415,19 @@ function HAND.spawnTick(car, now)
     -- game's own speed)
     local mv, v = math.sqrt(S.vx * S.vx + S.vy * S.vy), S.speed or 0
     local vel = mv > 0.5 and {x = S.vx / mv * v, y = S.vy / mv * v, z = 0} or {x = 0, y = 0, z = 0}
-    S.spawn = {pos = pos, rot = rot, vel = vel, gear = S.gear}
+    S.spawn = {pos = pos, rot = rot, vel = vel, gear = S.gear, off = S.stalled == true}
     vh.store.set("spawn", S.spawn)  -- (kept, so a reload of the mod doesn't lose it)
     vh.notify("Spawn point set: hold L1 + up to come back here")
     return
   end
   if S.spawn == nil then
+    -- (store.json is the player's to edit: a point is only taken with every number of it there)
     local kept = vh.store.get("spawn", false)
-    S.spawn = type(kept) == "table" and type(kept.pos) == "table" and type(kept.rot) == "table" and
-              type(kept.vel) == "table" and kept or false
+    local function vec(t)
+      return type(t) == "table" and type(t.x) == "number" and type(t.y) == "number" and type(t.z) == "number" and
+             t.x == t.x and t.y == t.y and t.z == t.z
+    end
+    S.spawn = type(kept) == "table" and vec(kept.pos) and vec(kept.rot) and vec(kept.vel) and kept or false
   end
   local sp = S.spawn
   if not sp then return vh.notify("No spawn point yet: hold L1 + down for a second to set one") end
@@ -3420,7 +3445,15 @@ function HAND.spawnTick(car, now)
   S.prevPos, S.respawnAt, S.pushed, S.twisted, S.prevSpeed = nil, nil, nil, false, nil
   S.vx, S.vy, S.tvx, S.tvy = v.x, v.y, v.x, v.y
   S.heading, S.prevNose, S.noseRate, S.noseAcc = nil, nil, 0, 0
-  if sp.gear and sp.gear >= 1 and sp.gear <= (S.n or sp.gear) then S.gear = sp.gear end
+  local gear = math.tointeger(tonumber(sp.gear))
+  if gear and gear >= 1 and gear <= (S.n or gear) then S.gear = gear end
+  -- and its engine running, as it was there: a stall on the way (the ignition has it off) isn't brought along, or
+  -- every try at the line after one would start at speed with a dead engine and the key to turn
+  S.stallSince = nil
+  if S.stalled and not sp.off then
+    S.stalled, S.keyOff, S.crankUntil = false, false, nil
+    if S.engineCut then HAND.engine(car, true) end
+  end
   -- the camera: behind the car at once, with a cut, its swing and hold started afresh
   S.swing, S.easedAim, S.camYaw, S.holdAt, S.holdT, S.lookAt = nil, nil, nil, nil, nil, 0
   S.spawnCut = true
@@ -3811,17 +3844,6 @@ HAND.devLoad()
 -- The menu from the pad: pad_menu's buttons (R1 and a d-pad arrow, like Vice Bike's menu) held together for half a
 -- second open it, and close it again. Once for each hold.
 local PAD_MENU_MS = 500
--- True while every button of the menu's combo but `but` is held: then `but` (R1) is working the combo, not the
--- handbrake.
-function HAND.menuHold(pad, but)
-  local combo = cfg.menu_combo
-  if not combo or not pad then return false end
-  local has, rest = false, true
-  for _, b in ipairs(combo) do
-    if b == but then has = true else rest = rest and pad[b] == true end
-  end
-  return has and rest
-end
 local function padMenu(now)
   local combo = cfg.menu_combo
   local pad = combo and HAS.pad and not S.paused and vh.pad() or nil

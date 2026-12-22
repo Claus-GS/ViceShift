@@ -59,8 +59,9 @@ the same), at most 0.2 m/s in a frame:
   game: the log says three times what it asked for and how much the car slowed.
 - *The handbrake assist's turn* (drift mode): `APPLY_FORCE_TO_ENTITY` twice, the nose pushed one way and the tail
   the other 1.4 m out, so the car turns and doesn't move: 0.6 m/s per second at each end with full steering, fading
-  out over 0.6 s from when the handbrake goes on, and to nothing as the slide passes 35 degrees. The handbrake is R1
-  (unless that's a shift button or the clutch) or the game's `INPUT_VEH_HANDBRAKE`. Letting it go after at least
+  out over 0.6 s from when the handbrake goes on, and to nothing as the slide passes 35 degrees. The handbrake is the
+  game's own `INPUT_VEH_HANDBRAKE`, whatever it is on (Cross / A on a pad in GTA VI; R1 was taken for it too until
+  Dec 21, as in GTA V, and gave the turn and the kick with no handbrake on). Letting it go after at least
   150 ms with the throttle in raises the power to 1.3 times, fading over half a second.
 
 `pushCheck()` looks at each push on the next frame. A change of more than 3 m/s in the car's speed in one frame after

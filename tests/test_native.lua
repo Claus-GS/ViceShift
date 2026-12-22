@@ -193,3 +193,15 @@ test("the driving add-ons work on the game's gearbox too: brake strength", funct
   ok(pushes > 10 and strong > plain + 2, string.format("at 2.0 it slows harder: %.1f against %.1f m/s lost", strong,
     plain))
 end)
+
+test("getting out lets the held gear go at once, with no button hidden and no cap to take off either", function()
+  local w = H.sim({config = H.with({native_gears = true, block_buttons = false})})
+  getIn(w)
+  local six = '{"ok":true,"count":6,"gear":1,"rpm":0.5}'
+  answer(w, 10, six)
+  w.press("b") answer(w, 3, six)
+  eq((lastState()), 2, "second held")
+  fake.enter(nil)
+  w.step(1, 0)
+  eq((lastState()), 0, "no gear held the moment the player is out")
+end)

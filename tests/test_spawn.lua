@@ -153,3 +153,40 @@ test("Brake strength works for a keyboard's brake too (no pedal to read: pressed
   local normal, strong = stop(1.0), stop(2.0)
   ok(strong > normal * 1.15, string.format("stronger: %.2f against %.2f", strong, normal))
 end)
+
+test("going back to the spawn point brings the engine back running, as it was there (a stall isn't brought along)",
+  function()
+  local w = H.sim({config = H.with({ignition = true})})
+  world(w)
+  fake.enter(w.car)  -- (the mod starts with the player at the wheel: the engine runs)
+  w.step(10, 0)
+  H.upTo(w, 3)
+  hold(w, {lb = true, down = true}, 64, 1)
+  ok(fake.noted("Spawn point set"), "set, in third at speed")
+  local speed = w.st.speed
+  -- braked to a stop in third and left there: a stall, and with the ignition the engine is off
+  local guard = 0
+  while w.st.speed > 0.3 and guard < 2000 do w.step(1, 0, 1) guard = guard + 1 end
+  w.step(90, 0, 0)
+  eq(w.st.engine, false, "stalled: the engine is off")
+  ok(w.has("STALLED"), "the panel says so")
+  hold(w, {lb = true, up = true}, 33, 0)
+  eq(w.st.engine, true, "back at the spawn point the engine runs")
+  ok(not w.has("STALLED") and not w.has("ENGINE OFF"), "and the panel doesn't say stalled")
+  eq(w.gear(), "3", "in the gear it had")
+  ok(math.abs(w.st.speed - speed) < speed * 0.2, "at about its speed: " .. w.st.speed .. " against " .. speed)
+  w.step(60, 1)
+  ok(w.st.speed > speed * 0.8, "and it drives on: " .. w.st.speed)
+end)
+
+test("a spawn point in store.json with numbers missing (edited by hand) is no spawn point, and nothing stops",
+  function()
+  local w = H.sim({config = CAM, store = '{"spawn":{"pos":{"x":1,"y":2},"rot":{"x":0,"y":0,"z":0},"vel":{}}}'})
+  world(w)
+  fake.enter(w.car)
+  w.step(60, 1)
+  hold(w, {lb = true, up = true}, 40, 1)
+  ok(fake.noted("No spawn point yet"), "told there is none")
+  w.step(30, 1)
+  ok(not fake.noted("stopped after an error"), "still running")
+end)

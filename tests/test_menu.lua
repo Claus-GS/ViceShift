@@ -194,7 +194,7 @@ test("the pad opens and closes the menu: R1 and D-pad right held together for ha
   w.step(10, 1)
   fake.pad_state.rb = true
   w.step(60, 1)
-  ok(not w.label("Manual gears"), "R1 alone (the handbrake) doesn't open it")
+  ok(not w.label("Manual gears"), "R1 alone doesn't open it")
   fake.pad_state.right = true
   w.step(15, 1)
   ok(not w.label("Manual gears"), "not at once")
@@ -212,18 +212,18 @@ test("the pad opens and closes the menu: R1 and D-pad right held together for ha
   ok(not w.label("Manual gears"), "the same hold closes it")
 end)
 
-test("R1 held for the menu's combo isn't the handbrake; R1 alone still is", function()
+test("while the menu's combo is held the handbrake's assist stays out, whatever the game says of the handbrake",
+  function()
   local w = H.sim()
   fake.enter(w.car)
   w.step(240, 1)
-  fake.pad_state.right, fake.pad_state.lx = true, -1
-  w.step(2, 1)
-  fake.pad_state.rb = true
+  w.st.handbrake = true  -- (a player whose handbrake is on one of the combo's buttons)
+  fake.pad_state.right, fake.pad_state.rb, fake.pad_state.lx = true, true, -1
   w.step(20, 1)
-  eq(w.st.twist or 0, 0, "R1 with D-pad right held: no handbrake (no handbrake assist)")
-  fake.pad_state.right = false
+  eq(w.st.twist or 0, 0, "the combo held: no handbrake assist")
+  fake.pad_state.right, fake.pad_state.rb = false, false
   w.step(6, 1)
-  ok((w.st.twist or 0) > 0, "R1 alone: the handbrake (its assist turns the car in): " .. tostring(w.st.twist))
+  ok((w.st.twist or 0) > 0, "let go, the handbrake still on: its assist turns the car in: " .. tostring(w.st.twist))
 end)
 
 test("closing the menu with the combo puts back what its arrow moved in that half second", function()

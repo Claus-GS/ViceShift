@@ -320,6 +320,7 @@ test("launch_boost = 1: the hold without the extra power", function()
 end)
 
 -- ---- the handbrake assist
+-- (the handbrake is the game's own control, w.st.handbrake here: Cross / A on a pad in GTA VI, Space on a keyboard)
 
 local function sliding(config, opts)
   local w = H.sim({config = config or H.CONFIG})
@@ -330,7 +331,7 @@ end
 
 test("the handbrake with the steering over turns the car in a little more, fading out; the other way too", function()
   local w = sliding()
-  fake.pad_state.rb, fake.pad_state.lx = true, -1
+  w.st.handbrake, fake.pad_state.lx = true, -1
   w.step(6, 0)
   ok(w.st.twist > 0, "to the left with the stick to the left: " .. w.st.twist)
   local early = w.st.twist
@@ -345,7 +346,7 @@ test("the handbrake with the steering over turns the car in a little more, fadin
   eq(w.st.twist, total, "and no more after 0.6 s")
   fake.reset()
   local r = sliding()
-  fake.pad_state.rb, fake.pad_state.lx = true, 1
+  r.st.handbrake, fake.pad_state.lx = true, 1
   r.step(40, 0)
   ok(r.st.twist < -0.3, "to the right with the stick to the right: " .. r.st.twist)
 end)
@@ -354,9 +355,9 @@ test("letting the handbrake go with the throttle in gives a short kick", functio
   local w = sliding()
   w.step(1, 1)
   local usual = w.st.power
-  fake.pad_state.rb, fake.pad_state.lx = true, -1
+  w.st.handbrake, fake.pad_state.lx = true, -1
   w.step(20, 1)
-  fake.pad_state.rb = false
+  w.st.handbrake = false
   w.step(2, 1)
   ok(w.st.power > usual * 1.2, string.format("kicked: %.2f against %.2f", w.st.power, usual))
   w.step(40, 1)
@@ -371,14 +372,13 @@ test("the game's own handbrake control counts (a keyboard, or another button)", 
   ok(w.st.twist > 0.1, "turned in: " .. w.st.twist)
 end)
 
-test("no handbrake assist when slow, without steering, in race mode, turned off, or with R1 a shift button",
-  function()
+test("no handbrake assist when slow, without steering, in race mode or turned off", function()
   local function twists(config, seconds, lx)
     fake.reset()
     local w = sliding(config, {seconds = seconds or 4})
-    fake.pad_state.rb, fake.pad_state.lx = true, lx or -1
+    w.st.handbrake, fake.pad_state.lx = true, lx or -1
     w.step(30, 0)
-    fake.pad_state.rb = false
+    w.st.handbrake = false
     w.step(3, 1)
     return w.st.twists, w.st.power
   end
@@ -389,14 +389,13 @@ test("no handbrake assist when slow, without steering, in race mode, turned off,
   eq(n, 0, "race mode")
   eq(power, 1, "race mode: no kick either")
   eq(twists(H.with({handbrake_assist = false})), 0, "turned off")
-  eq(twists(H.with({pad_up = '"rb"'})), 0, "R1 shifts up")
 end)
 
 test("already deep in a slide, the handbrake adds no more angle", function()
   local w = sliding()
   w.st.travel = {x = math.sin(math.rad(50)), y = math.cos(math.rad(50))}  -- going 50 degrees off the nose
   w.step(40, 1)
-  fake.pad_state.rb, fake.pad_state.lx = true, -1
+  w.st.handbrake, fake.pad_state.lx = true, -1
   w.step(30, 0.5)
   eq(w.st.twists, 0, "no push")
 end)
@@ -410,7 +409,7 @@ test("held in a slide, the handbrake gives back part of the speed it costs, alon
     local a = math.rad(deg)
     w.st.travel = deg ~= 0 and {x = math.sin(a), y = math.cos(a)} or nil  -- going DEG to the right of the nose
     w.step(40, 1)
-    fake.pad_state.rb = held
+    w.st.handbrake = held
     w.step(2, 0)
     local along0, from = w.st.pushedAlong or 0, w.st.speed
     for _ = 1, 60 do
@@ -438,13 +437,13 @@ test("held in a slide, the handbrake keeps the tail out: straightening up, the c
   end
   slide(25)
   w.step(40, 1)
-  fake.pad_state.rb, fake.pad_state.lx = true, 0
+  w.st.handbrake, fake.pad_state.lx = true, 0
   w.step(5, 1)
   eq(w.st.twists, 0, "holding its angle: no push")
   for d = 25, 12, -0.5 do slide(d) w.step(1, 1) end  -- straightening up
   ok(w.st.twist > 0.05, "turned back left, toward the slide: " .. w.st.twist)
   local t = w.st.twist
-  fake.pad_state.rb = false
+  w.st.handbrake = false
   for d = 12, 5, -0.5 do slide(d) w.step(1, 1) end
   eq(w.st.twist, t, "let go: no more")
 end)
@@ -452,7 +451,7 @@ end)
 test("a turning push followed twice by a jump in the car's turning, with nothing hit, turns the assist's push off",
   function()
   local w = sliding()
-  fake.pad_state.rb, fake.pad_state.lx = true, -1
+  w.st.handbrake, fake.pad_state.lx = true, -1
   w.step(3, 0)
   local a = math.rad(8)  -- the nose swings 8 degrees in one frame: 480 degrees a second
   w.st.fwd = {x = -math.sin(a), y = math.cos(a)}
@@ -465,10 +464,32 @@ test("a turning push followed twice by a jump in the car's turning, with nothing
   ok(w.st.twists <= n + 2, "pushing stopped")
   ok(w.logged("the handbrake assist's push was followed by a jump"), "the log says so")
   -- engine braking is another kind of push and carries on
-  fake.pad_state.rb = false
+  w.st.handbrake = false
   local before = w.st.pushes
   w.step(30, 0)
   ok(w.st.pushes > before + 20, "engine braking carries on")
+end)
+
+test("R1 isn't the handbrake (GTA VI's is Cross / A): alone it turns nothing in, carries nothing, kicks nothing",
+  function()
+  -- (his word, Dec 21, 7:59 PM: "Handbrake on gta is x or a". R1 was taken for it, as in GTA V: reaching for the
+  -- menu's R1 + D-pad right at speed turned the car in and gave the throttle a kick)
+  local w = sliding()
+  w.step(1, 1)
+  local usual = w.st.power
+  w.st.travel = {x = math.sin(math.rad(25)), y = math.cos(math.rad(25))}
+  w.step(40, 1)
+  local along = w.st.pushedAlong or 0
+  fake.pad_state.rb, fake.pad_state.lx = true, -1
+  for _ = 1, 30 do
+    w.st.speed = w.st.speed - 0.1
+    w.step(1, 1)
+  end
+  eq(w.st.twists, 0, "no turn in")
+  ok(math.abs((w.st.pushedAlong or 0) - along) < 1e-6, "no speed given back: " .. ((w.st.pushedAlong or 0) - along))
+  fake.pad_state.rb = false
+  w.step(2, 1)
+  ok(w.st.power <= usual * 1.01, string.format("no kick: %.2f against %.2f", w.st.power, usual))
 end)
 
 -- ---- left-foot braking
@@ -717,4 +738,17 @@ test("the mod switched off and on again with a weapon out: it is tried afresh, b
   toggle()
   w.step(60, 1)
   eq(gun.held, gun.bare, "put away once the mod is on again")
+end)
+
+test("once a kick has faded the car has the game's own power exactly, not a hair over it", function()
+  -- (a fading kick's last frame could leave 1.0008 on the car for good: found by a stress run, Dec 21)
+  local w = H.sim({config = H.with({low_gear_torque = 1.0})})
+  fake.frame_ms = 14  -- (a launch's 1500 ms then end 2 ms after a frame: that frame asks for 1.0008)
+  fake.enter(w.car)
+  w.step(5, 0)
+  w.step(60, 1, 1)
+  w.step(2, 1)
+  ok(w.st.power > 1.5, "launched: " .. w.st.power)
+  w.step(130, 1)
+  eq(w.st.power, 1, "the game's own power")
 end)

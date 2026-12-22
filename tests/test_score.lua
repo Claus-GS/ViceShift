@@ -225,3 +225,11 @@ test("the box stays on screen, above the panel, or below it when hud_y is near 0
   for _, d in ipairs(w.texts()) do if d.text and d.text:match("^x%d") then scoreText = d end end
   ok(scoreText.y + scoreText.size < panelTop, "above the panel at 0.8")
 end)
+
+test("a best score in store.json that isn't one (edited by hand) doesn't stop the mod", function()
+  local w = H.sim({store = '{"score":5}'})
+  fake.enter(w.car)
+  slide(w, 2, 25)
+  ok(not fake.noted("stopped after an error"), "still running")
+  ok(w.gear() ~= nil, "the panel still shows")
+end)
