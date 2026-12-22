@@ -1290,6 +1290,7 @@ local function camTick(car, pos, fv, dt, pad, now)
   -- The phone (its map, its camera) and the game's wheel (L1 held, unless L1 is the clutch: weapons, healing,
   -- outfits) want the game's own camera: stand aside while they're open, back once they close.
   local wheel = pad and pad.lb == true and not (cfg.clutch and cfg.pad_clutch == "lb") and not HAND.spawnHeld(pad)
+                and not S.nav  -- (in the game's Quick Navigation L1 is no wheel: HAND.navTick)
   if wheel then S.wheelSince = S.wheelSince or now else S.wheelSince = nil end
   local phone = HAS.phone and vh.phone.is_open()
   if phone or (S.wheelSince and now - S.wheelSince >= 150) then
@@ -1325,7 +1326,7 @@ local function camTick(car, pos, fv, dt, pad, now)
   -- 1:08 AM): "the side views are like too slow and too choppy ... can we just make like a right or a left with no
   -- gradual transition? ... The same way that it's like a backwards where you just click and it's back." Pushed
   -- past HAND.SIDE_IN it looks to that side, back under HAND.SIDE_OUT (so a stick held near the line doesn't flicker).
-  local sx = pad and pad.rx or 0
+  local sx = pad and not S.nav and pad.rx or 0  -- (in Quick Navigation the stick is the game's: HAND.navTick)
   if math.abs(sx) >= HAND.SIDE_IN then
     S.side = sx > 0 and -1 or 1  -- (stick left shows the left side: his word, 1:12 AM, "left go left, right go right")
   elseif math.abs(sx) < HAND.SIDE_OUT then
@@ -1378,7 +1379,8 @@ local function camTick(car, pos, fv, dt, pad, now)
     else
       S.backSince = nil
     end
-    local behind = (pad and pad.rs == true and not S.comboSince or false) ~= (S.autoBack == true)  -- (not the menu's)
+    -- (not the menu's R3, nor Quick Navigation's: HAND.navTick)
+    local behind = (pad and pad.rs == true and not S.comboSince and not S.nav or false) ~= (S.autoBack == true)
     -- where a held look points, from the nose: behind wins over a side
     local snap = behind and math.pi or (S.side or 0) ~= 0 and S.side * HAND.SIDE or nil
     local cut = snap ~= S.snap or S.spawnCut == true
@@ -2638,7 +2640,9 @@ end
 -- the buttons.
 local function clutchHeld(pad, busy)
   if not cfg.clutch or busy then return false end
-  if pad and cfg.pad_clutch ~= "" and pad[cfg.pad_clutch] == true then return true end
+  if pad and cfg.pad_clutch ~= "" and pad[cfg.pad_clutch] == true and not HAND.navKey(cfg.pad_clutch) then
+    return true
+  end
   if cfg.key_clutch ~= "" and HAS.key_down and not S.badClutchKey then
     local ok, down = pcall(vh.key_down, cfg.key_clutch)
     if ok then return down == true end
@@ -2658,6 +2662,7 @@ function HAND.hideNow(busy)
   local hide = (cfg.block_buttons and not busy) and hideMask() or 0
   if S.gunOut then hide = hide & ~(1 << SDL_BUTTON.lb) end  -- (L1 puts it away: HAND.gun)
   if S.spawnArm and not busy then hide = hide | HAND.SPAWN_HIDE end
+  if S.nav then hide = hide & ~HAND.NAV_FREE end  -- (Quick Navigation's buttons are the game's: HAND.navTick)
   if S.menuOpen then hide = MENU_HIDE end
   return hide
 end
@@ -2983,8 +2988,8 @@ end
 
 local function gearbox(now, dt, car, pad, speed)
   local busy = S.viceMenu or S.menuOpen or (HAS.phone and vh.phone.is_open()) or S.aside ~= nil
-  local up = pad and cfg.pad_up ~= "" and pad[cfg.pad_up] == true or false
-  local down = pad and cfg.pad_down ~= "" and pad[cfg.pad_down] == true or false
+  local up = pad and cfg.pad_up ~= "" and pad[cfg.pad_up] == true and not HAND.navKey(cfg.pad_up) or false
+  local down = pad and cfg.pad_down ~= "" and pad[cfg.pad_down] == true and not HAND.navKey(cfg.pad_down) or false
   local clutch = clutchHeld(pad, busy)
   pushCheck(car, speed, dt, now)
   if not busy then
@@ -3447,13 +3452,32 @@ HAND.BRAKE = 9  -- m/s per second: about what the game's foot brake does at the 
 -- From the moment L1 is down, D-pad up and down are kept from the game by the plugin (vh.block_input comes a frame
 -- late: in his game, Dec 21 11:45 AM, the phone opened on L1 + up). So: L1 first, then the arrow.
 HAND.SPAWN_HIDE = (1 << SDL_BUTTON.up) | (1 << SDL_BUTTON.down)
+-- The game's Quick Navigation: the D-pad's down arrow held (a tap is the objective and the minimap). While it is up
+-- the right stick, L1, R1 and R3 work it, so for as long as the arrow is held the mod leaves those four alone: the
+-- stick and R3 cut to no look, L1 is no clutch, no spawn point and isn't kept from the game (nor are the arrows, which
+-- L1 used to take away: the game saw the arrow let go), and none of them shifts. His word (Dec 22, 1:43 AM): "when
+-- you hold down the bottom arrow, ... the right thumbstick pushing right or left shouldn't toggle any of the
+-- cameras. And you should be able to use R1 and L1 without interacting in the mod menu and then R3 to set
+-- direction." Whose the arrow is is settled as it goes down: with L1 already held it is the spawn point's (L1 first,
+-- then the arrow, as ever), otherwise the game's until it is let go.
+HAND.NAV_KEYS = {lb = true, rb = true, rs = true}
+HAND.NAV_FREE = (1 << SDL_BUTTON.lb) | (1 << SDL_BUTTON.rb) | (1 << SDL_BUTTON.rs)
+function HAND.navTick(pad)
+  if not (pad and pad.down == true) then
+    S.nav = nil
+  elseif S.nav == nil then
+    S.nav = pad.lb ~= true
+  end
+end
+function HAND.navKey(button) return S.nav == true and HAND.NAV_KEYS[button] == true end
 function HAND.spawnHeld(pad)
-  return cfg.spawn_point and pad ~= nil and pad.lb == true and (pad.up == true or pad.down == true)
+  return cfg.spawn_point and pad ~= nil and pad.lb == true and (pad.up == true or pad.down == true) and not S.nav
 end
 function HAND.spawnTick(car, now)
   local pad = HAS.pad and not S.menuOpen and vh.pad() or nil
+  HAND.navTick(pad)
   local held = HAND.spawnHeld(pad) and (pad.down and "set" or "go") or nil
-  S.spawnArm = cfg.spawn_point and pad ~= nil and pad.lb == true
+  S.spawnArm = cfg.spawn_point and pad ~= nil and pad.lb == true and not S.nav
   if held and HAS.block then vh.block_input("pad") end
   if held ~= S.spawnHold then S.spawnHold, S.spawnSince, S.spawnDone = held, now, false end
   if not held or S.spawnDone then return end
