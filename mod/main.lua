@@ -2660,12 +2660,12 @@ function HAND.offWord()
   return S.keyOff and "ENGINE OFF" or "STALLED"
 end
 
--- The key's dial, in the look of Vice Bike's kickstart dial (his ask, Dec 21: "white, clear, somewhere in the
--- middle"): while the engine is off, a small ring of white dots a little below the middle of the screen, KEY in it.
--- The half turn the stick has to make is the arc over the top; its dots light up as the stick turns, and a bright
--- dot shows where the stick points. Under it, what to do; STARTED in green once it catches. Only while the engine is
--- off, about thirty things drawn.
-HAND.KD = {X = 0.5, Y = 0.62, R = 30, N = 13, styles = {}, made = 0}
+-- The key's dial, in the look of Vice Bike's kickstart dial (his asks, Dec 21: "white, clear, somewhere in the
+-- middle"; then no words on it, only the left stick's mark and a little arrow for the way to turn it): while the
+-- engine is off, a little below the middle of the screen, the left stick as a white ring with L in it (its cap
+-- leaning the way the stick does) and an arc of dots over it, the half turn, ending in an arrowhead. The dots light
+-- up as the stick goes round; all of it turns green as the engine catches, and goes. About twenty things drawn.
+HAND.KD = {X = 0.5, Y = 0.62, R = 32, N = 13, styles = {}, made = 0}
 function HAND.kdWrite(g, text, x, y, size, color, align)
   local K = HAND.KD
   if HAS.styled then
@@ -2681,10 +2681,10 @@ function HAND.kdWrite(g, text, x, y, size, color, align)
   end
   vh.draw.text(text, x, y, g.H(size), color, align, 1)
 end
-function HAND.kdDot(g, x, y, d, c)
+function HAND.kdDot(g, x, y, d, c, ring)
   if HAS.gradient then
-    vh.draw.gradient(x - g.W(d / 2), y - g.H(d / 2), g.W(d), g.H(d), c, c, false, g.H(d / 2))
-  else
+    vh.draw.gradient(x - g.W(d / 2), y - g.H(d / 2), g.W(d), g.H(d), c, c, false, g.H(d / 2), ring and g.H(ring))
+  elseif not ring then
     vh.draw.rect(x - g.W(d / 2), y - g.H(d / 2), g.W(d), g.H(d), c)
   end
 end
@@ -2694,28 +2694,36 @@ function HAND.keyDial(now, g)
   local started = S.keyStartedAt and now - S.keyStartedAt < 900
   if not (S.stalled or started) then return end
   local cx, cy, r = K.X, K.Y, K.R
-  local function at(a) return cx + g.W(r) * math.cos(a), cy - g.H(r) * math.sin(a) end
-  local done = started and 1 or (S.crankUntil and 1 or math.min(1, math.abs(S.keyAng or 0) / HAND.KEY_TURN))
-  local lit = math.floor(done * K.N + 0.5)
-  local fromRight = (S.keyAng or 0) > 0  -- (the stick going round anticlockwise lights the arc from the right)
+  local function at(a, rr) return cx + g.W(rr or r) * math.cos(a), cy - g.H(rr or r) * math.sin(a) end
   local green = started or S.crankUntil
+  local done = green and 1 or math.min(1, math.abs(S.keyAng or 0) / HAND.KEY_TURN)
+  local lit = math.floor(done * K.N + 0.5)
+  local hot = green and 0x6CF08AFF or 0xFFFFFFFF
+  if not green and S.keyNoCatch and now - S.keyNoCatch < 700 then hot = 0xFF3B30FF end  -- turned over, no catch
+  -- the arc: the half turn from the left over the top to the right, lit from where the turn began
+  local fromRight = (S.keyAng or 0) > 0
   for i = 0, K.N - 1 do
-    local a = math.pi * i / (K.N - 1)  -- from the right, over the top, to the left
     local on = fromRight and i < lit or (not fromRight and i >= K.N - lit)
-    local x, y = at(a)
-    HAND.kdDot(g, x, y, on and 6 or 4, on and (green and 0x6CF08AFF or 0xFFFFFFFF) or 0xFFFFFF70)
+    local x, y = at(math.pi * i / (K.N - 1))
+    HAND.kdDot(g, x, y, on and 6 or 4, on and hot or 0xFFFFFF80)
   end
-  if S.keyPrev and not started then
-    local x, y = at(S.keyPrev)
-    HAND.kdDot(g, x, y, 11, 0xFFFFFFFF)
+  -- the arrowhead at the arc's right end, pointing on round (down): the way to turn
+  local ax, ay = at(0)
+  local tip = g.H(9)
+  vh.draw.poly({ax - g.W(7), ay + g.H(2), ax + g.W(7), ay + g.H(2), ax, ay + tip + g.H(2)}, hot)
+  -- the left stick: a ring with L in it, the cap leaning the way the stick does
+  local lx, ly = 0, 0
+  if not green and HAS.pad then
+    local pad = vh.pad()
+    lx, ly = pad and tonumber(pad.lx) or 0, pad and tonumber(pad.ly) or 0
   end
-  HAND.kdWrite(g, "KEY", cx, cy - g.H(10), 18, green and 0x6CF08AFF or 0xFFFFFFFF, 1)
-  local word, color = "LEFT STICK: HALF A TURN", 0xFFFFFFA0
-  if started then word, color = "STARTED", 0x6CF08AFF
-  elseif S.crankUntil then word, color = "STARTING", 0x6CF08AFF
-  elseif S.keyNoCatch and now - S.keyNoCatch < 1500 then word, color = "CLUTCH IN, OR 1ST OR 2ND", 0xFF3B30FF end
-  HAND.kdWrite(g, word, cx, cy + g.H(r + 14), 14, color, 1)
+  local sx, sy = cx + g.W(6 * lx), cy - g.H(6 * ly)
+  HAND.kdDot(g, cx, cy, 30, 0xFFFFFF50, 1.5)
+  HAND.kdDot(g, sx, sy, 22, 0x12061AC0)
+  HAND.kdDot(g, sx, sy, 22, hot, 1.5)
+  HAND.kdWrite(g, "L", sx, sy - g.H(9), 16, hot, 1)
 end
+
 function HAND.keyTurned(pad, now, busy)
   if cfg.key_ignition ~= "" and HAS.key_down and not busy then
     local ok, down = pcall(vh.key_down, cfg.key_ignition)
