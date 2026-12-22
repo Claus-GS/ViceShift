@@ -563,3 +563,29 @@ test("after a frame the view stood still on, it doesn't hurry: what it lost is m
     ok(off > 15 and off < 34, "the view stays with the swing: " .. off .. " degrees behind the nose")
   end
 end)
+
+test("a camera that goes off in the middle of a change of kind leaves nothing of the change for the next camera",
+  function()
+  -- (what the change had still to ease in was kept, and added to the next camera's aim if that came within 0.4 s)
+  fake.reset()
+  fake.files["dev.lua"] = H.PEEK
+  local g = C.world(H, {config = H.with({drift_cam = true}), miss = 0.15})
+  fake.enter(g.car)
+  g.st.steady = true
+  local how = C.circle(4, 7, 40)
+  local function easing()
+    fake.event("test:peek", "{}")
+    g.frame(how)
+    return (H.peeked())
+  end
+  local found = false
+  for _ = 1, 900 do
+    if easing() then found = true break end
+  end
+  ok(found, "a change of kind under way (a donut, once round)")
+  fake.phone_open = true
+  g.frame(how)
+  g.frame(how)
+  eq(easing(), false, "the camera off (the phone): nothing left to ease in")
+  fake.phone_open = false
+end)

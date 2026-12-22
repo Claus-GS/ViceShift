@@ -20,6 +20,9 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   for it as well, so R1 alone gave the drift assist's turn and kick with no handbrake on: fixed.
 - Motorbikes the game itself calls no bike (a Sanchez, a Manchez) are bikes here by name: the bikes' gears, no key
   to turn, and Vice Bike's when it runs.
+- Drift camera, as it starts: with the right stick held over as the camera comes on (getting in, or back from the
+  phone or the weapon wheel) the side view was 11 degrees off and crept back over a second; it is straight from the
+  side at once now. Driving is unchanged.
 - **A spawn point, for trying a drift line again and again.** Hold L1 and D-pad down for a second to set it where
   the car is; hold L1 and D-pad up for half a second to go back there, facing the same way, at the speed and in the
   gear it had, its engine running as it was there (a stall on the way isn't brought along). **Fix car on respawn**
