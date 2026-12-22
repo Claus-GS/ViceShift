@@ -50,6 +50,7 @@ local DEFAULTS = {
   ignition = true,           -- a stall turns the engine off, and so does getting into a standing car: a half turn of
                              -- the left stick (like a key) starts it
   key_ignition = "",         -- keyboard: this key starts it too; "" for none
+  native_gears = false,      -- the game's own gearbox, each car's own gears, shifted by hand (through the plugin)
   protect_downshift = true,  -- refuse a downshift that would pass the rev limiter
   rev_match = true,          -- a downshift blips the throttle up to the new gear's revs: no gap, no jolt
   shift_time = 0.12,         -- seconds without drive on each shift
@@ -330,9 +331,11 @@ local function unitName() return cfg.units == "mph" and "mph" or "km/h" end
 
 local function sendState(now, cap, hide, force)
   cap = cap or 0
-  if force or math.abs(cap - S.sentCap) > 0.01 or hide ~= S.sentHide or now - S.sentAt >= 200 then
-    vh.emit("viceshift:state", {cap = cap + 0.0, hide = hide})
-    S.sentCap, S.sentHide, S.sentAt = cap, hide, now
+  if force or math.abs(cap - S.sentCap) > 0.01 or hide ~= S.sentHide or now - S.sentAt >= 200 or
+     S.holdGear ~= S.sentGear then
+    vh.emit("viceshift:state",
+      {cap = cap + 0.0, hide = hide, gear = S.holdGear or 0, native = cfg.native_gears and 1 or 0})
+    S.sentCap, S.sentHide, S.sentAt, S.sentGear = cap, hide, now, S.holdGear
   end
 end
 
@@ -369,7 +372,7 @@ local function release(car, now)
   end
   S.powered, S.limiting, S.limCap, S.clutchIn, S.kickUntil = false, false, nil, false, 0
   S.stalled, S.stallSince, S.crankUntil, S.launchArmed, S.launchSince, S.launching = false, nil, nil, false, nil, false
-  S.keyOff = false
+  S.keyOff, S.holdGear = false, 0
   S.shock, S.hbHeld, S.hbSince, S.pushed, S.twisted, S.ebFrom = nil, false, nil, nil, false, nil
   S.lfb, S.lfFrom = false, nil
   buzzStop()
@@ -1700,6 +1703,7 @@ local function setUp(car, me)
   local own = name and type(cfg.gears_by_model) == "table" and cfg.gears_by_model[name]
   local n = type(own) == "number" and own == own and math.floor(own) or (S.bike and cfg.bike_gears or cfg.gears)
   S.n = clamp(n, 1, 10)
+  S.simN = S.n
   -- every car gets the same gears, whatever its own top speed, so they all feel alike
   S.vmax = GEAR_TOP * cfg.top_speed_scale
   S.tops = gearTops(S.vmax, S.n)
@@ -2580,6 +2584,59 @@ local function clutchHeld(pad, busy)
   return false
 end
 
+function HAND.hideNow(busy, throttle, clutch, now)
+  local hide = (cfg.block_buttons and not busy) and hideMask() or 0
+  -- standing still for a second with the throttle out, the game gets the shift buttons too (the mod still shifts by
+  -- them): whatever the mod can tell of where the car is, a shop's or a garage's menu gets its Circle
+  if S.stoodSince and now - S.stoodSince >= 1000 and throttle < 0.1 and not clutch then hide = 0 end
+  if S.gunOut then hide = hide & ~(1 << SDL_BUTTON.lb) end  -- (L1 puts it away: HAND.gun)
+  if S.spawnArm and not busy then hide = hide | HAND.SPAWN_HIDE end
+  if S.menuOpen then hide = MENU_HIDE end
+  return hide
+end
+
+-- ---- the game's own gearbox (native_gears) -----------------------------------------------------------------------
+-- With native_gears on, the plugin finds the player's car's own gearbox and holds the gear the mod asks for: each car
+-- keeps its own gear count, ratios, shifts and sound, and the mod only says which gear. No speed cap, no bog, no
+-- shift gap of the mod's: the game's gearbox does those. The plugin says what it found about ten times a second;
+-- when it can't (another game build, an electric car), the mod's own gears carry on as before.
+HAND.NATIVE = {ok = false}
+function HAND.nativeOn(now)
+  local N = HAND.NATIVE
+  return cfg.native_gears and N.ok and now - (N.at or -1e9) < 600 and (N.count or 0) >= 2
+end
+function HAND.nativeTick(now, dt, car, pad, speed, busy, clutch)
+  local N = HAND.NATIVE
+  if S.n ~= N.count then S.n = N.count S.gear = clamp(S.gear, 1, S.n) end
+  if S.wantBest then S.gear, S.wantBest = clamp(N.gear or 1, 1, S.n), false end
+  if S.wantUp then
+    if S.gear < S.n then S.gear = S.gear + 1 flash("up", now) else flash("top", now) end
+  end
+  if S.wantDown then
+    if S.gear > 1 then S.gear = S.gear - 1 flash("down", now) else flash("bottom", now) end
+  end
+  S.wantUp, S.wantDown = false, false
+  local throttle = pedals(pad, speed)
+  S.throttle, S.clutchIn, S.reversing = throttle, clutch, false
+  S.rpm = S.rpm + (clamp(N.rpm or IDLE, 0, 1) - S.rpm) * math.min(1, dt * 14)
+  S.limiting = S.rpm >= 0.97 and throttle > 0.3
+  -- the key still works on the game's gearbox: off when got in, a half turn starts it
+  if S.stalled and cfg.ignition then
+    if not S.engineCut or now - (S.engineAt or 0) > 500 then HAND.engine(car, false) end
+    if S.crankUntil then
+      if now >= S.crankUntil then S.stalled, S.keyOff, S.crankUntil = false, false, nil HAND.engine(car, true) end
+    elseif HAND.keyTurned(pad, now, busy) then
+      S.crankUntil = now + CRANK_MS
+    end
+  elseif S.stalled or S.engineCut then
+    S.stalled, S.keyOff, S.crankUntil = false, false, nil
+    if S.engineCut then HAND.engine(car, true) end
+  end
+  S.holdGear = S.gear
+  sendState(now, 0, HAND.hideNow(busy, throttle, clutch, now))
+  S.sentThisFrame = true
+end
+
 -- ---- the ignition ---------------------------------------------------------------------------------------------
 -- With ignition on, a stalled engine is really off (the game's own engine, sound and lights), and so is a standing
 -- car's when the player gets in. A half turn of the left stick, like a key, within KEY_MS cranks it; it catches in
@@ -2634,6 +2691,9 @@ local function gearbox(now, dt, car, pad, speed)
     end
   end
   S.padUp, S.padDown = up, down
+  if HAND.nativeOn(now) then return HAND.nativeTick(now, dt, car, pad, speed, busy, clutch) end
+  S.holdGear = 0
+  if S.n ~= S.simN and S.simN then S.n = S.simN S.gear = clamp(S.gear, 1, S.n) end
   if S.wantBest then S.gear, S.wantBest, S.limiting, S.limCap = bestGear(speed), false, false, nil end
   if S.wantUp then shiftUp(now, clutch) end
   if S.wantDown then shiftDown(now, clutch) end
@@ -2868,14 +2928,7 @@ local function gearbox(now, dt, car, pad, speed)
     S.hbSince = nil
   end
   S.hbHeld = hb
-  local hide = (cfg.block_buttons and not busy) and hideMask() or 0
-  -- standing still for a second with the throttle out, the game gets the shift buttons too (the mod still shifts by
-  -- them): whatever the mod can tell of where the car is, a shop's or a garage's menu gets its Circle
-  if S.stoodSince and now - S.stoodSince >= 1000 and throttle < 0.1 and not clutch then hide = 0 end
-  if S.gunOut then hide = hide & ~(1 << SDL_BUTTON.lb) end  -- (L1 puts it away: HAND.gun)
-  if S.spawnArm and not busy then hide = hide | HAND.SPAWN_HIDE end
-  if S.menuOpen then hide = MENU_HIDE end
-  sendState(now, cap, hide)
+  sendState(now, cap, HAND.hideNow(busy, throttle, clutch, now))
   S.sentThisFrame = true
 
   -- a short gear pulls harder than the game's automatic would here (that one keeps about 65 % of its range); race
@@ -3864,6 +3917,18 @@ vh.on("viceshift:plugin", function(_, v)
   end
 end)
 vh.on("viceshift:cap_refused", function() S.capRefused = true end)
+vh.on("viceshift:gearbox", function(_, v)
+  if type(v) ~= "table" then return end
+  local N = HAND.NATIVE
+  local was = N.ok
+  N.ok, N.at = v.ok == true, vh.ticks()
+  N.count = math.tointeger(tonumber(v.count) or 0) or 0
+  N.gear, N.rpm = tonumber(v.gear), tonumber(v.rpm)
+  if was ~= N.ok then
+    vh.log(TAG .. ": the game's own gearbox " .. (N.ok and ("in use, " .. N.count .. " gears") or
+      ("not in use: " .. tostring(v.why or "?") .. "; the mod's own gears instead")))
+  end
+end)
 -- Vice Bike says it is there (every half second): bikes, quads and bicycles are its own. Answered now and then, so
 -- it knows this gearbox stands aside for them.
 vh.on("vicebike:alive", function(_, v)

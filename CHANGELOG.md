@@ -9,6 +9,7 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
 **Testers and contributors wanted.** Drive it in your cars and say how it feels, or send a pull request: see
 *Help wanted* in the README. The goal is full simulator support (wheels, pedals, shifters, force feedback).
 
+- **Test: the game's own gearbox.** `native_gears = true` in config.lua (off by default) keeps each car's own gearbox, with its own gear count, ratios, shifts and sound, and you pick the gear by hand. ViceShift.asi hooks the game's gearbox update (game build 1.0.2.1 only; on any other build it refuses, and the mod's own gears carry on). Thanks to Manual 6 (github.com/jackonick/Manual-6) for finding how the game's gearbox works.
 - **Turn the key.** With `ignition` on (the default), a stall really turns the engine off, and so does getting into a standing car (the panel says ENGINE OFF). Turn the left stick half a circle, either way, like a key: it cranks and catches in first or second, or with the clutch in. `key_ignition` sets a keyboard key for it.
 - **Six gear indicators to pick from.** The menu's "Gear panel" row now picks Off or one of six styles: Sunset (the panel so far), Analog speedometer, Rev arc, Minimal, Retro LCD and Rally bar. Each is drawn from a cached layer plus a few live calls, as light as the old panel.
 - **Brake strength** in the menu (0.5 to 2, 1.0 is the game's own): above 1 a push slows the car more while the

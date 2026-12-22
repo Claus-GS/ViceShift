@@ -34,6 +34,9 @@ return {
                              -- (the panel says ENGINE OFF). Turn the left stick half a circle, like a key, to start
                              -- it: it catches in first or second, or with the clutch in. false: as before
   key_ignition = "",         -- keyboard: a key that starts it too, e.g. "I"; "" for none
+  native_gears = false,      -- TEST: the game's own gearbox instead of the mod's gears. Each car keeps its own gear
+                             -- count, ratios and shifts; you pick the gear by hand. Needs ViceShift.asi and game
+                             -- build 1.0.2.1 (anything else: the mod's own gears, and ViceHook.log says why)
   protect_downshift = true,  -- refuse a downshift that would over-rev (the gear flashes red)
   rev_match = true,          -- a downshift blips the throttle up to the new gear's revs: no gap in the drive and no
                              -- jolt. Off: the shift has its gap, then a short jolt as the wheels drag the engine up

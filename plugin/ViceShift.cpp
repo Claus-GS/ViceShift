@@ -15,6 +15,16 @@
 //   Lua -> plugin  "viceshift:hello"  {} : asks for the next message.
 //   plugin -> Lua  "viceshift:plugin" {"version": 2, "build": "1.3.0", "hooked": bool}
 //   plugin -> Lua  "viceshift:cap_refused" {} : ViceHook couldn't set this car's speed cap.
+//
+//   3. With "native": 1 in "viceshift:state" (the mod's native_gears switch), the game's OWN gearbox: the player's car
+//      keeps its own gears, and "gear": n (1 = first forward gear, 0 = none) holds the n-th of them. It hooks the
+//      game's gearbox update (game build 1.0.2.1; the hook is refused on any other build, its first bytes checked)
+//      and, for the player's gearbox only, narrows the gears the game may pick to the held one for that one call.
+//      The facts about the game (where the update is, its arguments, the fields, the way from a car to its gearbox)
+//      are Manual 6's research (github.com/jackonick/Manual-6) and vise-manuals' notes; the code here is our own.
+//   plugin -> Lua  "viceshift:gearbox" {"ok": true, "count": forward gears, "gear": engaged forward gear, "rpm": 0..1}
+//                                       about ten times a second while the player drives with "native" on;
+//                  {"ok": false, "why": "..."} when it can't (another game build, no gearbox found for this car).
 #include <windows.h>
 
 #include <atomic>
@@ -52,6 +62,9 @@ using EventEmitFn = BOOL (*)(const char*, const char*);
 using LogLineFn = void (*)(const char*);
 using UnloadHandlerRegisterFn = void (*)(HMODULE, void (*)());
 using HookVersionFn = uint32_t (*)();
+using GameBaseFn = void* (*)();
+using MemReadFn = BOOL (*)(const void*, void*, size_t);
+using HookInstallFn = int (*)(HMODULE, void*, void*, void**, const void*, int);
 
 ScriptRegisterFn pScriptRegister;
 ScriptUnregisterFn pScriptUnregister;
@@ -66,6 +79,9 @@ EventEmitFn pEmit;
 LogLineFn pLog;
 UnloadHandlerRegisterFn pUnloadHandlerRegister;
 HookVersionFn pHookVersion;
+GameBaseFn pGameBase;
+MemReadFn pMemRead;
+HookInstallFn pHookInstall;
 
 HMODULE g_module;
 constexpr uint32_t kSpeedCap = 0x03F0E258u;  // VH_HANDLING_SPEED_CAP (ViceHook 0.24.0)
@@ -112,6 +128,8 @@ bool exists(Ent e) {
 std::atomic<float> g_cap{0.f};          // m/s, 0 = none
 std::atomic<uint32_t> g_hide{0};        // SDL_GamepadButton bits
 std::atomic<ULONGLONG> g_stateAt{0};    // when the mod last said so (GetTickCount64)
+std::atomic<bool> g_native{false};      // the game's own gearbox wanted
+std::atomic<int> g_holdGear{0};         // its forward gear to hold, 1 up; 0 = the game's own choice
 
 // ---- keeping buttons from the game: SDL_GetGamepadButton
 //
@@ -310,12 +328,160 @@ void unhook() {
     // jump no longer leads there, as the swap above put ViceHook's own target back.
 }
 
+// ---- the game's own gearbox (build 1.0.2.1)
+//
+// The game updates each car's gearbox every physics step through one function. For the player's gearbox, while the
+// mod holds a gear, the lowest and highest gears the update may pick are both set to that gear for the call and put
+// back after it, so the game shifts there itself (its own shift, clutch and sound) and keeps it. Held in first, the
+// reverse gear stays allowed, so braking to a stop still backs up as in the game. Only those two fields are written,
+// and only for the length of the call.
+
+constexpr uintptr_t kGearboxUpdate = 0x5199C60;  // RVAs in game build 1.0.2.1
+constexpr uintptr_t kGuidToVehicle = 0x4372D0;
+constexpr uintptr_t kVehicleToC10 = 0x5056860;
+const uint8_t kGearboxHead[8] = {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54};  // push r15/r14/r13/r12
+
+// the gearbox's fields, 32-bit each
+constexpr size_t kEngaged = 0xC4, kCount = 0xD4, kHighest = 0xD8, kLowest = 0xDC, kReverse = 0xE4, kFirst = 0xE8;
+constexpr size_t kRatios = 0x28, kNoGears = 0xF5;
+
+using GearboxUpdateFn = float (*)(void*, float, float, float, float, uint8_t, float, float, float, float, float,
+                                  float, float, float);
+using GuidToVehicleFn = void* (*)(const Ent*);
+using VehicleToC10Fn = void* (*)(uint32_t);
+
+GearboxUpdateFn g_update;                // the game's update, as it was
+std::atomic<uint8_t*> g_gearbox{nullptr};  // the player's car's gearbox, while it is driven with "native" on
+std::atomic<float> g_engine{0.f}, g_redline{0.f};
+std::atomic<int> g_engagedSeen{-1};
+int g_hookId;                            // script thread
+bool g_hookTried;                        // tried once this load: the answer doesn't change
+
+int32_t i32(const uint8_t* p, size_t at) {
+    int32_t v;
+    memcpy(&v, p + at, 4);
+    return v;
+}
+void setI32(uint8_t* p, size_t at, int32_t v) { memcpy(p + at, &v, 4); }
+
+float hkGearbox(void* gearbox, float throttle, float idle, float top, float engine, uint8_t a6, float a7, float a8,
+                float a9, float a10, float a11, float a12, float a13, float a14) {
+    auto* p = static_cast<uint8_t*>(gearbox);
+    const int hold = g_holdGear.load(std::memory_order_relaxed);
+    const bool fresh = GetTickCount64() - g_stateAt.load(std::memory_order_relaxed) < 400;
+    if (!p || p != g_gearbox.load(std::memory_order_acquire))
+        return g_update(gearbox, throttle, idle, top, engine, a6, a7, a8, a9, a10, a11, a12, a13, a14);
+    g_engine.store(engine, std::memory_order_relaxed), g_redline.store(top, std::memory_order_relaxed);
+    const int32_t count = i32(p, kCount), first = i32(p, kFirst), reverse = i32(p, kReverse);
+    if (!hold || !fresh || count < 2 || count > 24 || first < 0 || count - first <= 1) {
+        const float r = g_update(gearbox, throttle, idle, top, engine, a6, a7, a8, a9, a10, a11, a12, a13, a14);
+        g_engagedSeen.store(i32(p, kEngaged), std::memory_order_relaxed);
+        return r;
+    }
+    const int32_t highest = i32(p, kHighest), lowest = i32(p, kLowest);
+    int32_t gear = first + hold - 1;
+    if (gear > count - 1) gear = count - 1;
+    setI32(p, kHighest, gear);
+    setI32(p, kLowest, hold == 1 && reverse >= 0 && reverse < first ? reverse : gear);
+    const float r = g_update(gearbox, throttle, idle, top, engine, a6, a7, a8, a9, a10, a11, a12, a13, a14);
+    setI32(p, kHighest, highest);
+    setI32(p, kLowest, lowest);
+    g_engagedSeen.store(i32(p, kEngaged), std::memory_order_relaxed);
+    return r;
+}
+
+// The hook, once a load. NULL reason when it is in.
+const char* hookGearbox() {
+    if (g_hookId) return nullptr;
+    if (g_hookTried) return "the game's gearbox couldn't be hooked (see the line above)";
+    g_hookTried = true;
+    if (!pHookInstall || !pGameBase || !pMemRead) {
+        log("the game's own gearbox needs ViceHook 0.12.0 or newer");
+        return "ViceHook is too old for the game's own gearbox";
+    }
+    auto* base = static_cast<uint8_t*>(pGameBase());
+    void* original = nullptr;
+    g_hookId = pHookInstall(g_module, base + kGearboxUpdate, reinterpret_cast<void*>(&hkGearbox), &original,
+                            kGearboxHead, sizeof(kGearboxHead));
+    if (!g_hookId || !original) {
+        g_hookId = 0;
+        log("the game's own gearbox can't be used: its update isn't where game build 1.0.2.1 has it (another build?)");
+        return "this game build isn't the one the game's own gearbox is known in (1.0.2.1)";
+    }
+    g_update = reinterpret_cast<GearboxUpdateFn>(original);
+    log("the game's own gearbox is hooked (its gearbox update, build 1.0.2.1)");
+    return nullptr;
+}
+
+// The player's car's gearbox: car -> CVehicle -> its handling component -> the gearbox in it. Only once the hook is
+// in (its byte check is what says this is the build these addresses belong to). Checked as a gearbox before use.
+uint8_t* gearboxOf(Ent car, const char** why) {
+    auto* base = static_cast<uint8_t*>(pGameBase());
+    auto* vehicle = static_cast<uint8_t*>(reinterpret_cast<GuidToVehicleFn>(base + kGuidToVehicle)(&car));
+    uint32_t ecs = 0;
+    if (!vehicle || !pMemRead(vehicle + 0x9C, &ecs, 4) || !ecs)
+        return *why = "this car has no gearbox the mod can find", nullptr;
+    auto* c10 = static_cast<uint8_t*>(reinterpret_cast<VehicleToC10Fn>(base + kVehicleToC10)(ecs));
+    if (!c10) return *why = "this car has no gearbox the mod can find", nullptr;
+    uint8_t* gb = c10 + 0x10;
+    uint8_t f[0x100];
+    if (!pMemRead(gb, f, sizeof(f))) return *why = "this car's gearbox can't be read", nullptr;
+    const int32_t count = i32(f, kCount), first = i32(f, kFirst), reverse = i32(f, kReverse);
+    const int32_t engaged = i32(f, kEngaged), hi = i32(f, kHighest), lo = i32(f, kLowest);
+    uint64_t ratios;
+    memcpy(&ratios, f + kRatios, 8);
+    if (f[kNoGears]) return *why = "this car has no gears (electric)", nullptr;
+    if (count < 2 || count > 24 || first < 0 || first >= count || reverse < -1 || reverse >= count || engaged < 0 ||
+        engaged >= count || lo < 0 || hi >= count || lo > hi || !ratios)
+        return *why = "what was found for this car doesn't look like a gearbox", nullptr;
+    if (count - first <= 1) return *why = "this car has one gear", nullptr;
+    return gb;
+}
+
+void nativeTick(Ent car, bool driving, ULONGLONG now) {
+    static ULONGLONG sentAt;
+    static Ent seenCar;
+    static const char* said;
+    const bool want = g_native.load(std::memory_order_relaxed) &&
+                      now - g_stateAt.load(std::memory_order_relaxed) < 1000;
+    if (!want || !driving) {
+        g_gearbox.store(nullptr, std::memory_order_release);
+        g_holdGear.store(0, std::memory_order_relaxed);
+        seenCar = Ent{}, said = nullptr;
+        return;
+    }
+    if (now - sentAt < 100 && car == seenCar) return;
+    sentAt = now;
+    const char* why = hookGearbox();
+    uint8_t* gb = why ? nullptr : gearboxOf(car, &why);  // again each time: the game can swap it mid-drive
+    if (gb != g_gearbox.load()) g_engagedSeen.store(-1), g_engine.store(0.f), g_redline.store(0.f);
+    g_gearbox.store(gb, std::memory_order_release);
+    if (car != seenCar) said = nullptr;
+    seenCar = car;
+    char json[160];
+    if (!gb) {
+        if (why != said) log("the game's own gearbox: %s", why), said = why;
+        snprintf(json, sizeof(json), "{\"ok\":false,\"why\":\"%s\"}", why);
+    } else {
+        int32_t count = 0, first = 0;
+        pMemRead(gb + kCount, &count, 4), pMemRead(gb + kFirst, &first, 4);
+        int engaged = g_engagedSeen.load();
+        if (engaged < 0) pMemRead(gb + kEngaged, &engaged, 4);
+        const float red = g_redline.load(), eng = g_engine.load();
+        const double rpm = red > 1.f ? eng / red : 0.0;
+        if (said) log("the game's own gearbox: found, %d forward gears", count - first), said = nullptr;
+        snprintf(json, sizeof(json), "{\"ok\":true,\"count\":%d,\"gear\":%d,\"rpm\":%.3f}", count - first,
+                 engaged - first + 1, rpm < 0 ? 0.0 : (rpm > 1.2 ? 1.2 : rpm));
+    }
+    if (pEmit) pEmit("viceshift:gearbox", json);
+}
+
 // ---- events
 
 void sayHello() {
     char json[128];
-    snprintf(json, sizeof(json), "{\"version\":%d,\"build\":\"%s\",\"hooked\":%s}", kProtocol, MG_VERSION_STR,
-             g_hooked.load() ? "true" : "false");
+    snprintf(json, sizeof(json), "{\"version\":%d,\"build\":\"%s\",\"hooked\":%s,\"native\":true}", kProtocol,
+             MG_VERSION_STR, g_hooked.load() ? "true" : "false");
     if (pEmit) pEmit("viceshift:plugin", json);
 }
 
@@ -334,6 +500,9 @@ void onState(const char*, const char* json, void*) {
     const double cap = field(json, "cap", 0), hide = field(json, "hide", 0);
     g_cap.store(cap > 0 && cap < 500 ? static_cast<float>(cap) : 0.f, std::memory_order_relaxed);
     g_hide.store(hide >= 0 && hide < 4294967296.0 ? static_cast<uint32_t>(hide) : 0u, std::memory_order_relaxed);
+    const double gear = field(json, "gear", 0);
+    g_native.store(field(json, "native", 0) > 0, std::memory_order_relaxed);
+    g_holdGear.store(gear >= 1 && gear <= 24 ? static_cast<int>(gear) : 0, std::memory_order_relaxed);
     g_stateAt.store(GetTickCount64(), std::memory_order_relaxed);
 }
 void onHello(const char*, const char*, void*) { sayHello(); }
@@ -395,6 +564,7 @@ void scriptMain() {
         const Ent car = me.valid() ? vehicleOf(me) : Ent{};
         const bool driving = car.valid() && driverOf(car) == me;
         const bool fresh = now - g_stateAt.load(std::memory_order_relaxed) < 1000;
+        nativeTick(car, driving, now);
         const float want = driving && fresh ? g_cap.load(std::memory_order_relaxed) : 0.f;
         if (g_capped.valid() && (g_capped != car || want <= 0)) dropCap(), applied = 0;
         if (car != refused) refused = Ent{};
@@ -428,6 +598,9 @@ bool resolve() {
     pEmit = reinterpret_cast<EventEmitFn>(get("eventEmit"));
     pUnloadHandlerRegister = reinterpret_cast<UnloadHandlerRegisterFn>(get("unloadHandlerRegister"));
     pHookVersion = reinterpret_cast<HookVersionFn>(get("getHookVersion"));
+    pGameBase = reinterpret_cast<GameBaseFn>(get("getGameBase"));
+    pMemRead = reinterpret_cast<MemReadFn>(get("memRead"));
+    pHookInstall = reinterpret_cast<HookInstallFn>(get("hookInstall"));
     if (!pScriptRegister || !pWait || !pInit || !pPush || !pCall || !pHandlingSet || !pHandlingReset || !pSubscribe ||
         !pEmit) {
         log("this ViceHook.dll lacks what the plugin needs (0.24.0 or newer): not started");
