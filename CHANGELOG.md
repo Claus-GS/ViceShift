@@ -27,6 +27,10 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
 - After the key's start the engine is held on for a second and a half (with the throttle held it could go, cut out
   and start again). A stall and each turn of the key say a line in ViceHook.log.
 - With the key (`ignition`), the engine catches 0.2 s after the half turn instead of 0.6 s.
+- All six gear panels: the status word (CLUTCH, LEFT FOOT, LIMITER, ENGINE OFF, LAUNCH, REV LIMIT) has a place of
+  its own in each, where nothing else is drawn: under the sun (Sunset), on a tag under the dial (Analog), in a foot
+  under the arc (Rev arc), on a row under the speed (Minimal), beside the gear (Retro LCD), under the speed on two
+  lines (Rally bar). A two-digit gear has room in each.
 - Gear panel 3 (Rev arc): the scale's numbers stand outside the arc; the gear stood on the 4 before.
 - Closing the menu with the pad (R1 + D-pad right) no longer moves the slider under the cursor a step up when the
   arrow lands a frame before R1. Every slider of the menu is now walked by a test: one step a press, down as well
