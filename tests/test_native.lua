@@ -205,3 +205,107 @@ test("getting out lets the held gear go at once, with no button hidden and no ca
   w.step(1, 0)
   eq((lastState()), 0, "no gear held the moment the player is out")
 end)
+
+-- ---- each car's own gear count, on the mod's own gears (car_gears) ------------------------------------------------
+
+-- every "native" the mod sent the plugin since the emitted list was last emptied, in order
+local function natives()
+  local t = {}
+  for _, e in ipairs(fake.emitted) do
+    if e.name == "viceshift:state" then t[#t + 1] = tonumber(e.json:match('"native":(%d+)')) end
+  end
+  return t
+end
+
+test("car_gears: the car is asked about as the player sits down, and the mod's gears are spread over its own count",
+  function()
+    local w = H.sim({config = H.with({car_gears = true})})
+    getIn(w)
+    local gear, native = lastState()
+    eq(native, 1, "the plugin is asked to look at the car's gearbox")
+    eq(gear, 0, "and to hold no gear: the game's gearbox is only read")
+    ok(w.label("/6"), "the menu's six gears meanwhile")
+    answer(w, 2, '{"ok":true,"count":4,"gear":1,"rpm":0.2}')
+    ok(w.label("/4"), "the car's own four gears")
+    w.step(30, 0.5)
+    gear, native = lastState()
+    eq(native, 0, "asked once: the plugin is left alone again")
+    eq(gear, 0, "no gear held")
+    w.step(60 * 4, 1)
+    ok(w.st.cap > 0, "the mod's own limiter works the gears: " .. tostring(w.st.cap))
+    for _ = 1, 6 do w.press("b") w.step(40, 1) end
+    ok(w.label("4") and w.label("/4"), "the top gear is the car's fourth")
+  end)
+
+test("car_gears: a model's count is asked for once a run", function()
+  local w = H.sim({config = H.with({car_gears = true})})
+  getIn(w)
+  answer(w, 2, '{"ok":true,"count":7,"gear":1,"rpm":0.2}')
+  ok(w.label("/7"), "seven gears")
+  fake.enter(nil)
+  w.step(30, 0)
+  fake.emitted = {}
+  getIn(w)
+  ok(w.label("/7"), "seven at once, the second time in")
+  for _, n in ipairs(natives()) do eq(n, 0, "and nothing asked of the plugin") end
+end)
+
+test("car_gears: a car with no gearbox to read keeps the menu's gears, and is not asked about again", function()
+  local w = H.sim({config = H.with({car_gears = true})})
+  getIn(w)
+  answer(w, 2, '{"ok":false,"why":"this car has no gears (electric)"}')
+  ok(w.label("/6"), "the menu's six gears")
+  w.step(30, 0.5)
+  local _, native = lastState()
+  eq(native, 0, "the asking is over")
+  ok(w.logged("own gear count can't be read"), "the log says why")
+end)
+
+test("car_gears: no answer (an older plugin): the menu's gears, the asking ends by itself", function()
+  local w = H.sim({config = H.with({car_gears = true})})
+  getIn(w)
+  w.step(60 * 4, 0.5)
+  local _, native = lastState()
+  eq(native, 0, "given up after a moment")
+  ok(w.label("/6"), "the menu's six gears")
+end)
+
+test("car_gears off (the default): the car is never asked about, the gears are the menu's", function()
+  local w = H.sim()
+  getIn(w)
+  w.step(30, 0.5)
+  for _, n in ipairs(natives()) do eq(n, 0, "nothing asked") end
+  -- a word from the plugin all the same (another mod's doing, a late one): the gears stay
+  answer(w, 2, '{"ok":true,"count":4,"gear":1,"rpm":0.2}')
+  ok(w.label("/6"), "six gears still")
+end)
+
+test("car_gears with the game's own gearbox on: its count is kept for the mod's gears", function()
+  local w = H.sim({config = H.with({car_gears = true, native_gears = true})})
+  getIn(w)
+  answer(w, 10, '{"ok":true,"count":4,"gear":1,"rpm":0.5}')
+  ok(w.label("/4"), "the game's four gears")
+  fake.press("F12")
+  w.step(2, 0.5)
+  ok(w.click("Game's own gearbox"), "the game's gearbox switched off in the menu")
+  fake.press("F12")
+  w.step(60, 0.5)
+  ok(w.label("/4"), "four of the mod's own")
+  local _, native = lastState()
+  eq(native, 0, "and the plugin is left alone")
+end)
+
+test("car_gears: a car got into with the gears left to the game is asked about once they are the mod's", function()
+  local w = H.sim({config = H.with({car_gears = true, enabled = false})})
+  getIn(w)
+  w.step(60 * 5, 0.5)  -- five seconds on the game's automatic: nothing is sent meanwhile, the asking waits
+  fake.press("F12")
+  w.step(2, 0.5)
+  ok(w.click("Manual gears"), "manual switched on in the menu")
+  fake.press("F12")
+  w.step(3, 0.5)
+  local _, native = lastState()
+  eq(native, 1, "asked now")
+  answer(w, 2, '{"ok":true,"count":8,"gear":1,"rpm":0.2}')
+  ok(w.label("/8"), "the car's own eight gears")
+end)

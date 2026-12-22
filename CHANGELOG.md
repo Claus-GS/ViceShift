@@ -27,6 +27,11 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
 - **The menu leaves the screen when the game is paused or the map is open**, from any page, and its key and the
   pad's combo don't open it over them. What it had changed is kept.
 - **Game's own gearbox** is a switch on the menu's main page, under Manual gears, and is kept like the rest.
+- **Each car's own gear count.** A new switch on the Gearing page (`car_gears`, off by default): the mod's own gears,
+  with their limiter, bog, clutch and drift torque as before, but as many of them as the car has in the game. The
+  count is read through ViceShift.asi as you sit down (game build 1.0.2.1), once for each model; a car it can't be
+  read for keeps the number on the Gears slider, and ViceHook.log says why. A count set in `gears_by_model` comes
+  first.
 - **The drift camera never switches.** It is steady in the world always: in a donut and a slow circle too, where it
   used to change to a camera carried with the car after a full round (a step in the view each time). Only a look
   back or sideways cuts. `cam_ride_with_car = true` in config.lua brings the donut's own camera back (then only for

@@ -51,6 +51,7 @@ local DEFAULTS = {
                              -- the left stick (like a key) starts it
   key_ignition = "",         -- keyboard: this key starts it too; "" for none
   native_gears = false,      -- the game's own gearbox, each car's own gears, shifted by hand (through the plugin)
+  car_gears = false,         -- the mod's own gears, as many as the car has of its own (read through the plugin)
   protect_downshift = true,  -- refuse a downshift that would pass the rev limiter
   rev_match = true,          -- a downshift blips the throttle up to the new gear's revs: no gap, no jolt
   shift_time = 0.12,         -- seconds without drive on each shift
@@ -139,7 +140,7 @@ local MENU_KEYS = {
   hud_scale = true, hud_x = true, hud_y = true, low_gear_torque = true, engine_braking = true, drift_cam = true,
   cam_swing = true, cam_lag = true, cam_distance = true, cam_height = true, cam_fov = true,
   race = true, clutch = true, clutch_kick = true, limiter_buzz = true, drift_score = true, buzz_strength = true,
-  spawn_fix = true, brake_strength = true, hud_style = true, native_gears = true,
+  spawn_fix = true, brake_strength = true, hud_style = true, native_gears = true, car_gears = true,
 }
 
 -- SDL_GamepadButton numbers, for the plugin (which buttons to keep from the game), and winuser.h's VK_GAMEPAD_*
@@ -331,15 +332,7 @@ local function unitName() return cfg.units == "mph" and "mph" or "km/h" end
 
 -- ---- the plugin: the speed cap and the hidden buttons --------------------------------------------------------------
 
-local function sendState(now, cap, hide, force)
-  cap = cap or 0
-  if force or math.abs(cap - S.sentCap) > 0.01 or hide ~= S.sentHide or now - S.sentAt >= 200 or
-     S.holdGear ~= S.sentGear then
-    vh.emit("viceshift:state",
-      {cap = cap + 0.0, hide = hide, gear = S.holdGear or 0, native = cfg.native_gears and 1 or 0})
-    S.sentCap, S.sentHide, S.sentAt, S.sentGear = cap, hide, now, S.holdGear
-  end
-end
+local sendState  -- (set below, once HAND is there: the file is at Lua's 200 locals, and it reads HAND.OWN)
 
 local function hideMask()
   local m = 0
@@ -479,6 +472,35 @@ local HAND = {
   LATE = 0.5,  -- frames after the blend's end: later than this (a frame the mod wasn't run on), the spare isn't
                -- where the view is any more
 }
+-- Each car's own gear count, for the mod's own gears (car_gears). His words, Dec 21, 4:54 PM: "Why would you make
+-- every car have the same gears? Just keep them how the game natively handles the gear count", and Dec 22, 4:09 AM:
+-- "instead of simulating the gear the whole time, we can get the gear range somehow from the vehicle, and then use
+-- that as our gearing for the simulation if the [game's own gearbox] is [unchecked]."
+-- The plugin reads a car's gearbox while the state it is sent says "native": 1, and says what it found about ten
+-- times a second ("viceshift:gearbox"). With "gear": 0 it holds no gear: the game's gearbox is only looked at. So a
+-- car whose count isn't known yet is asked about for a moment as the player sits down in it (ask, from setUp), the
+-- answer is kept by the model's name for the run (known: a number, or false for a car with no gearbox to read), and
+-- the mod's gears are spread again over that many (HAND.ownGears). Nothing else of the mod's gears changes: the top
+-- gear's speed, the spread, the limiter, the bog and the clutch are the mod's as before.
+HAND.OWN = {known = {}, WAIT = 3000}  -- ms: an answer is waited for this long (it comes within a few frames)
+
+-- What the plugin is told: the speed cap, the buttons to hide, the gear to hold in the game's own gearbox.
+function sendState(now, cap, hide, force)
+  cap = cap or 0
+  -- (a car's own gear count asked for: HAND.OWN. The wait runs from the first state that asks: with the gears
+  -- left to the game for a while, nothing is sent)
+  local A = HAND.OWN.ask
+  if A then
+    A.till = A.till or now + HAND.OWN.WAIT
+    if now > A.till or A.car ~= S.car then A, HAND.OWN.ask = nil, nil end
+  end
+  local native = (cfg.native_gears or A) and 1 or 0
+  if force or math.abs(cap - S.sentCap) > 0.01 or hide ~= S.sentHide or now - S.sentAt >= 200 or
+     S.holdGear ~= S.sentGear or native ~= S.sentNative then
+    vh.emit("viceshift:state", {cap = cap + 0.0, hide = hide, gear = S.holdGear or 0, native = native})
+    S.sentCap, S.sentHide, S.sentAt, S.sentGear, S.sentNative = cap, hide, now, S.holdGear, native
+  end
+end
 -- HAND.seen keeps where the nose pointed on the last few ticks (on the frame clock), and HAND.turn says from them how
 -- far it will have turned MS from now: as fast as over the last four ticks, changing as it did against the four
 -- before. (The smoothed turning speed the blends go by is a tenth of a second behind: too far out for placing a
@@ -1906,6 +1928,37 @@ HAND.MOTORBIKES = set({"akuma", "avarus", "bagger", "bati", "bati2", "bf400", "c
   "sanchez", "sanchez2", "sanctus", "shinobi", "shotaro", "sovereign", "stryder", "thrust", "vader", "vindicator",
   "vortex", "wolfsbane", "zombiea", "zombieb"})
 
+-- The mod's own gears over the car's own count N (the plugin's word: HAND.ownSaid).
+function HAND.ownGears(n)
+  if S.simN == n then return end
+  S.simN = n
+  S.tops = gearTops(S.vmax, n)
+  -- (on the game's own gearbox the count shown is the game's already; the mod's gears wait behind it)
+  if not HAND.NATIVE.live then S.n, S.gear, S.wantBest = n, clamp(S.gear, 1, n), true end
+  local t = {}
+  for i, top in ipairs(S.tops) do t[i] = string.format("%d", math.floor(top * 3.6 + 0.5)) end
+  vh.log(string.format("%s: %s has %d gears of its own: top speeds %s km/h", TAG, S.name or "this car", n,
+    table.concat(t, "/")))
+end
+-- The plugin's word about the car's gearbox (V, as it came), for the mod's own gears.
+function HAND.ownSaid(v)
+  local O, N = HAND.OWN, HAND.NATIVE
+  if not (S.car and S.ready) then return end
+  local n = v.ok == true and (N.count or 0) >= 2 and clamp(N.count, 2, 10) or nil
+  if n then O.known[S.name or S.car] = n end  -- (kept whenever it is said: on the game's own gearbox too)
+  local A = O.ask
+  if not A or A.car ~= S.car then return end
+  O.ask = nil
+  if n then return HAND.ownGears(n) end
+  -- no count for this car: the gears as set in the menu. A reason that isn't this car's (another game build,
+  -- another mod on the game's gearbox) holds for every car: not asked again this run
+  O.known[A.key] = false
+  local why = tostring(v.why or "no gearbox found")
+  if not why:find("this car", 1, true) then O.dead = true end
+  vh.log(string.format("%s: %s's own gear count can't be read (%s): %d gears, as set in the menu", TAG,
+    S.name or "this car", why, S.n))
+end
+
 local function setUp(car, me)
   local key = vh.model_key and vh.model_key(car)
   local name = key and vh.model_name and vh.model_name(key)
@@ -1919,6 +1972,17 @@ local function setUp(car, me)
   S.twoWheels = S.bike or (name and BICYCLES[name]) == true  -- what Vice Bike takes, when it runs
   local own = name and type(cfg.gears_by_model) == "table" and cfg.gears_by_model[name]
   local n = type(own) == "number" and own == own and math.floor(own) or (S.bike and cfg.bike_gears or cfg.gears)
+  -- the car's own gear count (car_gears; a count set for the model in config.lua comes first): what the plugin
+  -- said of this model before, else it is asked now, and the gears are spread again when it answers
+  HAND.OWN.ask = nil
+  if cfg.car_gears and type(own) ~= "number" and not S.skip and S.plugin ~= false then
+    local known = HAND.OWN.known[name or car]
+    if known then
+      n = known
+    elseif known == nil and not HAND.OWN.dead then
+      HAND.OWN.ask = {car = car, key = name or car}
+    end
+  end
   S.n = clamp(n, 1, 10)
   S.simN = S.n
   -- every car gets the same gears, whatever its own top speed, so they all feel alike
@@ -3992,7 +4056,9 @@ function HAND.menuPage(page)
   vh.ui.label(HAND.PAGES[page], HAND.UI.SUN)
   if page == "gearing" then
     if cfg.native_gears then vh.ui.label("The game's own gearbox is on: its gears", DIM) end
-    regear = slider("gears", "Gears") or regear
+    -- (his ask, Dec 22, 4:09 AM: the mod's gears, as many as the car has of its own. The slider is for the others)
+    regear = checkbox("car_gears", "Each car's own gear count") or regear
+    if not cfg.car_gears then regear = slider("gears", "Gears") or regear end
     regear = slider("spacing", "Gear spread") or regear
     regear = slider("top_speed_scale", "Gear length") or regear
     if not cfg.race then slider("low_gear_torque", "Drift torque") end
@@ -4509,6 +4575,9 @@ vh.on("viceshift:gearbox", function(_, v)
   N.ok, N.at = v.ok == true, vh.ticks()
   N.count = math.tointeger(tonumber(v.count) or 0) or 0
   N.gear, N.rpm = tonumber(v.gear), tonumber(v.rpm)
+  HAND.ownSaid(v)
+  -- (asked only for the car's gear count, with the mod's own gears: the game's gearbox isn't in use)
+  if not cfg.native_gears then N.ok = false return end
   if was ~= N.ok then
     vh.log(TAG .. ": the game's own gearbox " .. (N.ok and ("in use, " .. N.count .. " gears") or
       ("not in use: " .. tostring(v.why or "?") .. "; the mod's own gears instead")))

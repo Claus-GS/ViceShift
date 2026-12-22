@@ -21,7 +21,19 @@ VODKA and larp with ViceHook 0.24.0.
 `mod/main.lua`, `gearbox()`. Each gear's top speed is `vmax * (gear / gears) ^ spacing`, where `vmax` is 68.6 m/s
 (247 km/h) times `top_speed_scale` on every car: 64, 108, 147, 182, 215 and 247 km/h with six gears. The gears don't
 come from the car's own top speed, so every car shifts at the same speeds and feels alike; a faster car simply runs
-on past 247 km/h in its top gear, which has no limiter. Each frame the mod works out one number, the cap:
+on past 247 km/h in its top gear, which has no limiter.
+
+**How many gears.** The `gears` setting, for every car; or, with `car_gears` (the Gearing page's "Each car's own
+gear count"), as many as the car has in the game. A Lua script on ViceHook 0.24 can't read that, the plugin can
+(the game's gearbox in memory, as for `native_gears`): the plugin reads the player's car's gearbox while the state
+it is sent says `"native": 1`, and with `"gear": 0` it holds no gear, it only looks. So as the player sits down in
+a car whose count isn't known yet, the mod sends that for a moment (`HAND.OWN.ask`, at most 3 s), takes the count
+from the plugin's `viceshift:gearbox` answer, keeps it by the model's name for the run and spreads its gears again
+over that many (`HAND.ownGears`). An answer of "no" (an electric car, another game build) keeps the `gears` setting;
+a reason that isn't the car's own stops the asking for the run. Only the count is the car's: the top gear's speed,
+the spread and everything below are the mod's.
+
+Each frame the mod works out one number, the cap:
 
 1. **The limiter**: the gear's top speed. In a slide the revs run ahead of the road speed (`spin`: with the throttle
    in and the car sliding, the driven wheels turn faster than the car moves), so the rev bar and the limiter's buzz
@@ -463,7 +475,8 @@ for GTA VI yet.
 
 | Event | From | Value |
 |---|---|---|
-| `viceshift:state` | Lua, on every change and at least every 200 ms | `{"cap": m/s or 0, "hide": SDL button bits}` |
+| `viceshift:state` | Lua, on every change and at least every 200 ms | `{"cap": m/s or 0, "hide": SDL button bits, "gear": the gear to hold in the game's own gearbox or 0, "native": 1 to have that gearbox read}` |
+| `viceshift:gearbox` | plugin, ten times a second while `native` is 1 | `{"ok": true, "count": forward gears, "gear": the one engaged, "rpm": 0..1}` or `{"ok": false, "why": "..."}` |
 | `viceshift:hello` | Lua, every 2 s until answered (30 s) | `{}` |
 | `viceshift:plugin` | plugin, at start, when hooked, and on hello | `{"version": 2, "build": "1.4.0", "hooked": bool}` |
 | `viceshift:cap_refused` | plugin | `{}` |

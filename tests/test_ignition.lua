@@ -313,10 +313,11 @@ test("the gears spread again from the menu with the engine off: it stays off, an
   w.step(10, 0)
   fake.press("F12") w.step(3, 0)
   local before = w.count(" gears, top speeds")
-  -- (down to Gearing and into its page: the cursor is on Gears there)
+  -- (down to Gearing and into its page, and one row down there: the cursor is on Gears)
   for _ = 1, 4 do fake.key("DOWN", true) w.step(1, 0) fake.key("DOWN", false) w.step(1, 0) end
   fake.key("RETURN", true) w.step(1, 0) fake.key("RETURN", false) w.step(3, 0)
   ok(w.label("Gears"), "the gears' page")
+  fake.key("DOWN", true) w.step(1, 0) fake.key("DOWN", false) w.step(1, 0)
   fake.key("RIGHT", true) w.step(1, 0) fake.key("RIGHT", false) w.step(3, 0)
   ok(w.count(" gears, top speeds") > before, "the gears were spread again")
   fake.press("F12") w.step(3, 0)

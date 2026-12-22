@@ -9,6 +9,10 @@ return {
   -- Gears
   gears = 6,                 -- cars (2 to 10)
   bike_gears = 5,            -- motorbikes and quads (2 to 10)
+  car_gears = false,         -- true: the mod's gears, but as many as each car has of its own in the game (also a
+                             -- switch in the menu, on the Gearing page). The count is read through ViceShift.asi
+                             -- as you sit down (game build 1.0.2.1); a car it can't be read for gets the number
+                             -- above. A count set for a model below comes first
   gears_by_model = {         -- per model, by its spawn-list name (ViceHook.log names each car you get in)
     -- banshee = 7,
   },
