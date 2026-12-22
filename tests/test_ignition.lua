@@ -21,9 +21,9 @@ local function turnKey(w, turn, steps, start)
   fake.pad_state.lx, fake.pad_state.ly = 0, 0
 end
 
--- the panel names why the engine is off in turn with how to start it ("SPIN L-STICK"), and says STARTING cranking
+-- the panel says why the engine is off, and STARTING while it cranks
 local function shows(w, word)
-  return w.label(word) or w.label("SPIN L-STICK") or w.label("STARTING")
+  return w.label(word) or w.label("STARTING")
 end
 
 local function sim()
@@ -37,12 +37,7 @@ test("getting into a standing car: the engine is off until the stick is turned h
   fake.enter(w.car)
   w.step(10, 0)
   ok(shows(w, "ENGINE OFF"), "the panel says the engine is off")
-  local seen = {}
-  for _ = 1, 120 do
-    w.step(1, 0)
-    for _, k in ipairs({"ENGINE OFF", "SPIN L-STICK"}) do if w.label(k) then seen[k] = true end end
-  end
-  ok(seen["ENGINE OFF"] and seen["SPIN L-STICK"], "ENGINE OFF in turn with SPIN L-STICK")
+  ok(w.label("KEY") and w.label("LEFT STICK: HALF A TURN"), "the key's dial says what to do")
   ok(engine(false) >= 1, "the game's engine turned off")
   w.step(60, 1)
   ok(w.st.speed < 0.5, "the throttle does nothing: " .. w.kmh())
@@ -54,7 +49,10 @@ test("getting into a standing car: the engine is off until the stick is turned h
   ok(shows(w, "ENGINE OFF"), "cranking")
   w.step(40, 0)
   ok(not shows(w, "ENGINE OFF"), "started")
+  ok(w.label("STARTED"), "the dial says STARTED")
   eq(engine(true), 1, "the game's engine on, once")
+  w.step(60, 0)
+  ok(not w.label("KEY"), "and goes")
   w.step(120, 1)
   ok(w.st.speed > 5, "and away: " .. w.kmh())
 end)
@@ -97,6 +95,7 @@ test("a stall turns the engine off; the key starts it again in second, not in th
   turnKey(w, math.pi * 1.1, 30)
   w.step(60, 0)
   ok(shows(w, "STALLED"), "in third with the clutch out it turns over but doesn't catch")
+  ok(w.label("CLUTCH IN, OR 1ST OR 2ND"), "and the dial says why")
   w.press("x")
   turnKey(w, math.pi * 1.1, 30)
   w.step(60, 0)
@@ -128,5 +127,6 @@ test("with ignition off nothing changes: no engine calls", function()
   fake.enter(w.car)
   w.step(30, 1)
   eq(engine(false) + engine(true), 0, "no calls")
+  ok(not w.label("KEY"), "no key's dial")
   ok(w.st.speed > 2, "drives away")
 end)

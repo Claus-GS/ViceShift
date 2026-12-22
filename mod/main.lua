@@ -2065,7 +2065,7 @@ function HAND.UI.sunset(now, g)
   if now < S.flashUntil and S.flash == "rev" then
     U.text(g, "REV LIMIT", sx, 77, 16, U.RED, 0)
   elseif S.stalled then
-    U.text(g, HAND.offWord(now), sx, 77, 16, U.RED, 0)
+    U.text(g, HAND.offWord(), sx, 77, 16, U.RED, 0)
   elseif S.launching then
     U.text(g, "LAUNCH", sx, 77, 16, U.GOOD, 0)
   elseif S.lfb then
@@ -2151,7 +2151,7 @@ function HAND.UI.common(now)
     end
   end
   if now < S.flashUntil and S.flash == "rev" then c.word, c.wc = "REV LIMIT", U.RED
-  elseif S.stalled then c.word, c.wc = HAND.offWord(now), U.RED
+  elseif S.stalled then c.word, c.wc = HAND.offWord(), U.RED
   elseif S.launching then c.word, c.wc = "LAUNCH", U.GOOD
   elseif S.lfb then c.word, c.wc = "LEFT FOOT", U.AMBER
   elseif S.limiting then c.word, c.wc = "LIMITER", U.RED
@@ -2363,6 +2363,7 @@ end
 local function hud(now)
   if not HAS.draw then return end
   local g, U = panelGeometry(), HAND.UI
+  HAND.keyDial(now, g)
   local st = U.BY[cfg.hud_style]
   if not st then return U.sunset(now, g) end
   g.sig = g.sig .. " style " .. cfg.hud_style
@@ -2624,7 +2625,10 @@ function HAND.nativeTick(now, dt, car, pad, speed, busy, clutch)
   if S.stalled and cfg.ignition then
     if not S.engineCut or now - (S.engineAt or 0) > 500 then HAND.engine(car, false) end
     if S.crankUntil then
-      if now >= S.crankUntil then S.stalled, S.keyOff, S.crankUntil = false, false, nil HAND.engine(car, true) end
+      if now >= S.crankUntil then
+        S.stalled, S.keyOff, S.crankUntil, S.keyStartedAt = false, false, nil, now
+        HAND.engine(car, true)
+      end
     elseif HAND.keyTurned(pad, now, busy) then
       S.crankUntil = now + CRANK_MS
     end
@@ -2650,12 +2654,67 @@ function HAND.engine(car, on)
   S.engineCut = not on
   S.engineAt = vh.ticks()
 end
--- What the panel says with the engine off: with the key, it says how to start it in turn with why it is off
-function HAND.offWord(now)
-  local why = S.keyOff and "ENGINE OFF" or "STALLED"
-  if not cfg.ignition then return why end
-  if S.crankUntil then return "STARTING" end
-  return (now // 900) % 2 == 0 and why or "SPIN L-STICK"
+-- What the panel says with the engine off (steady: how to start it is on the key's dial, HAND.keyDial)
+function HAND.offWord()
+  if cfg.ignition and S.crankUntil then return "STARTING" end
+  return S.keyOff and "ENGINE OFF" or "STALLED"
+end
+
+-- The key's dial, in the look of Vice Bike's kickstart dial (his ask, Dec 21: "white, clear, somewhere in the
+-- middle"): while the engine is off, a small ring of white dots a little below the middle of the screen, KEY in it.
+-- The half turn the stick has to make is the arc over the top; its dots light up as the stick turns, and a bright
+-- dot shows where the stick points. Under it, what to do; STARTED in green once it catches. Only while the engine is
+-- off, about thirty things drawn.
+HAND.KD = {X = 0.5, Y = 0.62, R = 30, N = 13, styles = {}, made = 0}
+function HAND.kdWrite(g, text, x, y, size, color, align)
+  local K = HAND.KD
+  if HAS.styled then
+    local key = string.format("%s %.0f %d %d", g.sig, size, color, align)
+    local st = K.styles[key]
+    if st == nil and K.made < 40 then
+      K.made = K.made + 1
+      st = vh.text_style({size = g.H(size), font = 1, color = color, align = align, outline = g.H(size * 0.07),
+        outline_color = 0x12061AFF}) or false
+      K.styles[key] = st
+    end
+    if st then return vh.draw.text_styled(text, x, y, 0, 0, st) end
+  end
+  vh.draw.text(text, x, y, g.H(size), color, align, 1)
+end
+function HAND.kdDot(g, x, y, d, c)
+  if HAS.gradient then
+    vh.draw.gradient(x - g.W(d / 2), y - g.H(d / 2), g.W(d), g.H(d), c, c, false, g.H(d / 2))
+  else
+    vh.draw.rect(x - g.W(d / 2), y - g.H(d / 2), g.W(d), g.H(d), c)
+  end
+end
+function HAND.keyDial(now, g)
+  local K = HAND.KD
+  if not cfg.ignition then return end
+  local started = S.keyStartedAt and now - S.keyStartedAt < 900
+  if not (S.stalled or started) then return end
+  local cx, cy, r = K.X, K.Y, K.R
+  local function at(a) return cx + g.W(r) * math.cos(a), cy - g.H(r) * math.sin(a) end
+  local done = started and 1 or (S.crankUntil and 1 or math.min(1, math.abs(S.keyAng or 0) / HAND.KEY_TURN))
+  local lit = math.floor(done * K.N + 0.5)
+  local fromRight = (S.keyAng or 0) > 0  -- (the stick going round anticlockwise lights the arc from the right)
+  local green = started or S.crankUntil
+  for i = 0, K.N - 1 do
+    local a = math.pi * i / (K.N - 1)  -- from the right, over the top, to the left
+    local on = fromRight and i < lit or (not fromRight and i >= K.N - lit)
+    local x, y = at(a)
+    HAND.kdDot(g, x, y, on and 6 or 4, on and (green and 0x6CF08AFF or 0xFFFFFFFF) or 0xFFFFFF70)
+  end
+  if S.keyPrev and not started then
+    local x, y = at(S.keyPrev)
+    HAND.kdDot(g, x, y, 11, 0xFFFFFFFF)
+  end
+  HAND.kdWrite(g, "KEY", cx, cy - g.H(10), 18, green and 0x6CF08AFF or 0xFFFFFFFF, 1)
+  local word, color = "LEFT STICK: HALF A TURN", 0xFFFFFFA0
+  if started then word, color = "STARTED", 0x6CF08AFF
+  elseif S.crankUntil then word, color = "STARTING", 0x6CF08AFF
+  elseif S.keyNoCatch and now - S.keyNoCatch < 1500 then word, color = "CLUTCH IN, OR 1ST OR 2ND", 0xFF3B30FF end
+  HAND.kdWrite(g, word, cx, cy + g.H(r + 14), 14, color, 1)
 end
 function HAND.keyTurned(pad, now, busy)
   if cfg.key_ignition ~= "" and HAS.key_down and not busy then
@@ -2729,10 +2788,11 @@ local function gearbox(now, dt, car, pad, speed)
       if now >= S.crankUntil then
         S.crankUntil = nil
         if g <= 2 or clutch or S.reversing or road >= RESTART_X then
-          S.stalled, S.keyOff = false, false
+          S.stalled, S.keyOff, S.keyStartedAt = false, false, now
           HAND.engine(car, true)
-        elseif cfg.limiter_buzz then
-          try("PAD::SET_CONTROL_SHAKE", 0, 150, 160)  -- turned over, didn't catch: in gear, the clutch out
+        else
+          S.keyNoCatch = now  -- turned over, didn't catch: in gear, the clutch out
+          if cfg.limiter_buzz then try("PAD::SET_CONTROL_SHAKE", 0, 150, 160) end
         end
       end
     elseif HAND.keyTurned(pad, now, busy) then
@@ -3412,7 +3472,9 @@ local function tick(now, dt)
   limiterBuzz(now, S.rpm >= 0.96 and S.throttle > 0.3 and S.gear < S.n and not S.clutchIn and not S.reversing,
     S.limiting and S.throttle > 0.3)
   scoreTick(dt, car, fv)
-  if cfg.hud and not S.faded and not S.aside then hud(now) end
+  if not S.faded and not S.aside then
+    if cfg.hud then hud(now) elseif HAS.draw then HAND.keyDial(now, panelGeometry()) end  -- (the key's dial always)
+  end
 
   if cfg.perf_log and HAS.perf and S.driveMs - S.perfAt >= 30000 then
     S.perfAt = S.driveMs
