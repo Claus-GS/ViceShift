@@ -2118,20 +2118,15 @@ function HAND.UI.sunset(now, g)
   if not S.reversing then
     vh.draw.text("/" .. S.n, g.X(S.gear >= 10 and 98 or 58), g.Y(72), g.H(18), U.DIM, 0, 1)
   end
-  local sx = S.gear >= 10 and not S.reversing and 130 or 92
-  if now < S.flashUntil and S.flash == "rev" then
-    U.text(g, "REV LIMIT", sx, 77, 16, U.RED, 0)
-  elseif S.stalled then
-    U.text(g, HAND.offWord(), sx, 77, 16, U.RED, 0)
-  elseif S.launching then
-    U.text(g, "LAUNCH", sx, 77, 16, U.GOOD, 0)
-  elseif S.lfb then
-    U.text(g, "LEFT FOOT", sx, 77, 16, U.AMBER, 0)
-  elseif S.limiting then
-    U.text(g, "LIMITER", sx, 77, 16, U.RED, 0)
-  elseif S.clutchIn then
-    U.text(g, "CLUTCH", sx, 77, 16, U.WHITE, 0)
-  end
+  -- the status word: centred under the sun, between the gear count and the unit (clear of both with ten gears too)
+  local word, wc
+  if now < S.flashUntil and S.flash == "rev" then word, wc = "REV LIMIT", U.RED
+  elseif S.stalled then word, wc = HAND.offWord(), U.RED
+  elseif S.launching then word, wc = "LAUNCH", U.GOOD
+  elseif S.lfb then word, wc = "LEFT FOOT", U.AMBER
+  elseif S.limiting then word, wc = "LIMITER", U.RED
+  elseif S.clutchIn then word, wc = "CLUTCH", U.WHITE end
+  if word then U.text(g, word, S.gear >= 10 and not S.reversing and 178 or 164, 78, 15, wc, 1) end
   local v, x = toUnits(S.speed) + 0.5, 277
   v = (v >= 0 and v < 10000) and math.floor(v) or (v >= 10000 and 9999 or 0)  -- (a NaN or below 0 is 0)
   repeat
@@ -2216,6 +2211,7 @@ function HAND.UI.common(now)
   elseif S.limiting then c.word, c.wc = "LIMITER", U.RED
   elseif S.clutchIn then c.word, c.wc = "CLUTCH", U.WHITE end
   c.speed = toUnits(S.speed)
+  c.two = S.gear >= 10 and not S.reversing  -- the gear has two digits: each indicator makes room for it
   return c
 end
 -- the gear, centred on x, its size swelling by c.pop steps after a shift (whole sizes: each is a style)
@@ -2241,8 +2237,15 @@ function HAND.UI.litLayer(g, style, k)
   vh.draw.layer(l, 0, 0)
 end
 
+-- Where the status word goes (his word, Dec 22, 1:40 AM: "the left foot and the clutch things is 2. It's off now",
+-- "rework all of them"): each indicator has a place kept for it alone, where nothing else is drawn and nothing that
+-- moves passes: not the needle, not the gear at its biggest (ten gears, swollen after a shift), not the speed at four
+-- digits. tests/test_indicators.lua walks every word through every indicator and measures it against the rest.
+
 -- 2: an analog speedometer: a dial to 280 km/h (180 mph), a needle, the redline, the gear in a window under the hub
-HAND.UI.ANALOG = {cx = 222, cy = 10, r = 84, top = -86, n = 28}
+-- and the speed under that, in the quarter the needle never crosses. The status word hangs under the dial on a tag
+-- of its own (on the face the needle went through it, and it stood against the 80, the 120 and the 160).
+HAND.UI.ANALOG = {cx = 204, cy = -12, r = 84, top = -108, n = 28}
 function HAND.UI.ANALOG.max() return cfg.units == "mph" and 180 or 280 end
 function HAND.UI.ANALOG.under(g)
   local U, A = HAND.UI, HAND.UI.ANALOG
@@ -2262,9 +2265,9 @@ function HAND.UI.ANALOG.under(g)
         k >= top * 6 / 7 and U.RED or U.DIM, 1, 1)
     end
   end
-  vh.draw.rect(g.X(cx - 22), g.Y(cy + 22), g.W(44), g.H(44), 0x0A0410F0)
-  vh.draw.rect(g.X(cx - 22), g.Y(cy + 22), g.W(44), g.H(1.2), U.PINK)
-  vh.draw.text(cfg.units == "mph" and "MPH" or "KM/H", g.X(cx + 6), g.Y(cy + 70), g.H(12), U.DIM, 0, 1)
+  vh.draw.rect(g.X(cx - 24), g.Y(cy + 20), g.W(48), g.H(44), 0x0A0410F0)
+  vh.draw.rect(g.X(cx - 24), g.Y(cy + 20), g.W(48), g.H(1.2), U.PINK)
+  vh.draw.text(cfg.units == "mph" and "MPH" or "KM/H", g.X(cx + 8), g.Y(cy + 69), g.H(12), U.DIM, 0, 1)
 end
 function HAND.UI.ANALOG.lit(g, k)  -- the arc round the dial, lit up to the speed
   local U, A = HAND.UI, HAND.UI.ANALOG
@@ -2287,18 +2290,27 @@ function HAND.UI.ANALOG.live(g, c)
   else
     U.disc(g, cx, cy, 8, 0x4A2A50FF)
   end
-  U.gearAt(g, c, cx, cy + 24, 38)
-  if c.word then U.text(g, c.word, cx, cy - 44, 13, c.wc, 1) end
-  U.number(g, c.speed, cx - 14, cy + 68, 15, U.WHITE)
+  U.gearAt(g, c, cx, cy + 22, c.two and 34 or 38)
+  U.number(g, c.speed, cx - 14, cy + 67, 15, U.WHITE)
+  if c.word then
+    if HAS.gradient then
+      vh.draw.gradient(g.X(cx - 50), g.Y(84), g.W(100), g.H(20), 0x1C0B26F4, 0x1C0B26F4, true, g.H(10))
+    else
+      vh.draw.rect(g.X(cx - 50), g.Y(84), g.W(100), g.H(20), 0x1C0B26F4)
+    end
+    U.text(g, c.word, cx, 86, 14, c.wc, 1)
+  end
 end
 
--- 3: a rev arc, as racing games have: the gear big in the middle, the speed under it
-HAND.UI.ARC = {cx = 206, cy = 86, r = 78, w = 16, top = -24, n = 28}
+-- 3: a rev arc, as racing games have: the gear big in the middle, the speed under it, and a foot under the arc
+-- that is the status word's (the word stood on the speed, half off the indicator's bottom)
+HAND.UI.ARC = {cx = 198, cy = 80, r = 84, w = 14, top = -23, n = 28}
 function HAND.UI.ARC.under(g)
   local U, A = HAND.UI, HAND.UI.ARC
   U.disc(g, A.cx, A.cy, A.r + 18, U.GLASS_A, 180, 360)
-  vh.draw.rect(g.X(A.cx - A.r - 18), g.Y(A.cy), g.W(2 * A.r + 36), g.H(18), U.GLASS_A)
+  vh.draw.rect(g.X(A.cx - A.r - 18), g.Y(A.cy), g.W(2 * A.r + 36), g.H(24), U.GLASS_A)
   U.ring(g, A.cx, A.cy, A.r + 17, A.r + 18.5, 180, 360, U.PINK)
+  vh.draw.rect(g.X(A.cx - A.r - 18), g.Y(A.cy), g.W(2 * A.r + 36), g.H(1.2), 0xFF4FA360)
   for i = 1, A.n do
     U.ring(g, A.cx, A.cy, A.r - A.w, A.r, 182 + 176 * (i - 1) / A.n, 182 + 176 * i / A.n - 1.6,
       (U.segColor(i, A.n) & 0xFFFFFF00) | 0x2C, 1)
@@ -2311,7 +2323,7 @@ function HAND.UI.ARC.under(g)
     vh.draw.text(tostring(k), g.X(A.cx + rr * math.cos(a)), g.Y(A.cy + rr * math.sin(a) - 6.5), g.H(11),
       k >= 7 and U.RED or U.DIM, 1, 1)
   end
-  vh.draw.text(cfg.units == "mph" and "MPH" or "KM/H", g.X(A.cx + 4), g.Y(A.cy + 1), g.H(12), U.DIM, 0, 1)
+  vh.draw.text(cfg.units == "mph" and "MPH" or "KM/H", g.X(A.cx + 8), g.Y(A.cy - 17), g.H(12), U.DIM, 0, 1)
 end
 function HAND.UI.ARC.lit(g, k)
   local U, A = HAND.UI, HAND.UI.ARC
@@ -2324,35 +2336,42 @@ end
 function HAND.UI.ARC.live(g, c)
   local U, A = HAND.UI, HAND.UI.ARC
   U.litLayer(g, A, c.blink and -A.n or math.floor(c.r * A.n + 0.5))  -- (-n: the shift lights)
-  U.gearAt(g, c, A.cx, A.cy - 64, 58)
-  U.number(g, c.speed, A.cx - 18, A.cy - 4, 20, U.WHITE)
-  if c.word then U.text(g, c.word, A.cx, A.cy + 14, 11, c.wc, 1) end
+  U.gearAt(g, c, A.cx, A.cy - (c.two and 66 or 70), c.two and 44 or 48)
+  U.number(g, c.speed, A.cx - 16, A.cy - 20, 19, U.WHITE)
+  if c.word then U.text(g, c.word, A.cx, A.cy + 4, 15, c.wc, 1) end
 end
 
--- 4: minimal: the gear big, a thin rev line under it, the speed
-HAND.UI.MINIMAL = {top = -40}
+-- 4: minimal: the gear big, a thin rev line under it, the speed, and a row under the speed for the status word
+-- (it stood on the gear's lower corner)
+HAND.UI.MINIMAL = {top = -54}
 function HAND.UI.MINIMAL.under(g)
   local U = HAND.UI
-  vh.draw.rect(g.X(176), g.Y(69), g.W(124), g.H(6), 0xFFFFFF2E)
-  vh.draw.rect(g.X(176 + 124 * RED), g.Y(66), g.W(2), g.H(12), U.RED)
-  vh.draw.text(cfg.units == "mph" and "MPH" or "KM/H", g.X(300), g.Y(84), g.H(13), U.DIM, 2, 1)
+  vh.draw.rect(g.X(176), g.Y(55), g.W(124), g.H(6), 0xFFFFFF2E)
+  vh.draw.rect(g.X(176 + 124 * RED), g.Y(52), g.W(2), g.H(12), U.RED)
+  vh.draw.text(cfg.units == "mph" and "MPH" or "KM/H", g.X(300), g.Y(70), g.H(13), U.DIM, 2, 1)
 end
 function HAND.UI.MINIMAL.live(g, c)
   local U = HAND.UI
   local w = 124 * c.r
   if w > 0 then
-    if c.blink then vh.draw.rect(g.X(176), g.Y(69), g.W(124), g.H(6), U.WHITE)
-    elseif HAS.gradient then vh.draw.gradient(g.X(176), g.Y(69), g.W(w), g.H(6), U.VIOLET,
+    if c.blink then vh.draw.rect(g.X(176), g.Y(55), g.W(124), g.H(6), U.WHITE)
+    elseif HAS.gradient then vh.draw.gradient(g.X(176), g.Y(55), g.W(w), g.H(6), U.VIOLET,
       c.r >= RED and U.RED or U.PINK, true)
-    else vh.draw.rect(g.X(176), g.Y(69), g.W(w), g.H(6), U.PINK) end
+    else vh.draw.rect(g.X(176), g.Y(55), g.W(w), g.H(6), U.PINK) end
   end
-  U.gearAt(g, c, 232, -38, 96)
-  if not S.reversing then vh.draw.text("/" .. S.n, g.X(270), g.Y(-16), g.H(18), U.DIM, 0, 1) end
-  U.number(g, c.speed, 220, 80, 22, U.WHITE)
-  if c.word then U.text(g, c.word, 300, 48, 14, c.wc, 2) end
+  if c.two then  -- two digits: smaller and further left, the count of gears at the right edge
+    U.gearAt(g, c, 210, -34, 78)
+    vh.draw.text("/" .. S.n, g.X(300), g.Y(-14), g.H(18), U.DIM, 2, 1)
+  else
+    U.gearAt(g, c, 232, -52, 96)
+    if not S.reversing then vh.draw.text("/" .. S.n, g.X(270), g.Y(-30), g.H(18), U.DIM, 0, 1) end
+  end
+  U.number(g, c.speed, 220, 66, 22, U.WHITE)
+  if c.word then U.text(g, c.word, 300, 89, 14, c.wc, 2) end
 end
 
--- 5: a retro LCD: amber, a bar graph of the revs, the gear and the speed in it
+-- 5: a retro LCD: amber, a bar graph of the revs, the gear and the speed in it, the status word beside the gear
+-- under its label
 HAND.UI.LCD = {top = -6, n = 30, AMB = 0xFFB000FF}
 function HAND.UI.LCD.under(g)
   local L = HAND.UI.LCD
@@ -2367,8 +2386,8 @@ function HAND.UI.LCD.under(g)
     vh.draw.rect(g.X(10 + (i - 1) * 9.3), g.Y(36 - h), g.W(7), g.H(h), i > L.n * RED and 0xFF2E3B22 or 0xFFB00022)
   end
   vh.draw.rect(g.X(10), g.Y(42), g.W(278), g.H(1), 0xFFB0004C)
-  vh.draw.text("GEAR", g.X(60), g.Y(50), g.H(12), 0xFFB000B0, 0, 1)
-  vh.draw.text(cfg.units == "mph" and "MPH" or "KM/H", g.X(288), g.Y(86), g.H(12), 0xFFB000B0, 2, 1)
+  vh.draw.text("GEAR", g.X(76), g.Y(50), g.H(12), 0xFFB000B0, 0, 1)
+  vh.draw.text(cfg.units == "mph" and "MPH" or "KM/H", g.X(288), g.Y(84), g.H(12), 0xFFB000B0, 2, 1)
 end
 function HAND.UI.LCD.lit(g, k)
   local U, L = HAND.UI, HAND.UI.LCD
@@ -2382,40 +2401,55 @@ function HAND.UI.LCD.live(g, c)
   local U, L = HAND.UI, HAND.UI.LCD
   U.litLayer(g, L, c.blink and -L.n or math.floor(c.r * L.n + 0.5))
   local gc = c.gc == U.SUN and L.AMB or c.gc
-  U.text(g, c.gear, 32, 44 - c.pop * 2, 54 + c.pop * 3, gc, 1)
-  U.number(g, c.speed, 226, 48, 36, L.AMB)
-  if c.word then U.text(g, c.word, 60, 74, 13, c.wc == U.WHITE and L.AMB or c.wc, 0) end
+  local size = (c.two and 46 or 50) + c.pop * 2
+  U.text(g, c.gear, 40, 46 - c.pop, size, gc, 1)
+  U.number(g, c.speed, 232, 44, 36, L.AMB)
+  if c.word then U.text(g, c.word, 76, 70, 15, c.wc == U.WHITE and L.AMB or c.wc, 0) end
 end
 
--- 6: a rally bar: the revs up a tall bar, five shift lights over it, the gear and the speed beside
-HAND.UI.RALLY = {top = -156, n = 22}
+-- 6: a rally bar: the revs up a tall bar, five shift lights over it, the gear and the speed beside, and under the
+-- speed the status word, on two lines where it is two words (in one line it ran from the bar to the glass's edge)
+HAND.UI.RALLY = {top = -156, n = 22, TWO = {}}
 function HAND.UI.RALLY.seg(g, i, col)
   local y = 92 - (i - 1) * 10.4
-  vh.draw.poly({g.X(212), g.Y(y), g.X(236), g.Y(y - 3), g.X(236), g.Y(y + 4), g.X(212), g.Y(y + 7)}, col)
+  vh.draw.poly({g.X(208), g.Y(y), g.X(232), g.Y(y - 3), g.X(232), g.Y(y + 4), g.X(208), g.Y(y + 7)}, col)
 end
 function HAND.UI.RALLY.under(g)
   local U, R = HAND.UI, HAND.UI.RALLY
-  U.glass(g, -156, 260, 200, 100)
+  U.glass(g, -156, 260, 196, 104)
   for i = 1, R.n do R.seg(g, i, (U.segColor(i, R.n) & 0xFFFFFF00) | 0x2C) end
   local lights = {U.YELLOW, U.RED, U.WHITE, U.RED, U.YELLOW}
-  for k = 0, 4 do U.disc(g, 220 + k * 16, -140, 5, lights[k + 1] & 0xFFFFFF3C) end
-  vh.draw.rect(g.X(246), g.Y(-20), g.W(46), g.H(1), U.PINK)
-  vh.draw.text(cfg.units == "mph" and "MPH" or "KM/H", g.X(270), g.Y(72), g.H(12), U.DIM, 1, 1)
+  for k = 0, 4 do U.disc(g, 216 + k * 16, -140, 5, lights[k + 1] & 0xFFFFFF3C) end
+  vh.draw.rect(g.X(242), g.Y(-22), g.W(50), g.H(1), U.PINK)
+  vh.draw.text(cfg.units == "mph" and "MPH" or "KM/H", g.X(267), g.Y(22), g.H(12), U.DIM, 1, 1)
 end
 function HAND.UI.RALLY.lit(g, k)
   local U, R = HAND.UI, HAND.UI.RALLY
   if k < 0 then  -- the shift lights, and the bar white
-    for k2 = 0, 4 do U.disc(g, 220 + k2 * 16, -140, 5, ({U.YELLOW, U.RED, U.WHITE, U.RED, U.YELLOW})[k2 + 1]) end
+    for k2 = 0, 4 do U.disc(g, 216 + k2 * 16, -140, 5, ({U.YELLOW, U.RED, U.WHITE, U.RED, U.YELLOW})[k2 + 1]) end
   end
   for i = 1, math.abs(k) do R.seg(g, i, k < 0 and U.WHITE or U.segColor(i, R.n)) end
 end
 function HAND.UI.RALLY.live(g, c)
   local U, R = HAND.UI, HAND.UI.RALLY
   U.litLayer(g, R, c.blink and -R.n or math.floor(c.r * R.n + 0.5))
-  U.gearAt(g, c, 270, -112, 66)
-  if not S.reversing then U.text(g, "/" .. S.n, 270, -44, 14, U.DIM, 1) end
-  U.number(g, c.speed, 270, 36, 26, U.WHITE)
-  if c.word then U.text(g, c.word, 270, 4, 11, c.wc, 1) end
+  U.gearAt(g, c, 267, c.two and -104 or -114, c.two and 50 or 66)
+  if not S.reversing then U.text(g, "/" .. S.n, 267, -44, 14, U.DIM, 1) end
+  U.number(g, c.speed, 267, -12, c.speed >= 999.5 and 22 or 28, U.WHITE)
+  if c.word then
+    local two = R.TWO[c.word]
+    if two == nil then  -- (worked out once for each word)
+      local a, b = c.word:match("^(%S+) (%S+)$")
+      two = a and {a, b} or false
+      R.TWO[c.word] = two
+    end
+    if two then
+      U.text(g, two[1], 267, 50, 15, c.wc, 1)
+      U.text(g, two[2], 267, 66, 15, c.wc, 1)
+    else
+      U.text(g, c.word, 267, 58, 14, c.wc, 1)
+    end
+  end
 end
 
 HAND.UI.BY = {[2] = HAND.UI.ANALOG, [3] = HAND.UI.ARC, [4] = HAND.UI.MINIMAL, [5] = HAND.UI.LCD, [6] = HAND.UI.RALLY}
