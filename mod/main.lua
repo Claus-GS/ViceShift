@@ -363,16 +363,26 @@ local function buzzStop()
   S.buzzing, S.buzzOff = false, nil
 end
 
-local function release(car, now)
-  if car and S.engineCut then try("VEHICLE::SET_VEHICLE_ENGINE_ON", car, true, false, false) end  -- left as it found it
-  S.engineCut = false
+-- PAUSE: only the buttons go back (the pause menu's); an engine the key has off stays off, and so does its state.
+local function release(car, now, pause)
+  local off = pause and S.engineCut
+  if car and S.engineCut and not off then
+    -- the engine is the game's again: running while the player still sits at the wheel (the mod switched off, a
+    -- shop, a reload), off and free to start by itself once he is out (Vice Bike's rule, proven in his game)
+    local ok, exists = call("ENTITY::DOES_ENTITY_EXIST", car)
+    if ok and exists then
+      local okMe, me = call("PLAYER::PLAYER_PED_ID")
+      local okSeat, driver = call("VEHICLE::GET_PED_IN_VEHICLE_SEAT", car, -1)
+      call("VEHICLE::SET_VEHICLE_ENGINE_ON", car, okMe and okSeat and me ~= nil and driver == me, true, false)
+    end
+  end
+  if not off then S.engineCut, S.stalled, S.keyOff, S.crankUntil, S.armKey = false, false, false, nil, false end
   if car and S.powered then
     local ok, exists = call("ENTITY::DOES_ENTITY_EXIST", car)
     if ok and exists then call("VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE", car, 1.0) end
   end
   S.powered, S.limiting, S.limCap, S.clutchIn, S.kickUntil = false, false, nil, false, 0
-  S.stalled, S.stallSince, S.crankUntil, S.launchArmed, S.launchSince, S.launching = false, nil, nil, false, nil, false
-  S.keyOff, S.holdGear = false, 0
+  S.stallSince, S.launchArmed, S.launchSince, S.launching, S.holdGear = nil, false, nil, false, 0
   S.shock, S.hbHeld, S.hbSince, S.pushed, S.twisted, S.ebFrom = nil, false, nil, nil, false, nil
   S.lfb, S.lfFrom = false, nil
   buzzStop()
@@ -1715,16 +1725,18 @@ local function setUp(car, me)
   S.carFrame, S.easedAim = nil, nil
   S.ride, S.rideDone, S.rideAt = rideKnown(name), false, nil
   S.clutchIn, S.kickUntil = false, 0
-  S.stalled, S.stallSince, S.crankUntil, S.launchSince, S.launchArmed, S.blipUntil = false, nil, nil, nil, false, 0
+  S.stallSince, S.launchSince, S.launchArmed, S.blipUntil = nil, nil, false, 0
+  -- (the gears spread again from the menu, the engine off: it stays off, the key still to be turned)
+  if not S.engineCut then S.stalled, S.keyOff, S.crankUntil = false, false, nil end
   S.launching, S.shock, S.hbSince, S.hbHeld, S.pushed, S.twisted = false, nil, nil, false, nil, false
   S.heading, S.turnAvg, S.turnJump, S.ebFrom, S.ebAsked, S.ebGot, S.ebMs = nil, 0, 0, nil, 0, 0, 0
   S.lfb, S.lfFrom, S.lfAsked, S.lfGot, S.lfMs, S.flungAt, S.spunAt = false, nil, 0, 0, 0, nil, nil
   S.wantUp, S.wantDown, S.wantBest = false, false, true  -- start in the gear that fits the speed
   S.ready = true
-  S.keyOff, S.engineCut = false, false
-  if cfg.ignition and not S.skip and not S.bike and (vh.native("ENTITY::GET_ENTITY_SPEED", car) or 0) < 2 then
-    S.stalled, S.keyOff = true, true  -- just got in: the engine is off until the key is turned
-  end
+  -- the key: only for a car the player was seen getting into, never the one he sits in as the mod loads (a reload
+  -- on a save would turn his engine off each time) or as its gears are spread again. The gearbox takes it from here
+  S.armKey = S.afoot == true and not S.skip and not S.bike
+  S.afoot = false
   local t = {}
   for i, top in ipairs(S.tops) do t[i] = string.format("%d", math.floor(top * 3.6 + 0.5)) end
   vh.log(string.format("%s: %s, %s, %d gears, top speeds %s km/h", TAG, name or "unknown model",
@@ -1885,19 +1897,27 @@ local SEGS = 24
 local AMBER, RED = 17 / SEGS, 21 / SEGS  -- on segment edges
 local POP_MS = 160  -- after a shift the gear's number swells a little and settles
 
+-- The panel's measures (read only): made once, and again only when the screen or the panel's settings change, so a
+-- frame makes no table, no functions and no text for them.
 local function panelGeometry()
   local sw, sh = 1920, 1080
   if HAS.screen then
     local w, h = vh.screen()
     if w and h and h > 0 then sw, sh = w, h end
   end
-  local ar, k = sw / sh, cfg.hud_scale
-  local g = {}
-  function g.X(px) return cfg.hud_x + px / 1080 * k / ar end  -- panel pixels at 1080p to screen fractions
-  function g.Y(px) return cfg.hud_y + px / 1080 * k end
+  local g = P.geo
+  if g and g.sw == sw and g.sh == sh and g.x0 == cfg.hud_x and g.y0 == cfg.hud_y and g.k == cfg.hud_scale and
+     g.units == cfg.units then
+    return g
+  end
+  local ar, k, x0, y0 = sw / sh, cfg.hud_scale, cfg.hud_x, cfg.hud_y
+  g = {sw = sw, sh = sh, x0 = x0, y0 = y0, k = k, units = cfg.units}
+  function g.X(px) return x0 + px / 1080 * k / ar end  -- panel pixels at 1080p to screen fractions
+  function g.Y(px) return y0 + px / 1080 * k end
   function g.W(px) return px / 1080 * k / ar end
   function g.H(px) return px / 1080 * k end
-  g.sig = string.format("%d %d %.3f %.3f %.3f %s", sw, sh, cfg.hud_x, cfg.hud_y, k, cfg.units)
+  g.sig = string.format("%d %d %.3f %.3f %.3f %s", sw, sh, x0, y0, k, cfg.units)
+  P.geo = g
   return g
 end
 
@@ -1921,12 +1941,15 @@ function HAND.UI.text(g, text, x, y, size, color, align, bottom)
   local U = HAND.UI
   if HAS.styled then
     if U.sig ~= g.sig then U.sig, U.styles = g.sig, {} end
+    local fade = bottom or color
+    local by = U.styles[fade]
+    if not by then by = {} U.styles[fade] = by end
     local key = (size * 4 + align) * 0x100000000 + color
-    local st = U.styles[key]
+    local st = by[key]
     if st == nil then
-      st = vh.text_style({size = g.H(size), font = 1, color = color, gradient = bottom or color, align = align,
+      st = vh.text_style({size = g.H(size), font = 1, color = color, gradient = fade, align = align,
                           outline = g.H(size > 30 and 2.5 or 1.5), outline_color = 0x12061AFF}) or false
-      U.styles[key] = st
+      by[key] = st
     end
     if st then return vh.draw.text_styled(text, g.X(x), g.Y(y), 0, 0, st) end
   end
@@ -2011,10 +2034,10 @@ end
 function HAND.UI.sunset(now, g)
   local U = HAND.UI
   if HAS.layers then
-    if g.sig ~= P.sig then
+    if g.sig ~= P.sig or P.style ~= 1 then
       P.under = vh.layer_begin(P.under) drawUnder(g) vh.layer_end()
       P.over = vh.layer_begin(P.over) drawOver(g) vh.layer_end()
-      P.sig = g.sig
+      P.sig, P.style = g.sig, 1
     end
     vh.draw.layer(P.under, 0, 0)
   else
@@ -2089,7 +2112,7 @@ end
 -- layer (style.under, style.over); what does is a layer too where it can be: the lit part of a rev scale is recorded
 -- once for each number of lit segments (HAND.UI.litLayer), so a frame draws a few ready layers and the numbers.
 HAND.UI.STYLES = {"Sunset", "Analog", "Rev arc", "Minimal", "Retro LCD", "Rally bar"}
-HAND.UI.LIT = {}  -- [k] = layer of k lit segments, for the style and geometry in HAND.UI.litSig
+HAND.UI.LIT = {}  -- [k] = layer of k lit segments; litDone[k]: recorded for the style and measures showing now
 
 -- a ring's piece from angle a0 to a1 (degrees, clockwise from the right, as on screen), radii r0 to r1
 function HAND.UI.ring(g, cx, cy, r0, r1, a0, a1, color, steps)
@@ -2137,10 +2160,12 @@ function HAND.UI.number(g, v, x, y, size, color, fade)
     v, dx = v // 10, dx - step
   until v <= 0
 end
--- what every style shows, worked out once a frame
+-- what every style shows, worked out once a frame (into the one table, used again each frame)
+HAND.UI.C = {}
 function HAND.UI.common(now)
-  local U = HAND.UI
-  local c = {r = clamp(S.rpm, 0, 1), gear = S.reversing and "R" or tostring(S.gear), gc = U.SUN, fade = U.PINK, pop = 0}
+  local U, c = HAND.UI, HAND.UI.C
+  c.r, c.gear, c.gc, c.fade, c.pop = clamp(S.rpm, 0, 1), S.reversing and "R" or tostring(S.gear), U.SUN, U.PINK, 0
+  c.word, c.wc = nil, nil
   c.blink = c.r >= 0.96 and (S.gear < S.n or S.limiting) and not S.reversing and (now // 70) % 2 == 0
   if now < S.flashUntil then
     c.fade = nil
@@ -2164,21 +2189,20 @@ function HAND.UI.gearAt(g, c, x, y, size)
   local big = size + c.pop * math.max(2, size // 15)
   HAND.UI.text(g, c.gear, x, y - (big - size) * 0.6, big, c.gc, 1, c.fade)
 end
--- the layer of k lit segments of the style (made the first time it's needed, then only drawn)
+-- the layer of k lit segments of the style: recorded the first time it's needed, then only drawn. A layer made for
+-- that count before (another style, other measures) is recorded over, so none is thrown away and none piles up
 function HAND.UI.litLayer(g, style, k)
   local U = HAND.UI
-  if U.litSig ~= g.sig then
-    for _, l in pairs(U.LIT) do pcall(vh.layer_free, l) end
-    U.LIT, U.litSig = {}, g.sig
-  end
+  if k == 0 then return end
   if not HAS.layers then return style.lit(g, k) end
+  if U.litSig ~= g.sig or U.litStyle ~= style then U.litDone, U.litSig, U.litStyle = {}, g.sig, style end
   local l = U.LIT[k]
-  if not l then
-    l = vh.layer_begin()
+  if not U.litDone[k] then
+    l = vh.layer_begin(l)
     if not l then return style.lit(g, k) end
     style.lit(g, k)
     vh.layer_end()
-    U.LIT[k] = l
+    U.LIT[k], U.litDone[k] = l, true
   end
   vh.draw.layer(l, 0, 0)
 end
@@ -2224,7 +2248,11 @@ function HAND.UI.ANALOG.live(g, c)
   local cx, cy, r = A.cx, A.cy, A.r - 6
   vh.draw.poly({g.X(cx + r * ca), g.Y(cy + r * sa), g.X(cx - 4 * sa), g.Y(cy + 4 * ca), g.X(cx - 16 * ca),
     g.Y(cy - 16 * sa), g.X(cx + 4 * sa), g.Y(cy - 4 * ca)}, c.blink and U.WHITE or U.PINK)
-  U.disc(g, cx, cy, 8, 0x4A2A50FF)
+  if HAS.gradient then
+    vh.draw.gradient(g.X(cx - 8), g.Y(cy - 8), g.W(16), g.H(16), 0x4A2A50FF, 0x4A2A50FF, false, g.H(8))
+  else
+    U.disc(g, cx, cy, 8, 0x4A2A50FF)
+  end
   U.gearAt(g, c, cx, cy + 24, 38)
   if c.word then U.text(g, c.word, cx, cy - 44, 13, c.wc, 1) end
   U.number(g, c.speed, cx - 14, cy + 68, 15, U.WHITE)
@@ -2366,11 +2394,10 @@ local function hud(now)
   HAND.keyDial(now, g)
   local st = U.BY[cfg.hud_style]
   if not st then return U.sunset(now, g) end
-  g.sig = g.sig .. " style " .. cfg.hud_style
   if HAS.layers then
-    if g.sig ~= P.sig then
+    if g.sig ~= P.sig or P.style ~= cfg.hud_style then
       P.under = vh.layer_begin(P.under) st.under(g) vh.layer_end()
-      P.sig = g.sig
+      P.sig, P.style = g.sig, cfg.hud_style
     end
     vh.draw.layer(P.under, 0, 0)
   else
@@ -2601,15 +2628,19 @@ end
 -- keeps its own gear count, ratios, shifts and sound, and the mod only says which gear. No speed cap, no bog, no
 -- shift gap of the mod's: the game's gearbox does those. The plugin says what it found about ten times a second;
 -- when it can't (another game build, an electric car), the mod's own gears carry on as before.
-HAND.NATIVE = {ok = false}
+-- Reverse is the game's own, from first: braking to a stop in first backs the car up as it always did. A car held in
+-- a higher gear keeps pulling at a crawl and never quite stops (the engine stays coupled), so braking to a near
+-- stop drops it to first, once for each stop (as vise-manuals found and does).
+HAND.NATIVE = {ok = false, ROLL = 0.6, MOVING = 1.5}  -- m/s: the roll to first under ROLL, armed again over MOVING
 function HAND.nativeOn(now)
   local N = HAND.NATIVE
   return cfg.native_gears and N.ok and now - (N.at or -1e9) < 600 and (N.count or 0) >= 2
 end
-function HAND.nativeTick(now, dt, car, pad, speed, busy, clutch)
+function HAND.nativeTick(now, dt, car, pad, speed, busy)
   local N = HAND.NATIVE
   if S.n ~= N.count then S.n = N.count S.gear = clamp(S.gear, 1, S.n) end
-  if S.wantBest then S.gear, S.wantBest = clamp(N.gear or 1, 1, S.n), false end
+  -- coming to it (a new car, the switch, a respawn): the gear the game has in now, first if that is reverse
+  if S.wantBest or not N.live then S.gear, S.wantBest, N.live = clamp(N.gear or 1, 1, S.n), false, true end
   if S.wantUp then
     if S.gear < S.n then S.gear = S.gear + 1 flash("up", now) else flash("top", now) end
   end
@@ -2617,27 +2648,36 @@ function HAND.nativeTick(now, dt, car, pad, speed, busy, clutch)
     if S.gear > 1 then S.gear = S.gear - 1 flash("down", now) else flash("bottom", now) end
   end
   S.wantUp, S.wantDown = false, false
-  local throttle = pedals(pad, speed)
-  S.throttle, S.clutchIn, S.reversing = throttle, clutch, false
+  local throttle, brake = pedals(pad, speed)
+  if speed > N.MOVING then
+    N.rolls = true
+  elseif N.rolls and speed < N.ROLL and brake > 0.5 and throttle < 0.25 and not S.reversing then
+    N.rolls = false
+    if S.gear > 1 then S.gear = 1 flash("down", now) end
+  end
+  S.throttle, S.clutchIn = throttle, false  -- (no clutch on the game's gearbox: the button does nothing there)
+  S.prevSpeed = speed  -- (for the check on the pushes, next frame: pushCheck)
   S.rpm = S.rpm + (clamp(N.rpm or IDLE, 0, 1) - S.rpm) * math.min(1, dt * 14)
-  S.limiting = S.rpm >= 0.97 and throttle > 0.3
+  S.limiting = S.rpm >= 0.97 and throttle > 0.3 and not S.stalled
   -- the key still works on the game's gearbox: off when got in, a half turn starts it
-  if S.stalled and cfg.ignition then
-    if not S.engineCut or now - (S.engineAt or 0) > 500 then HAND.engine(car, false) end
-    if S.crankUntil then
-      if now >= S.crankUntil then
-        S.stalled, S.keyOff, S.crankUntil, S.keyStartedAt = false, false, nil, now
-        HAND.engine(car, true)
-      end
-    elseif HAND.keyTurned(pad, now, busy) then
-      S.crankUntil = now + CRANK_MS
-    end
+  if S.stalled and HAND.keyed(pad) then
+    HAND.keyTick(now, dt, car, pad, busy, speed, throttle, true)
   elseif S.stalled or S.engineCut then
     S.stalled, S.keyOff, S.crankUntil = false, false, nil
     if S.engineCut then HAND.engine(car, true) end
   end
+  -- left-foot braking, brake strength and the handbrake assist as on the mod's own gears; of the engine's power only
+  -- what config.lua's power and the handbrake's kick ask for (a low gear pulls harder by itself here)
+  HAND.assists(now, dt, car, pad, speed, throttle, brake, busy, S.stalled, false)
+  local kick = 1
+  if now < S.kickUntil then kick = 1 + (S.kickPower - 1) * (S.kickUntil - now) / (S.kickMs or KICK_MS) end
+  local power = S.stalled and 1 or math.min(5, cfg.power * kick)
+  if power > 1.001 or S.powered then
+    try("VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE", car, power)
+    S.powered = power > 1.001
+  end
   S.holdGear = S.gear
-  sendState(now, 0, HAND.hideNow(busy, throttle, clutch, now))
+  sendState(now, 0, HAND.hideNow(busy, throttle, false, now))
   S.sentThisFrame = true
 end
 
@@ -2645,18 +2685,60 @@ end
 -- With ignition on, a stalled engine is really off (the game's own engine, sound and lights), and so is a standing
 -- car's when the player gets in. A half turn of the left stick, like a key, within KEY_MS cranks it; it catches in
 -- first or second, with the clutch in, in reverse or rolling fast enough, as a stall's restart always did.
+-- The engine is handled as Vice Bike's kickstart handles it, which is proven in his game: the game is asked to keep
+-- it off on every frame (it starts it again by itself otherwise), and a car that drives off on the throttle all the
+-- same is given up on: twice, and the key is left out for the run (the log says so). Without a pad, and with no
+-- key_ignition set, there is nothing to turn the key with: the engine is the game's, a stall the mod's own.
 HAND.KEY_TURN = math.pi  -- half a circle
 HAND.KEY_MS = 1500       -- to be turned within this long
 HAND.KEY_RING = 0.6      -- the stick at least this far out
+HAND.KEY_FLICK = 2.5     -- radians between two frames: more is the stick thrown across, not turned
+HAND.KEYS = {strikes = 0, off = false, ENGINE = "VEHICLE::SET_VEHICLE_ENGINE_ON"}
+-- Is there a key to turn here?
+function HAND.keyed(pad)
+  local K = HAND.KEYS
+  return cfg.ignition and not K.off and not broken[K.ENGINE] and
+         (pad ~= nil or (cfg.key_ignition ~= "" and HAS.key_down))
+end
 function HAND.engine(car, on)
-  -- instantly off; on with the starter; the game's own auto start kept off while the mod holds it
-  try("VEHICLE::SET_VEHICLE_ENGINE_ON", car, on, not on, true)
+  -- (the vehicle, running or not, at once, and whether the game may not start it by itself)
+  try(HAND.KEYS.ENGINE, car, on, true, not on)
+  if not on and not S.engineCut then S.keyV0, S.keyGasMs = S.speed or 0, 0 end
   S.engineCut = not on
-  S.engineAt = vh.ticks()
+end
+-- The engine didn't stay off: it is the game's again, on this car and, the second time, for the run.
+function HAND.keyGive(car, speed)
+  local K = HAND.KEYS
+  K.strikes = K.strikes + 1
+  K.off = K.strikes >= 2
+  S.stalled, S.keyOff, S.crankUntil, S.stallSince = false, false, nil, nil
+  HAND.engine(car, true)
+  vh.log(string.format("%s: the engine didn't stay off (%.0f km/h on the throttle): no key %s", TAG, speed * 3.6,
+    K.off and "again this run" or "for this start"))
+end
+-- Each frame with the engine off and a key to turn. CATCHES: would it start now (the gear, the clutch)?
+function HAND.keyTick(now, dt, car, pad, busy, speed, throttle, catches)
+  HAND.engine(car, false)
+  if throttle > 0.5 then S.keyGasMs = (S.keyGasMs or 0) + dt * 1000 end
+  if (S.keyGasMs or 0) > 800 and speed > (S.keyV0 or 0) + 4 then return HAND.keyGive(car, speed) end
+  if S.crankUntil then
+    if now >= S.crankUntil then
+      S.crankUntil = nil
+      if catches then
+        S.stalled, S.keyOff, S.keyStartedAt = false, false, now
+        HAND.engine(car, true)
+      else
+        S.keyNoCatch = now  -- turned over, didn't catch: in gear, the clutch out
+        if cfg.limiter_buzz then try("PAD::SET_CONTROL_SHAKE", 0, 150, 160) end
+      end
+    end
+  elseif HAND.keyTurned(pad, now, busy) then
+    S.crankUntil = now + CRANK_MS
+  end
 end
 -- What the panel says with the engine off (steady: how to start it is on the key's dial, HAND.keyDial)
 function HAND.offWord()
-  if cfg.ignition and S.crankUntil then return "STARTING" end
+  if S.engineCut and S.crankUntil then return "STARTING" end
   return S.keyOff and "ENGINE OFF" or "STALLED"
 end
 
@@ -2669,7 +2751,8 @@ HAND.KD = {X = 0.68, Y = 0.72, R = 32, N = 13, styles = {}, made = 0}
 function HAND.kdWrite(g, text, x, y, size, color, align)
   local K = HAND.KD
   if HAS.styled then
-    local key = string.format("%s %.0f %d %d", g.sig, size, color, align)
+    if K.sig ~= g.sig then K.sig, K.styles = g.sig, {} end
+    local key = (size * 4 + align) * 0x100000000 + color
     local st = K.styles[key]
     if st == nil and K.made < 40 then
       K.made = K.made + 1
@@ -2690,9 +2773,8 @@ function HAND.kdDot(g, x, y, d, c, ring)
 end
 function HAND.keyDial(now, g)
   local K = HAND.KD
-  if not cfg.ignition then return end
   local started = S.keyStartedAt and now - S.keyStartedAt < 900
-  if not (S.stalled or started) then return end
+  if not (S.engineCut or started) then return end
   local cx, cy, r = K.X, K.Y, K.R
   local function at(a, rr) return cx + g.W(rr or r) * math.cos(a), cy - g.H(rr or r) * math.sin(a) end
   local green = started or S.crankUntil
@@ -2741,7 +2823,8 @@ function HAND.keyTurned(pad, now, busy)
   end
   local d = (a - S.keyPrev + math.pi) % (2 * math.pi) - math.pi
   S.keyPrev = a
-  if math.abs(d) > 1.5 then S.keyAng, S.keyFrom = 0, now return false end  -- a flick across the middle, not a turn
+  -- a flick across the middle, not a turn (a quick turn still counts when the mod misses a frame of it)
+  if math.abs(d) > HAND.KEY_FLICK then S.keyAng, S.keyFrom = 0, now return false end
   -- one way only: turning back undoes it
   S.keyAng = S.keyAng + d
   if math.abs(S.keyAng) >= HAND.KEY_TURN then
@@ -2749,6 +2832,79 @@ function HAND.keyTurned(pad, now, busy)
     return true
   end
   return false
+end
+
+-- The driving add-ons that have nothing to do with which gearbox does the gears (left-foot braking, brake strength,
+-- the handbrake assist): the same on the mod's own gears and on the game's. DEAD: the engine is off.
+function HAND.assists(now, dt, car, pad, speed, throttle, brake, busy, dead, clutch)
+  -- left-foot braking (drift mode): in a slide with the throttle held, the brake pedal is kept from the game (its
+  -- brake would end the slide) and slows the car gently instead, against the way it travels: the same on every car.
+  -- The brake alone, the throttle lifted, is the game's own
+  local lf = false
+  if cfg.left_foot_brake > 0 and not cfg.race and not busy and not dead and not S.noPush and S.onWheels and
+     not S.reversing and brake > 0.05 and not broken["PAD::DISABLE_CONTROL_ACTION"] and
+     not broken["ENTITY::APPLY_FORCE_TO_ENTITY_CENTER_OF_MASS"] then
+    local slide = math.deg(math.acos(clamp(S.slipCos, -1, 1)))
+    if S.lfb then
+      lf = throttle > LF_THROTTLE_STAY and speed > LF_SPEED_STAY and slide > LF_ANGLE_STAY
+    else
+      lf = throttle > LF_THROTTLE and speed > LF_SPEED and slide > LF_ANGLE
+    end
+  end
+  if lf then
+    try("PAD::DISABLE_CONTROL_ACTION", 0, INPUT_BRAKE, true)
+    local v = math.sqrt(S.vx * S.vx + S.vy * S.vy)
+    if v > 1 and S.heading then
+      local dv = math.min(cfg.left_foot_brake * brake * dt, PUSH_MOST)
+      local fx, fy = math.cos(S.heading), math.sin(S.heading)
+      local ux, uy = S.vx / v, S.vy / v
+      pushXY(car, -dv * (ux * fy - uy * fx), -dv * (ux * fx + uy * fy))
+      S.lfFrom, S.lfDv, S.lfDt = speed, dv, dt
+    end
+  end
+  S.lfb = lf
+
+  -- Brake strength (his ask, Dec 21 12:03 PM): the game's foot brake, made stronger or weaker by a push along the
+  -- way the car travels, in proportion to the pedal. GTA VI gives a mod no brake force to set, so this is the same
+  -- kind of push as left-foot braking's; HAND.BRAKE is about what the game's brake does at the full pedal.
+  if cfg.brake_strength ~= 1 and not lf and not busy and not dead and not S.noPush and S.onWheels and
+     not S.reversing and brake > 0.05 and speed > 2 and not broken["ENTITY::APPLY_FORCE_TO_ENTITY_CENTER_OF_MASS"] then
+    local v = math.sqrt(S.vx * S.vx + S.vy * S.vy)
+    if v > 1 and S.heading then
+      local dv = (cfg.brake_strength - 1) * HAND.BRAKE * brake * dt
+      local fx, fy = math.cos(S.heading), math.sin(S.heading)
+      local ux, uy = S.vx / v, S.vy / v
+      pushXY(car, -dv * (ux * fy - uy * fx), -dv * (ux * fx + uy * fy))
+    end
+  end
+
+  -- the handbrake assist (drift mode): with the steering over, the car is turned in a little more while the
+  -- handbrake first bites (less the further it already slides); let go with the throttle in, a short kick
+  local hb = false
+  if cfg.handbrake_assist and not cfg.race and not busy and (speed > HB_SPEED or S.hbHeld) then
+    hb = handbrakeHeld(pad)
+  end
+  if hb then
+    if not S.hbHeld then S.hbSince = now end
+    local lx = pad and type(pad.lx) == "number" and pad.lx or 0
+    local since = now - S.hbSince
+    if since < HB_MS and S.onWheels and not S.reversing and speed > HB_SPEED and math.abs(lx) > 0.2 then
+      local slide = math.deg(math.acos(clamp(S.slipCos, -1, 1)))
+      twist(car, (lx < 0 and 1 or -1) * HB_PUSH * math.min(1, math.abs(lx)) * (1 - since / HB_MS) *
+        clamp((35 - slide) / 20, 0, 1) * dt)
+    end
+    HAND.hbCarry(car, speed, dt)
+  else
+    S.hbAngle, S.hbSpeed = nil, nil
+  end
+  if not hb and S.hbHeld and S.hbSince then
+    if now - S.hbSince >= 150 and speed > HB_SPEED and throttle > 0.5 and not clutch and not dead and
+       now >= S.kickUntil then
+      S.kickUntil, S.kickMs, S.kickPower = now + HB_KICK_MS, HB_KICK_MS, HB_KICK
+    end
+    S.hbSince = nil
+  end
+  S.hbHeld = hb
 end
 
 local function gearbox(now, dt, car, pad, speed)
@@ -2765,7 +2921,13 @@ local function gearbox(now, dt, car, pad, speed)
     end
   end
   S.padUp, S.padDown = up, down
-  if HAND.nativeOn(now) then return HAND.nativeTick(now, dt, car, pad, speed, busy, clutch) end
+  if S.armKey then
+    -- just got into a standing car, with a key to turn: the engine is off until it is turned
+    S.armKey = false
+    if HAND.keyed(pad) and speed < 2 then S.stalled, S.keyOff = true, true end
+  end
+  if HAND.nativeOn(now) then return HAND.nativeTick(now, dt, car, pad, speed, busy) end
+  if HAND.NATIVE.live then HAND.NATIVE.live, S.wantBest = false, true end  -- back on the mod's own gears
   S.holdGear = 0
   if S.n ~= S.simN and S.simN then S.n = S.simN S.gear = clamp(S.gear, 1, S.n) end
   if S.wantBest then S.gear, S.wantBest, S.limiting, S.limCap = bestGear(speed), false, false, nil end
@@ -2790,31 +2952,18 @@ local function gearbox(now, dt, car, pad, speed)
   -- the stall, where the bog ends: a gear far too high for a car that is almost standing, the clutch out. The engine
   -- comes back in first or second, with the clutch in, in reverse, or rolling fast enough for the gear, after a
   -- moment's cranking
-  if S.stalled and cfg.ignition then
-    if not S.engineCut or now - (S.engineAt or 0) > 500 then HAND.engine(car, false) end  -- the game kept off it
-    if S.crankUntil then
-      if now >= S.crankUntil then
-        S.crankUntil = nil
-        if g <= 2 or clutch or S.reversing or road >= RESTART_X then
-          S.stalled, S.keyOff, S.keyStartedAt = false, false, now
-          HAND.engine(car, true)
-        else
-          S.keyNoCatch = now  -- turned over, didn't catch: in gear, the clutch out
-          if cfg.limiter_buzz then try("PAD::SET_CONTROL_SHAKE", 0, 150, 160) end
-        end
-      end
-    elseif HAND.keyTurned(pad, now, busy) then
-      S.crankUntil = now + CRANK_MS
-    end
+  local keyed = HAND.keyed(pad)
+  if S.stalled and keyed then
+    HAND.keyTick(now, dt, car, pad, busy, speed, throttle, g <= 2 or clutch or S.reversing or road >= RESTART_X)
   elseif S.engineCut then
     S.stalled, S.keyOff, S.crankUntil = false, false, nil
-    HAND.engine(car, true)  -- ignition switched off with the engine off
+    HAND.engine(car, true)  -- the ignition switched off, or the pad gone, with the engine off
   elseif not (cfg.stall and cfg.lug) then
-    S.stalled, S.stallSince, S.crankUntil = false, nil, nil
+    S.stalled, S.keyOff, S.stallSince, S.crankUntil = false, false, nil, nil
   elseif S.stalled then
     if g <= 2 or clutch or S.reversing or road >= RESTART_X then
       S.crankUntil = S.crankUntil or now + CRANK_MS
-      if now >= S.crankUntil then S.stalled, S.crankUntil = false, nil end
+      if now >= S.crankUntil then S.stalled, S.keyOff, S.crankUntil = false, false, nil end
     else
       S.crankUntil = nil
     end
@@ -2823,7 +2972,7 @@ local function gearbox(now, dt, car, pad, speed)
     if now - S.stallSince >= STALL_MS then
       S.stalled, S.stallSince, S.kickUntil, S.shock = true, nil, 0, nil
       if cfg.limiter_buzz then try("PAD::SET_CONTROL_SHAKE", 0, 220, 200) end
-      if cfg.ignition then HAND.engine(car, false) end
+      if keyed then HAND.engine(car, false) end
     end
   else
     S.stallSince = nil
@@ -2935,74 +3084,7 @@ local function gearbox(now, dt, car, pad, speed)
     push(car, -slow)
   end
 
-  -- left-foot braking (drift mode): in a slide with the throttle held, the brake pedal is kept from the game (its
-  -- brake would end the slide) and slows the car gently instead, against the way it travels: the same on every car.
-  -- The brake alone, the throttle lifted, is the game's own
-  local lf = false
-  if cfg.left_foot_brake > 0 and not cfg.race and not busy and not dead and not S.noPush and S.onWheels and
-     not S.reversing and brake > 0.05 and not broken["PAD::DISABLE_CONTROL_ACTION"] and
-     not broken["ENTITY::APPLY_FORCE_TO_ENTITY_CENTER_OF_MASS"] then
-    local slide = math.deg(math.acos(clamp(S.slipCos, -1, 1)))
-    if S.lfb then
-      lf = throttle > LF_THROTTLE_STAY and speed > LF_SPEED_STAY and slide > LF_ANGLE_STAY
-    else
-      lf = throttle > LF_THROTTLE and speed > LF_SPEED and slide > LF_ANGLE
-    end
-  end
-  if lf then
-    try("PAD::DISABLE_CONTROL_ACTION", 0, INPUT_BRAKE, true)
-    local v = math.sqrt(S.vx * S.vx + S.vy * S.vy)
-    if v > 1 and S.heading then
-      local dv = math.min(cfg.left_foot_brake * brake * dt, PUSH_MOST)
-      local fx, fy = math.cos(S.heading), math.sin(S.heading)
-      local ux, uy = S.vx / v, S.vy / v
-      pushXY(car, -dv * (ux * fy - uy * fx), -dv * (ux * fx + uy * fy))
-      S.lfFrom, S.lfDv, S.lfDt = speed, dv, dt
-    end
-  end
-  S.lfb = lf
-
-  -- Brake strength (his ask, Dec 21 12:03 PM): the game's foot brake, made stronger or weaker by a push along the
-  -- way the car travels, in proportion to the pedal. GTA VI gives a mod no brake force to set, so this is the same
-  -- kind of push as left-foot braking's; HAND.BRAKE is about what the game's brake does at the full pedal.
-  if cfg.brake_strength ~= 1 and not lf and not busy and not dead and not S.noPush and S.onWheels and
-     not S.reversing and brake > 0.05 and speed > 2 and not broken["ENTITY::APPLY_FORCE_TO_ENTITY_CENTER_OF_MASS"] then
-    local v = math.sqrt(S.vx * S.vx + S.vy * S.vy)
-    if v > 1 and S.heading then
-      local dv = (cfg.brake_strength - 1) * HAND.BRAKE * brake * dt
-      local fx, fy = math.cos(S.heading), math.sin(S.heading)
-      local ux, uy = S.vx / v, S.vy / v
-      pushXY(car, -dv * (ux * fy - uy * fx), -dv * (ux * fx + uy * fy))
-    end
-  end
-
-  -- the handbrake assist (drift mode): with the steering over, the car is turned in a little more while the
-  -- handbrake first bites (less the further it already slides); let go with the throttle in, a short kick
-  local hb = false
-  if cfg.handbrake_assist and not cfg.race and not busy and (speed > HB_SPEED or S.hbHeld) then
-    hb = handbrakeHeld(pad)
-  end
-  if hb then
-    if not S.hbHeld then S.hbSince = now end
-    local lx = pad and type(pad.lx) == "number" and pad.lx or 0
-    local since = now - S.hbSince
-    if since < HB_MS and S.onWheels and not S.reversing and speed > HB_SPEED and math.abs(lx) > 0.2 then
-      local slide = math.deg(math.acos(clamp(S.slipCos, -1, 1)))
-      twist(car, (lx < 0 and 1 or -1) * HB_PUSH * math.min(1, math.abs(lx)) * (1 - since / HB_MS) *
-        clamp((35 - slide) / 20, 0, 1) * dt)
-    end
-    HAND.hbCarry(car, speed, dt)
-  else
-    S.hbAngle, S.hbSpeed = nil, nil
-  end
-  if not hb and S.hbHeld and S.hbSince then
-    if now - S.hbSince >= 150 and speed > HB_SPEED and throttle > 0.5 and not clutch and not dead and
-       now >= S.kickUntil then
-      S.kickUntil, S.kickMs, S.kickPower = now + HB_KICK_MS, HB_KICK_MS, HB_KICK
-    end
-    S.hbSince = nil
-  end
-  S.hbHeld = hb
+  HAND.assists(now, dt, car, pad, speed, throttle, brake, busy, dead, clutch)
   sendState(now, cap, HAND.hideNow(busy, throttle, clutch, now))
   S.sentThisFrame = true
 
@@ -3107,6 +3189,10 @@ local function hello(now)
     S.plugin = false
     vh.log(TAG .. ": ViceShift.asi didn't answer: no speed-cap limiter and no hidden buttons this run. " ..
       "Is it in the mods folder next to ViceHook.dll?")
+    if cfg.native_gears then
+      vh.log(TAG .. ": native_gears is on, but the game's own gearbox needs ViceShift.asi: the mod's own gears " ..
+        "instead")
+    end
   end
 end
 
@@ -3340,7 +3426,7 @@ local function tick(now, dt)
   local paused = pausedNow(now)
   if paused ~= S.paused then
     S.paused = paused
-    if paused then release(S.car, now) end  -- the pause menu gets Circle and Square back
+    if paused then release(S.car, now, true) end  -- the pause menu gets Circle and Square back
   end
   if paused then return end
   hello(now)
@@ -3366,10 +3452,12 @@ local function tick(now, dt)
     release(S.car, now)
     camOff()
     S.car, S.ready, S.propFailed, S.camWait, S.yielded = car, false, false, nil, false
+    -- (what the plugin said of the game's gearbox was the last car's: its next word, in a moment, is this one's)
+    HAND.NATIVE.ok, HAND.NATIVE.skipUntil = false, now + 150
     S.aside, S.stoodSince, S.fadedAt, S.inside, S.insideAt = nil, nil, nil, false, nil
     scoreReset()
   end
-  if not car then S.wantUp, S.wantDown = false, false return end
+  if not car then S.wantUp, S.wantDown, S.afoot = false, false, true return end
 
   local driving = try("VEHICLE::GET_PED_IN_VEHICLE_SEAT", car, -1) == me and
                   (S.ready or try("PED::IS_PED_SITTING_IN_ANY_VEHICLE", me) ~= false)
@@ -3377,6 +3465,7 @@ local function tick(now, dt)
     release(car, now)
     if S.cam or S.prop then camOff() end
     S.ready, S.wantUp, S.wantDown, S.camWait, S.yielded = false, false, false, nil, false
+    S.afoot = true  -- (seen out of the driver's seat: the next car he drives is one he got into)
     scoreReset()
     return
   end
@@ -3561,7 +3650,9 @@ local function menu()
       for _ = 1, 27 do vh.ui.label("") end  -- (empty rows, so the window keeps its length for that frame)
       return
     end
-    if S.devPage and HAND.dev then return HAND.dev.page() end  -- (the developer page: HAND.devLoad)
+    -- >>> dev (the developer page, HAND.devLoad: every block marked so is cut from the release, scripts/build.sh)
+    if S.devPage and HAND.dev then return HAND.dev.page() end
+    -- <<< dev
     -- the top switch: everything (gears, camera, panel, rumble, score) off at once, and on again as it was
     local all = vh.ui.checkbox("Vice Shift (everything)", cfg.mod_on)
     if all ~= cfg.mod_on then
@@ -3579,11 +3670,13 @@ local function menu()
     local st = statusLine()
     if st[2] ~= GOOD then
       vh.ui.label(st[1], st[2])
+    elseif S.car and S.ready and not S.skip and HAND.NATIVE.live then
+      vh.ui.label(string.format("%s: the game's own %d gears", S.name or "This car", S.n), DIM)
     elseif S.car and S.ready and not S.skip then
       -- each gear's top speed, so the gears' sliders show what they do as they move (too many to list: the ends)
-      local tops = {}
-      for i = 1, S.n do tops[i] = tostring(math.floor(toUnits(S.tops[i]) + 0.5)) end
-      if S.n > 7 then tops = {S.n .. " gears, " .. tops[1], "...", tops[S.n]} end
+      local tops, n = {}, math.min(S.n, #S.tops)
+      for i = 1, n do tops[i] = tostring(math.floor(toUnits(S.tops[i]) + 0.5)) end
+      if n > 7 then tops = {n .. " gears, " .. tops[1], "...", tops[n]} end
       vh.ui.label(string.format("%s: %s %s", S.name or "This car", table.concat(tops, ", "), unitName()), DIM)
     elseif S.car and S.ready then
       vh.ui.label((S.name or "This vehicle") .. " stays automatic", DIM)
@@ -3652,13 +3745,15 @@ local function menu()
       regear = true
       vh.notify(TAG .. ": back to config.lua's values")
     end
+    -- >>> dev
     if HAND.dev then
-      -- only with dev.lua: the Developer page takes Close's row, so no player loses a row (the menu fits 16:9 only
-      -- so); it still closes with its key or the pad's combo. (Beside Close on one row, a click there was Close's too.)
+      -- only with dev.lua: the Developer page takes Close's row, so no row is lost (the menu fits 16:9 only so); it
+      -- still closes with its key or the pad's combo. (Beside Close on one row, a click there was Close's too.)
       if vh.ui.button("Developer") then S.devPage = true end
-    elseif vh.ui.button("Close (" .. (cfg.key_menu ~= "" and cfg.key_menu or "Esc") .. ")") then
-      S.closeMenu = true
+      return
     end
+    -- <<< dev
+    if vh.ui.button("Close (" .. (cfg.key_menu ~= "" and cfg.key_menu or "Esc") .. ")") then S.closeMenu = true end
   end)
   if tinted > 0 then vh.ui.pop_color(tinted) end
   if not ok then error(open, 0) end
@@ -3669,24 +3764,31 @@ local function menu()
   end
 end
 
-local function toggleMenu(dev)
+local function toggleMenu()
   if not HAS.ui then return vh.notify(TAG .. ": this ViceHook has no in-game windows (needs 0.12 or newer)") end
   S.menuOpen = not S.menuOpen
   S.menuTop = S.menuOpen  -- the cursor starts on the top row every time
-  S.devPage = S.menuOpen and dev == true
+  -- >>> dev
+  S.devPage = false  -- (the main page first, every time)
+  -- <<< dev
   vh.ui.focus(S.menuOpen and MENU or nil)
 end
 
+-- >>> dev
 -- The developer page, for trying the camera's numbers live while driving. It is NOT part of the mod: it is dev.lua,
--- a file kept beside main.lua on the developer's own PC, never in the release zip (scripts/build.sh packs main.lua,
--- config.lua and the docs alone). Without that file none of this does anything. With it, a Developer button in
--- Close's row opens dev.lua's page in the menu (his ask, Dec 21: a tab in the menu; no pad combo of its own, so none
--- another mod's menu uses). dev.lua gets HAND, S, cfg and vh, and gives back
--- {page = function() ... end}, the page's rows (vh.ui widgets).
+-- a file kept beside main.lua on the developer's own PC, never in the release zip, and this hook for it is cut out
+-- of the release's main.lua as well (scripts/build.sh cuts every block between the two dev marks, and stops if a
+-- word of it is left). Without that file none of this does anything. With it, a Developer button in Close's row
+-- opens dev.lua's page in the menu (his ask, Dec 21: a tab in the menu; no pad combo of its own, so none another
+-- mod's menu uses). dev.lua gets HAND, S, cfg (as it is now: the menu's reset makes a new one) and vh, and gives
+-- back {page = function() ... end}, the page's rows (vh.ui widgets).
 function HAND.devLoad()
   local text = vh.read_file("dev.lua")
   if type(text) ~= "string" or text == "" then return end
-  local env = setmetatable({HAND = HAND, S = S, cfg = cfg, vh = vh, MENU = MENU}, {__index = _G})
+  local env = setmetatable({HAND = HAND, S = S, vh = vh, MENU = MENU}, {__index = function(_, k)
+    if k == "cfg" then return cfg end
+    return _G[k]
+  end})
   local chunk, err = load(text, "=dev.lua", "t", env)
   local ok, dev = false, err
   if chunk then ok, dev = pcall(chunk) end
@@ -3698,6 +3800,7 @@ function HAND.devLoad()
   end
 end
 HAND.devLoad()
+-- <<< dev
 
 -- The menu from the pad: pad_menu's buttons (R1 and a d-pad arrow, like Vice Bike's menu) held together for half a
 -- second open it, and close it again. Once for each hold.
@@ -3989,12 +4092,17 @@ vh.on("viceshift:plugin", function(_, v)
     if (tonumber(info.version) or 1) < PLUGIN_PROTOCOL then
       vh.log(TAG .. ": ViceShift.asi is older than this script: copy in the one from the same release")
     end
+    if cfg.native_gears and info.native ~= true then
+      vh.log(TAG .. ": native_gears is on, but this ViceShift.asi can't work the game's own gearbox (an older one: " ..
+        "copy in the one from the same release, then start the game again); the mod's own gears instead")
+    end
   end
 end)
 vh.on("viceshift:cap_refused", function() S.capRefused = true end)
 vh.on("viceshift:gearbox", function(_, v)
   if type(v) ~= "table" then return end
   local N = HAND.NATIVE
+  if vh.ticks() < (N.skipUntil or 0) then return end
   local was = N.ok
   N.ok, N.at = v.ok == true, vh.ticks()
   N.count = math.tointeger(tonumber(v.count) or 0) or 0

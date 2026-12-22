@@ -70,7 +70,14 @@ cat > "$STAGE/vicemod.json" <<JSON
 }
 JSON
 cp build/ViceShift.asi "$STAGE/asi/"
-cp mod/main.lua mod/config.lua mod/manifest.ini mod/README.md LICENSE NOTICE.md "$STAGE/scripts/vice-shift/"
+cp mod/config.lua mod/manifest.ini mod/README.md LICENSE NOTICE.md "$STAGE/scripts/vice-shift/"
+# main.lua without the developer page's hook (the blocks between "-- >>> dev" and "-- <<< dev"): the page is the
+# developer's own file and no word of it goes out. tests/test_release.lua drives the mod cut the same way.
+sed '/^ *-- >>> dev/,/^ *-- <<< dev/d' mod/main.lua > "$STAGE/scripts/vice-shift/main.lua"
+if grep -nE '>>> dev|<<< dev|dev\.lua|devPage|devLoad|HAND\.dev|Developer' "$STAGE/scripts/vice-shift/main.lua"; then
+  echo "the developer page's hook is still in the release's main.lua" >&2; exit 1
+fi
+"$LUA" -e "assert(loadfile('$STAGE/scripts/vice-shift/main.lua'))" < /dev/null
 find "$STAGE" -exec touch -h -d "@${SOURCE_DATE_EPOCH:-1797724800}" {} +
 mkdir -p dist
 ZIP="dist/ViceShift-$VERSION.zip"

@@ -78,7 +78,7 @@ function H.sim(opts)
     propDeleted = 0, propDetached = 0, destroyed = 0}
   local N = fake.natives
   N["VEHICLE::GET_PED_IN_VEHICLE_SEAT"] = function(v, seat)
-    if v == car and seat == -1 and st.driver then return fake.player end
+    if v == car and seat == -1 and st.driver and fake.player_vehicle == car then return fake.player end
   end
   N["PED::IS_PED_SITTING_IN_ANY_VEHICLE"] = function() return fake.player_vehicle ~= nil end
   N["PED::IS_PED_ON_ANY_BIKE"] = function() return st.bike end
@@ -96,6 +96,13 @@ function H.sim(opts)
   N["PAD::IS_CONTROL_PRESSED"] = function(_, h)
     return (h == ACCELERATE and st.keyThrottle == true) or (h == BRAKE and st.keyBrake == true) or
            (h == HANDBRAKE and st.handbrake == true)
+  end
+  -- the engine: off, the throttle does nothing; and the game starts it again by itself on the throttle unless it
+  -- was told not to (opts.engineStaysOn: a game that doesn't take it being turned off)
+  st.engine, st.noAutoStart = true, false
+  N["VEHICLE::SET_VEHICLE_ENGINE_ON"] = function(v, on, _, noAuto)
+    if v ~= car or (not on and opts.engineStaysOn) then return end
+    st.engine, st.noAutoStart = on, noAuto == true
   end
   st.pushes, st.pushed, st.twist, st.twistNet, st.twists = 0, 0, 0, 0, 0
   st.brakeOff = 0  -- frames the game's brake control was disabled on (it then doesn't brake on the next)
@@ -221,9 +228,15 @@ function H.sim(opts)
     for _ = 1, n or 1 do
       local t = throttle or 0
       if st.keyThrottle then t = 1 end
-      local pad = fake.pad_state or {}
-      pad.rt, pad.lt = st.keyThrottle and 0 or (throttle or 0), brake or 0
-      fake.pad_state = pad
+      if not opts.noPad then  -- (opts.noPad: a keyboard alone; st.keyThrottle is its throttle)
+        local pad = fake.pad_state or {}
+        pad.rt, pad.lt = st.keyThrottle and 0 or (throttle or 0), brake or 0
+        fake.pad_state = pad
+      end
+      if not st.engine and t > 0 and not st.noAutoStart and st.driver and fake.player_vehicle == car then
+        st.engine = true  -- the game's own start
+      end
+      if not st.engine then t = 0 end
       local p = math.max(1, st.power)
       local a
       local braking = st.brakeOffNow and 0 or (brake or 0)  -- the mod took the brake from the game last frame

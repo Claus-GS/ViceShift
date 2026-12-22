@@ -1482,6 +1482,9 @@ end
 -- A new game session: the world and the mod start again; files, models and settings stay.
 function fake.restart(noLoad)
   fake.notes, fake.logs, fake.calls, fake.spawned, fake.entities, fake.draws = {}, {}, {}, {}, {}, {}
+  -- (a mod's text styles and layers go with it: without this a long test run used up the 256 styles, and every test
+  -- after that saw the mod's plain lettering instead of its styled one)
+  fake.text_styles, fake.layers = {}, {}
   fake.held, fake.pressed, fake.keyQueue, fake.keyFns, fake.blocked = {}, {}, {}, {}, {}
   fake.owners, fake.entity_tags = {}, {}
   fake.pad_state, fake.mouse_state = nil, {x = 0.5, y = 0.5}
