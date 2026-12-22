@@ -13,7 +13,7 @@ test("blend (the default): two cameras on the car; the game blends between them 
   local w = H.sim({config = CAM})
   fake.enter(w.car)
   w.step(60 * 2, 1)
-  eq(#w.st.cams, 3, "two cameras, and the spare one for the changes of kind")
+  eq(#w.st.cams, 2, "two cameras (no spare: the camera never changes its kind)")
   eq(w.st.propAttaches, 0, "no prop")
   eq(w.st.camOnProp, false, "on the car")
   ok(w.st.rendering == w.st.cams[1] or w.st.rendering == w.st.cams[2] or w.st.rendering == w.st.cams[3],
@@ -29,7 +29,7 @@ test("blend (the default): two cameras on the car; the game blends between them 
   ok((w.st.interps or 0) > 3, "the swing blends: " .. tostring(w.st.interps))
   local yaw = camYaw(w)
   ok(yaw > 111 and yaw < 132, "swung between the travel (110) and the nose (155), nearer the travel: " .. yaw)
-  eq(#w.st.cams, 3, "no cameras made after the first")
+  eq(#w.st.cams, 2, "no cameras made after the first")
   eq(w.st.touchedShowing, 0, "the camera that shows is never moved by the mod")
   fake.enter(nil)
   w.step(3)
@@ -868,10 +868,10 @@ test("once the ride height is known, both cameras aim at the same point, so the 
   end
   local zs = {}
   for _, z in pairs(aims) do zs[#zs + 1] = z end
-  local same = 0  -- (the spare camera is aimed as it is next used)
+  local same = 0
   for _, z in ipairs(zs) do if math.abs(z - (0.7 + 0.45 - 0.30)) < 1e-6 then same = same + 1 end end
-  eq(#zs, 3, "the cameras aimed")
-  ok(same >= 2, string.format("the two in use have the same aim: %.3f, %.3f, %.3f", zs[1], zs[2], zs[3]))
+  eq(#zs, 2, "the cameras aimed")
+  eq(same, 2, string.format("the two have the same aim: %.3f, %.3f", zs[1], zs[2]))
 end)
 
 test("a swing starts at once, in small steps: short blends while the view turns slowly, long ones at speed", function()

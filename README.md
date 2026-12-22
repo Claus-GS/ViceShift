@@ -154,10 +154,11 @@ and the mod still see them.
 
 The drift camera is never moved while it shows: a camera a script moves every frame makes the game treat every frame
 as a cut, and the picture goes grainy under DLSS. Instead there are two cameras on the car, and the game blends from
-one to the other for each step of the swing. Only in a donut (once the car has come a full round) does the camera
-ride round with the car; it is steady in the world otherwise, so a slide, a spin or a look (a flip of the same view) changes no camera.
-A third, spare camera makes that change, over three frames, so that it is no cut either. As a slide begins the camera
-holds still while the car swivels in the picture, up to 8 degrees, and only then follows.
+one to the other for each step of the swing. The camera is steady in the world always and never changes its kind:
+a slide, a spin, a donut or a look (a flip of the same view) changes no camera. (`cam_ride_with_car = true` in
+config.lua carries it round with the car in a donut instead, once the car has come a full round; a third, spare
+camera makes that change, over three frames, so that it is no cut.) As a slide begins the camera holds still while
+the car swivels in the picture, up to 8 degrees, and only then follows.
 
 [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) has the details, for anyone building on it.
 

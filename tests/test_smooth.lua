@@ -6,7 +6,10 @@ local C = dofile("tests/support/camsim.lua")
 
 -- Drives DRIVE for FRAMES frames. Returns the world and how uneven the view's turning was (the rms and the 95th
 -- percentile of each frame's turn against the frames round it, as shares) and the shake of its height (m).
+-- (the default: steady in the world always, no change of camera kind. RIDE: cam_ride_with_car = true, config only,
+-- the camera carried with the car in a donut, with a change of kind into it and out of it)
 local WORLD = H.with({drift_cam = true, cam_ride_with_car = false})
+local RIDE = H.with({drift_cam = true, cam_ride_with_car = true})
 local function drive(opts, how, frames, warm)
   fake.reset()
   opts.config = opts.config or H.with({drift_cam = true})
@@ -19,12 +22,37 @@ local function drive(opts, how, frames, warm)
   return g, rms, p95, n, shake
 end
 
+test("as it comes, the camera never changes its kind: donuts, spins on the spot, slow circles, kicks and S-bends " ..
+  "all stay on the camera that is steady in the world, with two cameras and no spare", function()
+  -- (his word, Dec 22, 1:12 AM: "Make sure there's the least amount of switches possible, like zero. Apart from
+  -- like the look back one", and his yes to it on a card at 1:28 AM)
+  local drives = {
+    {"a donut", C.circle(2.5, 7, 40)}, {"a fast donut", C.circle(2, 9, 50)}, {"a slow circle", C.circle(2.5, 3.4, 5)},
+    {"spins on the spot", C.spins()}, {"spins with a flick", C.spins(true)}, {"a clutch kick", C.kick()},
+    {"a kick in a corner", C.kick(true)}, {"slow S-bends", C.bends(6, 60, 3, 10)}, {"a weave", C.weave(7, 25, 3)},
+  }
+  for _, miss in ipairs({0, 0.25}) do
+    for _, d in ipairs(drives) do
+      local g = drive({miss = miss}, d[2], 1300)
+      local what = d[1] .. (miss > 0 and ", a quarter of the frames missed" or "")
+      eq(#g.st.cams, 2, what .. ": cameras made")
+      local carried = 0
+      for _, b in ipairs(g.st.blends) do if b.rel then carried = carried + 1 end end
+      eq(carried, 0, what .. ": blends to a camera carried with the car")
+      eq(g.st.touchedShowing, 0, what .. ": the camera that shows is never moved")
+      for _, l in ipairs(fake.logs) do
+        ok(not l:find("stopped after an error", 1, true), what .. ": " .. l)
+      end
+    end
+  end
+end)
+
 test("a donut's view turns evenly: a blend hands over to the next on the frame it ends", function()
   for _, ft in ipairs({16.7, 23.4, 33.3}) do
     local g, rms, p95, n = drive({frame = ft}, C.circle(8, 9, 30))
     ok(n > 500, "the view turns all the way: " .. n)
     ok(rms < 0.09 and p95 < 0.16, string.format("frames of %.1f ms: rms %.3f, p95 %.3f", ft, rms, p95))
-    eq(#g.st.cams, 3, "two cameras and the spare")
+    eq(#g.st.cams, 2, "two cameras: no spare, for nothing ever changes kind")
   end
 end)
 
@@ -61,8 +89,9 @@ end)
 test("a donut is carried with the car, and a leaning body is levelled out of the view", function()
   local how = function() return C.circle(2.5, 7, 40) end
   -- (measured once the car has come once round and the camera is carried with it: 1100 frames in)
-  local plain = drive({noLevel = true}, C.body(how(), 2.0, 0), 1700)  -- (the game doesn't give the offset)
-  local g = drive({}, C.body(how(), 2.0, 0), 1700)
+  -- (noLevel: the game doesn't give the offset)
+  local plain = drive({config = RIDE, noLevel = true}, C.body(how(), 2.0, 0), 1700)
+  local g = drive({config = RIDE}, C.body(how(), 2.0, 0), 1700)
   ok(g.st.camRel[g.st.active] == true, "riding with the car")
   ok(plain.sway(1100) > 0.1, "unlevelled, two degrees of lean move the view: " .. plain.sway(1100))
   ok(g.sway(1100) < plain.sway(1100) / 5, string.format("levelled, at least five times less: %.4f against %.4f m",
@@ -79,8 +108,8 @@ end)
 
 test("what a body shakes quicker than ten times a second still reaches a camera carried with the car", function()
   -- (the showing camera can't be moved each frame: that grains the picture. The levelling mustn't make it worse)
-  local _, _, _, _, plain = drive({noLevel = true}, C.body(C.circle(2.5, 7, 40), 0.8, 0.5))
-  local _, _, _, _, level = drive({}, C.body(C.circle(2.5, 7, 40), 0.8, 0.5))
+  local _, _, _, _, plain = drive({config = RIDE, noLevel = true}, C.body(C.circle(2.5, 7, 40), 0.8, 0.5))
+  local _, _, _, _, level = drive({config = RIDE}, C.body(C.circle(2.5, 7, 40), 0.8, 0.5))
   ok(level > 0.01 and level < plain * 1.35, string.format("height shake %.4f m against %.4f m", level, plain))
 end)
 
@@ -120,7 +149,7 @@ end)
 
 test("a donut carried with the car turns evenly however many frames the mod misses", function()
   local _, world = drive({miss = 0.3, config = WORLD}, C.circle(2.5, 7, 40), 1200, 350)  -- (once round and carried)
-  local g, rms, p95 = drive({miss = 0.3}, C.circle(2.5, 7, 40), 1200, 350)
+  local g, rms, p95 = drive({config = RIDE, miss = 0.3}, C.circle(2.5, 7, 40), 1200, 350)
   ok(g.st.camRel[g.st.active] == true, "riding with the car")
   ok(rms < 0.03 and p95 < 0.05, string.format("rms %.3f, p95 %.3f", rms, p95))
   ok(world > rms * 5, string.format("in the world's axes it can't be: rms %.3f", world))
@@ -250,7 +279,8 @@ test("a bad stretch before the frame time has ever kept time: one alone doesn't 
 end)
 
 test("cam_third (config only): a third camera stands where the view is, so no handover jumps", function()
-  local g, rms, p95 = drive({config = H.with({drift_cam = true, cam_third = true}), jitter = 0.1, wander = 0.15},
+  local third = H.with({drift_cam = true, cam_third = true, cam_ride_with_car = true})
+  local g, rms, p95 = drive({config = third, jitter = 0.1, wander = 0.15},
     C.circle(2.5, 7, 40))
   eq(#g.st.cams, 4, "three cameras, and the spare one for the changes of kind")
   ok(rms < 0.05 and p95 < 0.04, string.format("rms %.3f, p95 %.3f", rms, p95))
@@ -304,7 +334,7 @@ test("turning slowly and in a donut on a slope the camera's height stays with th
   local gx, gy = math.tan(math.rad(5)), math.tan(math.rad(4))
   for name, how in pairs({donut = function() return C.circle(2.5, 7, 40) end,
                           slow = function() return C.circle(15, 5, 0) end}) do
-    local g = drive({}, C.hill(how(), gx, gy), 1300)
+    local g = drive({config = RIDE}, C.hill(how(), gx, gy), 1300)
     -- (the donut carried with the car, the slow circle steady in the world)
     eq(g.st.camRel[g.st.active], name == "donut", name .. ": riding with the car")
     local worst, mean = offRoad(g, gx, gy, 500)
@@ -341,7 +371,7 @@ test("a change between riding with the car and steady in the world leaves no ste
   -- turns meanwhile, at 150 degrees a second here. The bounds were 130 and 180 with donuts of 95 degrees a second,
   -- which are slow circles now and change no camera: the step goes with the nose's turning speed)
   for name, o in pairs({even = {0.05, 205}, missed = {0.3, 285}}) do
-    local g = drive({miss = o[1]}, C.spins(), 1500)
+    local g = drive({config = RIDE, miss = o[1]}, C.spins(), 1500)
     local changes = 0
     for i = 2, #g.st.blends do
       if g.st.blends[i].rel ~= g.st.blends[i - 1].rel then changes = changes + 1 end
@@ -358,7 +388,7 @@ test("at such a change no camera shows in full sooner than three frames after it
   -- grainy for a moment at every change. The view goes over in a frame to a spare camera that has stood two frames,
   -- or, where the nose hardly turns, in an ordinary blend of three frames or more)
   for name, o in pairs({flick = {C.spins(true), 0.05}, slow = {C.spins(true), 0.3}, even = {C.spins(), 0}}) do
-    local g = drive({miss = o[2]}, o[1], 1500)
+    local g = drive({config = RIDE, miss = o[2]}, o[1], 1500)
     local b, over, fresh, short = g.st.blends, 0, 0, 0
     for i = 2, #b do
       if b[i].rel ~= b[i - 1].rel then
@@ -388,7 +418,7 @@ function()
   -- snapped it back, at every start of a drift. Now it is steady in the world once the car goes straight, a change
   -- where the nose hardly turns is an ordinary blend, and each change starts at the view's own turning speed)
   for _, miss in ipairs({0, 0.1, 0.25}) do
-    local g = drive({miss = miss}, C.kick(), 1400)
+    local g = drive({config = RIDE, miss = miss}, C.kick(), 1400)
     local b, toWorld, toCar, quick, during = g.st.blends, 0, 0, 0, 0
     for i = 2, #b do
       if b[i].rel ~= b[i - 1].rel and b[i].at > 3000 then
@@ -412,7 +442,7 @@ test("a slide that starts in a slow corner changes no camera at all: nothing to 
   -- showed the view standing for a frame and catching up over the next two as slides began: the three frames of
   -- the change from the camera carried with the car. In a corner the camera is steady in the world now)
   for _, miss in ipairs({0.1, 0.25}) do
-    local g = drive({miss = miss}, C.kick(true), 1400)
+    local g = drive({config = RIDE, miss = miss}, C.kick(true), 1400)
     local b, over = g.st.blends, 0
     for i = 2, #b do
       if b[i].rel ~= b[i - 1].rel and b[i].at > 3000 then over = over + 1 end
@@ -430,7 +460,7 @@ test("a quick turn of under half a round changes no camera: a spin, a slide's st
   -- one of them, 0.6 s into a slide that began at 7 m/s. A second and a half of turning at 70 and at 100 degrees a
   -- second here)
   for name, how in pairs({slide = C.turnin(7, 70, 25, 0.4), turn = C.turnin(5, 100, 15, 0.3)}) do
-    local g = drive({miss = 0.1, frame = 22.9}, how, 1300)
+    local g = drive({config = RIDE, miss = 0.1, frame = 22.9}, how, 1300)
     local b, changes = g.st.blends, 0
     for i = 2, #b do
       if b[i].rel ~= b[i - 1].rel and b[i].at > 3000 then changes = changes + 1 end
@@ -440,7 +470,7 @@ test("a quick turn of under half a round changes no camera: a spin, a slide's st
 end)
 
 test("the camera is carried with the car in a donut, once it has come once round", function()
-  local g = drive({miss = 0.15}, C.circle(2.5, 7, 40), 400)
+  local g = drive({config = RIDE, miss = 0.15}, C.circle(2.5, 7, 40), 400)
   local b, at = g.st.blends, nil
   for i = 2, #b do
     if b[i].rel and not b[i - 1].rel then at = at or b[i].at end
@@ -457,7 +487,7 @@ test("a slow circle changes no camera, however tight and however long: only a do
   -- recordings of that night)
   for name, o in pairs({his = {C.circle(1.4, 1.9, -58), 60}, wide = {C.circle(10, 5.5, 0), 20},
                         tight = {C.circle(3, 6, 20), 70}}) do
-    local g = drive({miss = 0}, o[1], 1300)  -- (thirty seconds: four rounds and more)
+    local g = drive({config = RIDE, miss = 0}, o[1], 1300)  -- (thirty seconds: four rounds and more)
     local changes = 0
     for i = 2, #g.st.blends do
       if g.st.blends[i].rel ~= g.st.blends[i - 1].rel then changes = changes + 1 end
@@ -472,7 +502,7 @@ end)
 
 test("ordinary corners and U-turns change no camera", function()
   for name, how in pairs({corner = C.corners(38, 2.7, 6), uturn = C.corners(45, 4.4, 5)}) do
-    local g = drive({miss = 0.1}, how)
+    local g = drive({config = RIDE, miss = 0.1}, how)
     local changes = 0
     for i = 2, #g.st.blends do
       if g.st.blends[i].rel ~= g.st.blends[i - 1].rel then changes = changes + 1 end
@@ -485,7 +515,7 @@ test("ordinary corners and U-turns change no camera", function()
 end)
 
 test("where the game won't say how the car stands, the camera still changes over: a short blend to the aim", function()
-  local g = drive({noLevel = true}, C.spins(true), 1500)
+  local g = drive({config = RIDE, noLevel = true}, C.spins(true), 1500)
   local changes = 0
   for i = 2, #g.st.blends do
     if g.st.blends[i].rel ~= g.st.blends[i - 1].rel then changes = changes + 1 end
@@ -501,7 +531,7 @@ function()
   local drives = {crawl = C.bends(4, 40, 4, 10), slow = C.bends(7, 30, 3, 15), kick = C.kick(true),
     donut = C.circle(2.5, 7, 40), spins = C.spins(true), gentle = C.spins()}
   for name, how in pairs(drives) do
-    local g = drive({miss = 0.1}, how, 1200)
+    local g = drive({config = RIDE, miss = 0.1}, how, 1200)
     local b, short = g.st.blends, 0
     for i = 2, #b do
       if b[i].rel ~= b[i - 1].rel and b[i].at > 3000 and b[i].dur < 2.5 * 23.4 then short = short + 1 end
@@ -517,7 +547,7 @@ test("where the frame rate jumps, a change of camera kind is still spread over f
   local once, twice = 0, 0
   for seed = 1, 3 do
     fake.reset()
-    local g = C.world(H, {miss = 0.1, seed = seed * 7919, config = H.with({drift_cam = true})})
+    local g = C.world(H, {miss = 0.1, seed = seed * 7919, config = RIDE})
     fake.enter(g.car)
     g.st.steady = true
     local how, open, nb = C.spins(true), nil, 0
@@ -547,7 +577,7 @@ test("weaving at low speed the camera stays steady in the world: it doesn't chan
   -- (the rule asked for the camera carried with the car and for the world's axes by turns, 0.4 s each: eight changes
   -- in 3.6 s in his log, each a cut in the picture. Now the nose must come half round while the rule asks for it)
   for name, how in pairs({quick = C.bends(5, 8, 0.85, 12), slower = C.bends(6, 12, 1.0, 15)}) do
-    local g = drive({miss = 0.05}, how)
+    local g = drive({config = RIDE, miss = 0.05}, how)
     local b, changes = g.st.blends, 0
     for i = 2, #b do
       if b[i].rel ~= b[i - 1].rel and b[i].at > 3000 then changes = changes + 1 end
@@ -595,7 +625,7 @@ test("a camera that goes off in the middle of a change of kind leaves nothing of
   -- (what the change had still to ease in was kept, and added to the next camera's aim if that came within 0.4 s)
   fake.reset()
   fake.files["dev.lua"] = H.PEEK
-  local g = C.world(H, {config = H.with({drift_cam = true}), miss = 0.15})
+  local g = C.world(H, {config = RIDE, miss = 0.15})
   fake.enter(g.car)
   g.st.steady = true
   local how = C.circle(2.5, 7, 40)

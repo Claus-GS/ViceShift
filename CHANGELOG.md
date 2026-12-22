@@ -13,9 +13,15 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   settings** (a button opens each; Back, Esc or Circle goes back). Engine braking has a slider again, on the
   brakes' page.
 - **Game's own gearbox** is a switch on the menu's main page, under Manual gears, and is kept like the rest.
-- Drift camera: a slow circle no longer changes cameras after its first round (the view stalled for a frame and
-  jumped a degree or more there). Only a donut does: the nose spinning at 130 degrees a second or more for a full
-  round. Everything else is unchanged.
+- **The drift camera never switches.** It is steady in the world always: in a donut and a slow circle too, where it
+  used to change to a camera carried with the car after a full round (a step in the view each time). Only a look
+  back or sideways cuts. `cam_ride_with_car = true` in config.lua brings the donut's own camera back (then only for
+  a real donut: the nose spinning at 130 degrees a second or more for a full round).
+- Circle and Square (the shift buttons) are kept from the game for as long as you drive: standing still and with the
+  engine stalled too. They were the game's again after a second at a standstill, so a stalled car did the game's
+  things as you shifted down to start it. The phone, the menus, the pause menu and a shop or garage still get them.
+- After the key's start the engine is held on for a second and a half (with the throttle held it could go, cut out
+  and start again). A stall and each turn of the key say a line in ViceHook.log.
 - With the key (`ignition`), the engine catches 0.2 s after the half turn instead of 0.6 s.
 - Gear panel 3 (Rev arc): the scale's numbers stand outside the arc; the gear stood on the 4 before.
 - Closing the menu with the pad (R1 + D-pad right) no longer moves the slider under the cursor a step up when the

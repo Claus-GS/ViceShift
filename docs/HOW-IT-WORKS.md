@@ -108,6 +108,16 @@ kick use the same fade, with their own strength and length.
 otherwise feel weak. The mod raises the car's power (`SET_VEHICLE_CHEAT_POWER_INCREASE`) by how much shorter the
 chosen gear is than the one the automatic would use, up to `low_gear_torque`. Race mode leaves the game's own power.
 
+**Since Dec 22 the camera changes no kind at all, as it comes**: `cam_ride_with_car` is false by default, the camera
+is steady in the world always, there is no spare camera and nothing below runs. His word (1:12 AM): "Make sure
+there's the least amount of switches possible, like zero. Apart from like the look back one", after a build whose
+donut rule (130 degrees a second all the way round) had left some donuts on the steady camera and changed others
+late, in the middle of the spin: "the donuts are terrible". He chose it on a card at 1:28 AM, told that a donut on
+the steady camera can stutter where the game draws frames the mod isn't run on (in the stand-in, with a quarter of
+the frames missed, its view's turning speed steps by 120 to 250 degrees a second one frame in ten; carried with the
+car by 12 to 44). What follows is how the change of kind works when `cam_ride_with_car = true` is set in
+config.lua.
+
 **Changing between riding with the car and steady in the world.** How it is now, in short; how it got there
 follows, in the order it was found.
 

@@ -102,10 +102,12 @@ local DEFAULTS = {
                              -- "prop": rides on a hidden prop moved round the car; "fixed": no swing
   cam_third = false,         -- config only, an experiment: a third camera, so that one blend can hand over to the
                              -- next at any moment without the view jumping (untried in the game)
-  cam_ride_with_car = true,  -- config only: below about 30 km/h the camera is carried turning with the car through
-                             -- slow turns and donuts (the game carries it every frame, so it is smooth whatever the
-                             -- mod's frames do), the body's lean taken out so every car gives the same view. false:
-                             -- always steady in the world's axes
+  cam_ride_with_car = false, -- config only. false: the camera is steady in the world's axes always, and never
+                             -- changes its kind (his word, Dec 22, 1:12 AM: "the least amount of switches possible,
+                             -- like zero. Apart from like the look back one"). true: in a donut, once the nose has
+                             -- spun a full round, the camera is carried turning with the car (the game carries it
+                             -- every frame, whatever the mod's frames do), with one change of kind into the donut
+                             -- and one out of it
   hud = true,
   hud_style = 1,             -- the gear indicator: 1 Sunset, 2 Analog, 3 Rev arc, 4 Minimal, 5 Retro LCD, 6 Rally bar
   units = "kmh",             -- "kmh" or "mph"
@@ -2646,11 +2648,14 @@ local function clutchHeld(pad, busy)
   return false
 end
 
-function HAND.hideNow(busy, throttle, clutch, now)
+-- The shift buttons are kept from the game for as long as the player drives: standing still and with the engine
+-- stalled too. (Standing for a second with the throttle out they used to be the game's again, for a shop's menu the
+-- mod might not know of; so a stalled car, which stands, had Circle and Square doing the game's things while he
+-- shifted down to start it. His word, Dec 22, 1:15 AM: "when the car is stalled, circle and square are active. So
+-- let's make sure that doesn't work", "completely disabled" but for the phone and the menus.) The game gets them
+-- with the phone or a menu open, in a shop or a garage (standAside) and in the pause menu: BUSY, and release.
+function HAND.hideNow(busy)
   local hide = (cfg.block_buttons and not busy) and hideMask() or 0
-  -- standing still for a second with the throttle out, the game gets the shift buttons too (the mod still shifts by
-  -- them): whatever the mod can tell of where the car is, a shop's or a garage's menu gets its Circle
-  if S.stoodSince and now - S.stoodSince >= 1000 and throttle < 0.1 and not clutch then hide = 0 end
   if S.gunOut then hide = hide & ~(1 << SDL_BUTTON.lb) end  -- (L1 puts it away: HAND.gun)
   if S.spawnArm and not busy then hide = hide | HAND.SPAWN_HIDE end
   if S.menuOpen then hide = MENU_HIDE end
@@ -2700,6 +2705,7 @@ function HAND.nativeTick(now, dt, car, pad, speed, busy)
     S.stalled, S.keyOff, S.crankUntil = false, false, nil
     if S.engineCut then HAND.engine(car, true) end
   end
+  HAND.keyHold(now, car)
   -- left-foot braking, brake strength and the handbrake assist as on the mod's own gears; of the engine's power only
   -- what config.lua's power and the handbrake's kick ask for (a low gear pulls harder by itself here)
   HAND.assists(now, dt, car, pad, speed, throttle, brake, busy, S.stalled, false)
@@ -2712,7 +2718,7 @@ function HAND.nativeTick(now, dt, car, pad, speed, busy)
     S.powered = power > 1.001
   end
   S.holdGear = S.gear
-  sendState(now, 0, HAND.hideNow(busy, throttle, false, now))
+  sendState(now, 0, HAND.hideNow(busy))
   S.sentThisFrame = true
 end
 
@@ -2732,6 +2738,22 @@ HAND.KEY_FLICK = 2.5     -- radians between two frames: more is the stick thrown
 -- takes CRANK_MS). It was CRANK_MS here too: his word (Dec 22, 12:00 AM), "after I started and I have R2 held down,
 -- it does take a little bit": the half turn has taken its time already.
 HAND.KEY_CRANK = 200
+-- For this long after the key's start the game is asked to keep the engine on, on every frame, as it is asked to
+-- keep it off while it is off. His word (Dec 22, 1:16 AM), the throttle held all the way after a stall: "sometimes
+-- it goes and then it seems like it stops and then it gets turned on again". It doesn't happen in the stand-in and
+-- his log had nothing; the likeliest cause is the game's own start (the throttle asks for one while the engine is
+-- off) running on after the mod's and taking the engine through its starter once more. A stall and each turn of the
+-- key say a line in the log (the first forty), so the next time it shows what the mod did.
+HAND.KEY_HOLD = 1500
+function HAND.keyHold(now, car)
+  if not S.keyHoldUntil then return end
+  if now >= S.keyHoldUntil or S.stalled or S.engineCut then S.keyHoldUntil = nil return end
+  try(HAND.KEYS.ENGINE, car, true, true, false)
+end
+function HAND.keySay(fmt, ...)
+  HAND.KEYS.said = (HAND.KEYS.said or 0) + 1
+  if HAND.KEYS.said <= 40 then vh.log(TAG .. ": " .. string.format(fmt, ...)) end
+end
 HAND.KEYS = {strikes = 0, off = false, ENGINE = "VEHICLE::SET_VEHICLE_ENGINE_ON"}
 -- Is there a key to turn here?
 function HAND.keyed(pad)
@@ -2764,10 +2786,13 @@ function HAND.keyTick(now, dt, car, pad, busy, speed, throttle, catches)
     if now >= S.crankUntil then
       S.crankUntil = nil
       if catches then
-        S.stalled, S.keyOff, S.keyStartedAt = false, false, now
+        S.stalled, S.keyOff, S.keyStartedAt, S.keyHoldUntil = false, false, now, now + HAND.KEY_HOLD
         HAND.engine(car, true)
+        HAND.keySay("the key turned: the engine started (gear %d, %.0f km/h, throttle %.0f %%)", S.gear, speed * 3.6,
+          throttle * 100)
       else
         S.keyNoCatch = now  -- turned over, didn't catch: in gear, the clutch out
+        HAND.keySay("the key turned: no start in gear %d with the clutch out (first or second starts it)", S.gear)
         if cfg.limiter_buzz then try("PAD::SET_CONTROL_SHAKE", 0, 150, 160) end
       end
     end
@@ -3022,10 +3047,14 @@ local function gearbox(now, dt, car, pad, speed)
       S.stalled, S.stallSince, S.kickUntil, S.shock = true, nil, 0, nil
       if cfg.limiter_buzz then try("PAD::SET_CONTROL_SHAKE", 0, 220, 200) end
       if keyed then HAND.engine(car, false) end
+      HAND.keySay("stalled in gear %d at %.0f km/h (throttle %.0f %%)%s", g, speed * 3.6, throttle * 100,
+        S.keyStartedAt and now - S.keyStartedAt < 5000 and
+        string.format(", %.1f s after the key's start", (now - S.keyStartedAt) / 1000) or "")
     end
   else
     S.stallSince = nil
   end
+  HAND.keyHold(now, car)
   local dead = S.stalled
 
   -- launch control: standing in first with the brake and the throttle down, the revs hold and the car with them;
@@ -3134,7 +3163,7 @@ local function gearbox(now, dt, car, pad, speed)
   end
 
   HAND.assists(now, dt, car, pad, speed, throttle, brake, busy, dead, clutch)
-  sendState(now, cap, HAND.hideNow(busy, throttle, clutch, now))
+  sendState(now, cap, HAND.hideNow(busy))
   S.sentThisFrame = true
 
   -- a short gear pulls harder than the game's automatic would here (that one keeps about 65 % of its range); race
