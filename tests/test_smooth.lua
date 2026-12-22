@@ -6,8 +6,8 @@ local C = dofile("tests/support/camsim.lua")
 
 -- Drives DRIVE for FRAMES frames. Returns the world and how uneven the view's turning was (the rms and the 95th
 -- percentile of each frame's turn against the frames round it, as shares) and the shake of its height (m).
--- (the default: steady in the world always, no change of camera kind. RIDE: cam_ride_with_car = true, config only,
--- the camera carried with the car in a donut, with a change of kind into it and out of it)
+-- (RIDE, the default: cam_ride_with_car = true, the camera carried with the car in a donut or a spin, with a change
+-- of kind into it and out of it, and steady in the world everywhere else. WORLD: steady in the world always)
 local WORLD = H.with({drift_cam = true, cam_ride_with_car = false})
 local RIDE = H.with({drift_cam = true, cam_ride_with_car = true})
 local function drive(opts, how, frames, warm)
@@ -22,20 +22,20 @@ local function drive(opts, how, frames, warm)
   return g, rms, p95, n, shake
 end
 
-test("as it comes, the camera never changes its kind: donuts, spins on the spot, slow circles, kicks and S-bends " ..
-  "all stay on the camera that is steady in the world, with two cameras and no spare", function()
+test("as it comes, the camera changes its kind only for a donut or a spin: slow circles, kicks, S-bends and a " ..
+  "weave all stay on the camera that is steady in the world", function()
   -- (his word, Dec 22, 1:12 AM: "Make sure there's the least amount of switches possible, like zero. Apart from
-  -- like the look back one", and his yes to it on a card at 1:28 AM)
+  -- like the look back one"; and at 3:35 AM, of the donuts that twitched on the steady camera: "I just need the one
+  -- that would stop the [twitching]. And would make donuts better. The least amount of camera switches possible.")
   local drives = {
-    {"a donut", C.circle(2.5, 7, 40)}, {"a fast donut", C.circle(2, 9, 50)}, {"a slow circle", C.circle(2.5, 3.4, 5)},
-    {"spins on the spot", C.spins()}, {"spins with a flick", C.spins(true)}, {"a clutch kick", C.kick()},
+    {"a slow circle", C.circle(2.5, 3.4, 5)}, {"a clutch kick", C.kick()},
     {"a kick in a corner", C.kick(true)}, {"slow S-bends", C.bends(6, 60, 3, 10)}, {"a weave", C.weave(7, 25, 3)},
   }
   for _, miss in ipairs({0, 0.25}) do
     for _, d in ipairs(drives) do
       local g = drive({miss = miss}, d[2], 1300)
       local what = d[1] .. (miss > 0 and ", a quarter of the frames missed" or "")
-      eq(#g.st.cams, 2, what .. ": cameras made")
+      eq(#g.st.cams, 3, what .. ": cameras made (two and the spare)")
       local carried = 0
       for _, b in ipairs(g.st.blends) do if b.rel then carried = carried + 1 end end
       eq(carried, 0, what .. ": blends to a camera carried with the car")
@@ -89,7 +89,7 @@ test("a donut's view turns evenly: a blend hands over to the next on the frame i
     local g, rms, p95, n = drive({frame = ft}, C.circle(8, 9, 30))
     ok(n > 500, "the view turns all the way: " .. n)
     ok(rms < 0.09 and p95 < 0.16, string.format("frames of %.1f ms: rms %.3f, p95 %.3f", ft, rms, p95))
-    eq(#g.st.cams, 2, "two cameras: no spare, for nothing ever changes kind")
+    eq(#g.st.cams, 3, "two cameras and the spare")
   end
 end)
 
@@ -516,14 +516,55 @@ test("the camera is carried with the car in a donut, once it has come once round
   ok(g.st.camRel[g.st.active] ~= false, "and still")
 end)
 
+-- His donut of Dec 22, 3:08 AM (recorded): the car 60 to 84 degrees sideways at 2.5 to 6 m/s, the nose coming up from
+-- 110 to 210 degrees a second in three seconds, over after a round and a half. Steady in the world it had a camera
+-- hand-over every third frame, each with a short frame: "the donuts are twitching still".
+test("a spin is carried with the car at once: tail out past 50 degrees under 8 m/s, the nose turning into it",
+  function()
+  local t, n = 0, math.pi / 2
+  local function spin(g, dt)
+    local st, car = g.st, g.car
+    t = t + dt
+    local u = math.max(0, math.min(1, (t - 2) / 3))  -- two seconds straight, then the spin comes up over three
+    local w, v, sl = math.rad(210) * u, 6 - 3 * u, math.rad(75) * math.min(1, u * 3)
+    n = n + w * dt
+    local tr = n - sl
+    car.pos.x, car.pos.y = car.pos.x + math.cos(tr) * v * dt, car.pos.y + math.sin(tr) * v * dt
+    st.fwd, st.travel = {x = math.cos(n), y = math.sin(n)}, {x = math.cos(tr), y = math.sin(tr)}
+    st.speed, st.lateral = v, 0
+  end
+  local g = drive({config = RIDE, miss = 0}, spin, 500)
+  local b, at, changes = g.st.blends, nil, 0
+  for i = 2, #b do
+    if b[i].rel ~= b[i - 1].rel then changes = changes + 1 end
+    if b[i].rel and not b[i - 1].rel then at = at or b[i].at end
+  end
+  local t0 = g.seen[1].t
+  ok(at and at - t0 > 2300 and at - t0 < 3600, "carried with the car from " .. tostring(at and at - t0) ..
+    " ms (the spin starts at 2000, and is 50 degrees sideways and turning by 2400)")
+  eq(changes, 1, "one change of kind, and it stays on the car while the spin speeds up")
+  ok(g.st.camRel[g.st.active] ~= false, "and still")
+end)
+
+test("a tight turn at a crawl, the car's middle going sideways as it pivots, is no spin: no camera changes", function()
+  -- (the way the car goes is off the nose towards the inside of the turn there, not tail out: his slow circle of
+  -- Dec 21, 78 degrees a second at 7 km/h, read 58 degrees)
+  local g = drive({config = RIDE, miss = 0}, C.circle(1.4, 1.9, -58), 700)
+  for i = 2, #g.st.blends do
+    ok(g.st.blends[i].rel == g.st.blends[i - 1].rel, "no change of camera kind")
+  end
+  ok(g.st.camRel[g.st.active] == false, "steady in the world")
+end)
+
 -- His word (Dec 21, 11:52 PM), of slow tight turns: "not good. Under like 10. And then once you get over 10, it gets
 -- better and smooth". His recording had the change to the carried camera after one slow round (78 degrees a second,
 -- 7 km/h): the view turned 0.9 degrees on that frame instead of 1.8, then 2.8.
 test("a slow circle changes no camera, however tight and however long: only a donut's spin does", function()
   -- (with the change after a round the worst steps were 69, 42 and 77 degrees a second; no frames missed, as in his
   -- recordings of that night)
+  -- (tight: 90 degrees a second. From 100 on the whole it is a donut: HAND.ROUND / HAND.FADE)
   for name, o in pairs({his = {C.circle(1.4, 1.9, -58), 60}, wide = {C.circle(10, 5.5, 0), 20},
-                        tight = {C.circle(3, 6, 20), 70}}) do
+                        tight = {C.circle(3.8, 6, 20), 70}}) do
     local g = drive({config = RIDE, miss = 0}, o[1], 1300)  -- (thirty seconds: four rounds and more)
     local changes = 0
     for i = 2, #g.st.blends do

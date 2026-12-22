@@ -9,6 +9,11 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
 **Testers and contributors wanted.** Drive it in your cars and say how it feels, or send a pull request: see
 *Help wanted* in the README. The goal is full simulator support (wheels, pedals, shifters, force feedback).
 
+- **Donuts and spins don't twitch.** In a donut or a spin the drift camera turns with the car (the game carries it
+  on every frame), with one hand-over into it and one out of it; everywhere else it stays steady in the world and
+  never changes. A spin is told at once by the car going sideways, tail out, as it turns; a donut with little
+  slide by the nose coming round at 100 degrees a second or more on the whole. Slow circles, corners and U-turns
+  change no camera. `cam_ride_with_car = false` in `config.lua` keeps it steady in the world in donuts too.
 - **The menu is a short main page now**, with a page each for **Gearing**, **Braking** and the **Drift camera
   settings** (a button opens each; Back, Esc or Circle goes back). Engine braking has a slider again, on the
   brakes' page.

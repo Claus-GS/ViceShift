@@ -102,12 +102,12 @@ local DEFAULTS = {
                              -- "prop": rides on a hidden prop moved round the car; "fixed": no swing
   cam_third = false,         -- config only, an experiment: a third camera, so that one blend can hand over to the
                              -- next at any moment without the view jumping (untried in the game)
-  cam_ride_with_car = false, -- config only. false: the camera is steady in the world's axes always, and never
-                             -- changes its kind (his word, Dec 22, 1:12 AM: "the least amount of switches possible,
-                             -- like zero. Apart from like the look back one"). true: in a donut, once the nose has
-                             -- spun a full round, the camera is carried turning with the car (the game carries it
-                             -- every frame, whatever the mod's frames do), with one change of kind into the donut
-                             -- and one out of it
+  cam_ride_with_car = true,  -- config only. true: in a donut or a spin the camera is carried turning with the car
+                             -- (the game carries it every frame, whatever the mod's frames do), with one change
+                             -- of kind into the donut and one out of it; everywhere else it is steady in the
+                             -- world's axes and never changes its kind (his word, Dec 22, 3:35 AM: "the one that
+                             -- would stop the [twitching]. And would make donuts better. The least amount of
+                             -- camera switches possible"). false: steady in the world always, donuts too
   hud = true,
   hud_style = 1,             -- the gear indicator: 1 Sunset, 2 Analog, 3 Rev arc, 4 Minimal, 5 Retro LCD, 6 Rally bar
   units = "kmh",             -- "kmh" or "mph"
@@ -449,11 +449,15 @@ local HAND = {
   EASE_MS = 400,        -- over this long what the view is off the swing at a change of kind is taken up
   EASE_RATE = 1.5,      -- rad/s: and the most its turning speed is taken to be off the swing's
   REST = 6,    -- frames after a going over starts for which the camera the view left isn't touched
-  ROUND = math.rad(360),  -- the camera is carried with the car once the nose has come round this far in one go (a
-                          -- donut), the rule asking for it all the while (at half a round, a slow turn in his
-                          -- drive of 10:23 PM got it just as it ended, and gave it back 0.8 s later)
-  SPIN = math.rad(130),   -- a second: and only a round the nose spins at least this fast all the way is a donut
-                          -- (see the rule in camTick)
+  ROUND = math.rad(200),  -- the camera is carried with the car once the nose's turn, summed and fading, comes to
+  FADE = 2.0,             -- this: the sum fades in this many seconds (a donut; see the rule in camTick. At half a
+                          -- round in one go, a slow turn in his drive of 10:23 PM got it just as it ended, and
+                          -- gave it back 0.8 s later)
+  SLIP = math.rad(50),       -- or at once in a spin: the car going this far off its nose or more (and not more than
+  SLIP_MOST = math.rad(120), -- this: that is reversing), the nose turning into it at
+  SPIN = math.rad(40),       -- this much a second or more, for
+  SLIP_MS = 200,             -- this long
+  SLIP_REST = 800,           -- ms: and not again this soon after the camera came off the car
   LATE = 0.5,  -- frames after the blend's end: later than this (a frame the mod wasn't run on), the spare isn't
                -- where the view is any more
 }
@@ -1440,33 +1444,55 @@ local function camTick(car, pos, fv, dt, pad, now)
       else
         S.straightAt = nil
       end
-      if rr > wr * 1.25 + HAND.LEAVE or tv > 10 or (S.straightAt and S.clock - S.straightAt >= HAND.STRAIGHT_MS) then
+      -- (not while the car still spins: a spin that speeds up leaves the swing behind for a moment, which looked
+      -- like a slide's start, and the camera went off the car and on again in the middle of the donut)
+      local over = rr > wr * 1.25 + HAND.LEAVE and not (nr >= HAND.SPIN and tv < 8)
+      if over or tv > 10 or (S.straightAt and S.clock - S.straightAt >= HAND.STRAIGHT_MS) then
         S.kindWhy = tv > 10 and "over 10 m/s" or S.straightAt and "going straight again" or "the round is over"
-        S.carFrame, S.straightAt = false, nil
+        S.carFrame, S.straightAt, S.leftAt = false, nil, S.clock
       end
-    elseif rr < wr * 0.8 - HAND.ENTER and tv < 8 and math.abs(S.noseRate or 0) >= HAND.SPIN then
+    else
       -- (Each change of kind costs a little: the view slows for a frame and catches up, by two thirds of the nose's
-      -- turning speed. So the camera is carried with the car only where that pays: in a donut, once the nose has
-      -- come once round. Not in a corner, a U-turn, a slide's start or a spin of under a full turn: those change no
-      -- camera at all. His word, Dec 20, 10:17 PM: "the least amount of possible for smoothness"; his log had 24
-      -- changes in twelve minutes: it used to be given 0.6 s into any quick turn as well.)
-      -- (Nor in a slow circle, the nose turning slower than HAND.SPIN: his word, Dec 21, 11:52 PM, of slow tight
-      -- turns: "not good. Under like 10. And then once you get over 10, it gets better and smooth". His recording
-      -- had the change after one slow round at 78 degrees a second, 7 km/h: the view turned 0.9 degrees on that
-      -- frame instead of 1.8, then 2.8, and the stand-in did the same. And a camera carried with the car shows
-      -- every waver of a slow circle's turning, which one steady in the world smooths: in the stand-in its view's
-      -- turning speed stepped by 2.8 degrees a second from frame to frame as a rule and by 110 at worst, the
-      -- steady one's by 0.3 and 43. A donut's nose turns steadily, two or three times as fast: there the carried
-      -- camera is the even one, and "on donuts, it is good". He said yes to this on Dec 22, 12:31 AM.)
-      S.enterAt, S.enterGap = S.enterAt or S.clock, nil
-      S.enterTurn = (S.enterTurn or 0) + (S.noseRate or 0) * dt
-      if math.abs(S.enterTurn) >= HAND.ROUND then
-        S.carFrame, S.straightAt, S.enterAt, S.enterTurn = true, nil, nil, nil
-        S.kindWhy = "a full round at low speed"
+      -- turning speed. So the camera is carried with the car only where that pays: in a donut. Not in a corner, a
+      -- U-turn, a slide's start or a spin of under a full turn: those change no camera at all. His word, Dec 20,
+      -- 10:17 PM: "the least amount of possible for smoothness"; his log had 24 changes in twelve minutes: it used
+      -- to be given 0.6 s into any quick turn as well.)
+      -- (Nor in a slow circle: his word, Dec 21, 11:52 PM, of slow tight turns: "not good. Under like 10. And then
+      -- once you get over 10, it gets better and smooth". His recording had the change after one slow round at 78
+      -- degrees a second, 7 km/h: the view turned 0.9 degrees on that frame instead of 1.8, then 2.8, and the
+      -- stand-in did the same. And a camera carried with the car shows every waver of a slow circle's turning,
+      -- which one steady in the world smooths. A donut's nose turns two or three times as fast: there the carried
+      -- camera is the even one, and "on donuts, it is good".)
+      -- A donut is told by how far the nose has come round lately: its turn is summed and the sum fades (HAND.FADE),
+      -- so a nose turning at a steady speed fills it to that speed times HAND.FADE and no further. It reaches
+      -- HAND.ROUND only where the nose turns faster than HAND.ROUND / HAND.FADE on the whole (100 degrees a second):
+      -- after two and a half seconds of a donut at 135, never in a circle at 78, a corner or a U-turn. (Till Dec 22
+      -- it was a full round with the nose never under 130 degrees a second for more than 0.2 s. His donuts swell
+      -- and ebb between 55 and 215 within a round: they never got it, stayed steady in the world, where a donut is
+      -- turned in straight pieces, each at another speed: "the donuts are twitching still". 3:35 AM: "I just need
+      -- the one that would stop the [twitching]. And would make donuts better. The least amount of camera switches
+      -- possible.")
+      local asked = rr < wr * 0.8 - HAND.ENTER and tv < 8
+      local sum = (S.enterTurn or 0) * math.exp(-dt / HAND.FADE) + (asked and (S.noseRate or 0) * dt or 0)
+      S.enterTurn = tv < 8 and sum or nil
+      -- And a spin is told at once by the car going sideways as it turns, tail out: the way it goes HAND.SLIP or more
+      -- off the nose (not backwards: reversing), the nose turning into it at HAND.SPIN or more, for HAND.SLIP_MS.
+      -- His donut of Dec 22, 3:08 AM, went 60 to 84 degrees sideways at 2.5 to 6 m/s while the nose came up from 110
+      -- to 210 degrees a second in three seconds, and was over after a round and a half: a rule that waits for a
+      -- round gets there as it ends. (The change costs less the slower the nose still turns.) A corner, a U-turn on
+      -- the brakes and a slide at speed aren't that far sideways under 8 m/s; where one is, the car is spinning.
+      local nr, sl = S.noseRate or 0, math.abs(slide)
+      if tv >= 1.5 and tv < 8 and sl >= HAND.SLIP and sl <= HAND.SLIP_MOST and math.abs(nr) >= HAND.SPIN and
+         slide * nr < 0 and not (S.leftAt and S.clock - S.leftAt < HAND.SLIP_REST) then
+        S.spinSince = S.spinSince or S.clock
+      else
+        S.spinSince = nil
       end
-    elseif S.enterAt then
-      S.enterGap = S.enterGap or S.clock  -- (a tick or two where the rule doesn't ask for it doesn't start it afresh)
-      if S.clock - S.enterGap > 200 or tv >= 8 then S.enterAt, S.enterTurn, S.enterGap = nil, nil, nil end
+      local spin = S.spinSince and S.clock - S.spinSince >= HAND.SLIP_MS
+      if spin or (S.enterTurn and math.abs(S.enterTurn) >= HAND.ROUND) then
+        S.carFrame, S.straightAt, S.enterTurn, S.spinSince = true, nil, nil, nil
+        S.kindWhy = spin and "a spin" or "a donut"
+      end
     end
     local rigid = S.carFrame == true
     -- The other kind of camera than the one that shows is wanted. A blend between the two kinds bows by the nose's
@@ -1767,6 +1793,7 @@ local function setUp(car, me)
   S.tvx, S.tvy, S.prevNose, S.noseRate, S.autoBack, S.backSince, S.stillSince, S.stopped =
     0, 0, nil, 0, false, nil, nil, nil
   S.carFrame, S.easedAim = nil, nil
+  S.enterTurn, S.spinSince, S.leftAt, S.straightAt = nil, nil, nil, nil
   S.ride, S.rideDone, S.rideAt = rideKnown(name), false, nil
   S.clutchIn, S.kickUntil = false, 0
   S.stallSince, S.launchSince, S.launchArmed, S.blipUntil = nil, nil, false, 0
