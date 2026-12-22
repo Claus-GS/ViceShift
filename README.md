@@ -122,16 +122,18 @@ F12 opens it, or R1 and D-pad right held together for half a second on the pad (
 open, the d-pad and face buttons steer it and are kept from the game, so they don't open the phone or work the
 lights. What you change there is kept and survives updates. **Reset to config.lua** drops it again.
 
-It's one column on one page:
+It's a short main page and a page each for the gears, the brakes and the drift camera (a button opens each; **Back**,
+Esc or Circle goes back to the main page):
 
-- manual on/off, whether the plugin's limiter and button hiding are working, and each gear's top speed;
-- race mode, gears, gear spread (lower = shorter, punchier low gears), gear length, drift torque, shift time, the bog
-  and the stall, over-rev protection, rev-matched downshifts, the clutch and its kick, the handbrake drift assist,
-  the limiter's buzz;
-- the drift camera (swing, swing speed, distance, height, field of view; drift mode only), the gear panel and the
-  drift score.
+- main page: everything on/off, manual gears on/off, **Game's own gearbox** (each car's own gears, shifted by hand),
+  whether the plugin's limiter and button hiding are working and each gear's top speed, race mode, the drift camera
+  on/off, the pad's shift rumble, the gear panel, the drift score, fixing the car on respawn;
+- **Gearing**: gears, gear spread (lower = shorter, punchier low gears), gear length, drift torque, shift time, the
+  bog and the stall, rev-matched downshifts, the clutch and its kick;
+- **Braking**: brake strength, engine braking, the handbrake drift assist;
+- **Drift camera settings**: swing, swing speed, distance, height, field of view (drift mode only).
 
-The bikes' gears, mph, the panel's size and position, hiding the buttons, engine braking, launch control and
+The bikes' gears, mph, the panel's size and position, hiding the buttons, over-rev protection, launch control and
 left-foot braking are set in `config.lua`.
 
 ## Settings file

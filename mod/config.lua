@@ -35,10 +35,11 @@ return {
                              -- it: it catches in first or second, or with the clutch in. false: as before
   key_ignition = "",         -- keyboard: a key that starts it too, e.g. "I". With no pad and no key set here there
                              -- is no key to turn: the engine stays the game's own
-  native_gears = false,      -- TEST: the game's own gearbox instead of the mod's gears. Each car keeps its own gear
-                             -- count, ratios and shifts; you pick the gear by hand. Reverse is from first, as in
-                             -- the game; braking to a stop in a higher gear drops to first. Needs ViceShift.asi and
-                             -- game build 1.0.2.1 (anything else: the mod's own gears, and ViceHook.log says why)
+  native_gears = false,      -- the game's own gearbox instead of the mod's gears (also a switch in the menu). Each
+                             -- car keeps its own gear count, ratios and shifts; you pick the gear by hand. Reverse
+                             -- is from first, as in the game; braking to a stop in a higher gear drops to first.
+                             -- Needs ViceShift.asi and game build 1.0.2.1 (anything else: the mod's own gears, and
+                             -- ViceHook.log says why)
   protect_downshift = true,  -- refuse a downshift that would over-rev (the gear flashes red)
   rev_match = true,          -- a downshift blips the throttle up to the new gear's revs: no gap in the drive and no
                              -- jolt. Off: the shift has its gap, then a short jolt as the wheels drag the engine up
@@ -84,7 +85,7 @@ return {
   cam_fov = 62.0,            -- field of view (40 to 100)
   cam_method = "blend",      -- "blend" (swings with the slide; the smoothest), "prop" (swings, on a hidden prop)
                              -- or "fixed" (always straight behind)
-  cam_ride_with_car = true,  -- in slow turns and donuts the camera is carried turning with the car, with the body's
+  cam_ride_with_car = true,  -- in a donut (once round) the camera is carried turning with the car, with the body's
                              -- lean taken out so every car gives the same view. false: always steady in the world
   put_gun_away = true,       -- with the drift camera on, a weapon left out while driving is put away after a
                              -- second and a half (not while it is aimed or fired). false: left as the game has it

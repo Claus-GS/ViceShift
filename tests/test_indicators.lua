@@ -26,6 +26,45 @@ for style = 1, 6 do
   end)
 end
 
+-- His word (Dec 22, 12:09 AM): "on the gear panel rev arc number 3, the shift number is over the 4,000 RPM bar".
+test("Rev arc: none of the scale's numbers is under the gear or the speed", function()
+  fake.reset()
+  local w = H.sim({config = H.with({hud_style = 3})})
+  fake.enter(w.car)
+  w.step(60 * 3, 1)
+  -- the scale's numbers are in the layer of what doesn't move: 0 to 8, small, once each
+  local scale, off = {}, {}
+  for _, d in ipairs(fake.draws) do
+    if d.kind == "layer" then off[d.layer] = {d.dx or 0, d.dy or 0} end
+  end
+  for id, layer in pairs(fake.layers) do
+    if layer and off[id] then
+      for _, d in ipairs(layer) do
+        if d.kind == "text" and tostring(d.text):match("^[0-8]$") and (d.size or 1) < 0.02 then
+          scale[#scale + 1] = {text = d.text, x = d.x + off[id][1], y = d.y + off[id][2], size = d.size}
+        end
+      end
+    end
+  end
+  eq(#scale, 9, "the scale's nine numbers")
+  -- what moves: the gear (big) and the speed's digits. A letter is about 0.6 of its height wide; x is in screen
+  -- widths, y and sizes in screen heights
+  local wide = 0.6 * 9 / 16
+  local n = 0
+  for _, d in ipairs(w.texts()) do
+    if type(d.text) == "string" and d.text:match("^%d$") and (d.size or 0) >= 0.015 then
+      n = n + 1
+      for _, k in ipairs(scale) do
+        local apartX = math.abs(d.x - k.x) >= (d.size + k.size) * wide / 2
+        local apartY = k.y + k.size <= d.y + d.size * 0.12 or k.y >= d.y + d.size
+        ok(apartX or apartY, string.format("the scale's %s (%.4f, %.4f) is clear of \"%s\" (%.4f, %.4f, size %.4f)",
+          k.text, k.x, k.y, d.text, d.x, d.y, d.size))
+      end
+    end
+  end
+  ok(n >= 2, "the gear and the speed were looked at: " .. n)
+end)
+
 test("the gear indicator is picked on the Gear panel row; leftmost is off", function()
   fake.reset()
   local w = H.sim()

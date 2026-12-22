@@ -585,19 +585,26 @@ local function openMenu(w)
   w.step(2, 1)
 end
 
-test("the menu has the four new rows, still one page", function()
+test("the menu has the add-ons' rows: the stall and rev-matching with the gears, the handbrake's with the brakes",
+  function()
   local w = H.sim({config = H.with({drift_cam = true, clutch = true})})
   fake.enter(w.car)
   w.step(10, 1)
   openMenu(w)
-  for _, l in ipairs({"Stall in too high a gear", "Rev-match downshifts", "Handbrake drift assist", "Drift score"}) do
-    ok(w.label(l), "on the page: " .. l)
+  ok(w.label("Drift score"), "on the main page: Drift score")
+  local function lowest()
+    local y = 0
+    for _, d in ipairs(fake.draws) do
+      if d.kind == "rect" and d.h and d.w and d.w > 0.2 and d.x < 0.1 then y = math.max(y, d.y + d.h) end
+    end
+    return y
   end
-  local lowest = 0
-  for _, d in ipairs(fake.draws) do
-    if d.kind == "rect" and d.h and d.w and d.w > 0.2 and d.x < 0.1 then lowest = math.max(lowest, d.y + d.h) end
-  end
-  ok(lowest > 0.9 and lowest <= 1.0005, "the window ends on the screen: " .. lowest)
+  ok(lowest() > 0.3 and lowest() <= 0.8, "the main page is short: it ends at " .. lowest())
+  ok(w.click("Gearing >"), "the gears' page")
+  for _, l in ipairs({"Stall in too high a gear", "Rev-match downshifts"}) do ok(w.label(l), "on it: " .. l) end
+  ok(lowest() <= 1.0005, "it ends on the screen: " .. lowest())
+  ok(w.click("Back") and w.click("Braking >"), "the brakes' page")
+  ok(w.label("Handbrake drift assist"), "on it: Handbrake drift assist")
 end)
 
 test("the stall's row goes with the bog's, and the handbrake's with drift mode", function()
@@ -605,9 +612,11 @@ test("the stall's row goes with the bog's, and the handbrake's with drift mode",
   fake.enter(w.car)
   w.step(10, 1)
   openMenu(w)
+  ok(w.click("Gearing >"), "the gears' page")
   ok(w.label("Rev-match downshifts"), "rev-matching stays")
   ok(not w.label("Stall in too high a gear"), "no stall row with the bog off")
-  ok(not w.label("Handbrake drift assist"), "no handbrake row in race mode")
+  ok(w.click("Back") and w.click("Braking >"), "the brakes' page")
+  ok(w.label("Brake strength") and not w.label("Handbrake drift assist"), "no handbrake row in race mode")
 end)
 
 -- A weapon left out at the wheel, with the drift camera on (put_gun_away; the weapon natives are answered here)

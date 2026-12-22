@@ -73,6 +73,18 @@ test("getting into a standing car: the engine is off until the stick is turned h
   ok(not w.logged("didn't stay off"), "nothing given up on")
 end)
 
+test("the key turned, the engine catches within a quarter of a second (it took 0.6 s more)", function()
+  local w = sim()
+  fake.enter(w.car)
+  w.step(10, 0)
+  turnKey(w, math.pi * 1.02, 30)  -- (the half turn is complete on its last frames)
+  ok(shows(w, "ENGINE OFF") and not w.st.engine, "on the starter as the turn ends")
+  w.step(15, 1)  -- a quarter of a second, the throttle held
+  ok(w.st.engine and not shows(w, "ENGINE OFF"), "running")
+  w.step(60, 1)
+  ok(w.st.speed > 2, "and it pulls away on the held throttle: " .. w.kmh())
+end)
+
 test("the turn counts either way", function()
   local w = sim()
   fake.enter(w.car)
@@ -188,7 +200,10 @@ test("the gears spread again from the menu with the engine off: it stays off, an
   w.step(10, 0)
   fake.press("F12") w.step(3, 0)
   local before = w.count(" gears, top speeds")
-  for _ = 1, 3 do fake.key("DOWN", true) w.step(1, 0) fake.key("DOWN", false) w.step(1, 0) end
+  -- (down to Gearing and into its page: the cursor is on Gears there)
+  for _ = 1, 4 do fake.key("DOWN", true) w.step(1, 0) fake.key("DOWN", false) w.step(1, 0) end
+  fake.key("RETURN", true) w.step(1, 0) fake.key("RETURN", false) w.step(3, 0)
+  ok(w.label("Gears"), "the gears' page")
   fake.key("RIGHT", true) w.step(1, 0) fake.key("RIGHT", false) w.step(3, 0)
   ok(w.count(" gears, top speeds") > before, "the gears were spread again")
   fake.press("F12") w.step(3, 0)

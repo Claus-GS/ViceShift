@@ -137,7 +137,7 @@ local MENU_KEYS = {
   hud_scale = true, hud_x = true, hud_y = true, low_gear_torque = true, engine_braking = true, drift_cam = true,
   cam_swing = true, cam_lag = true, cam_distance = true, cam_height = true, cam_fov = true,
   race = true, clutch = true, clutch_kick = true, limiter_buzz = true, drift_score = true, buzz_strength = true,
-  spawn_fix = true, brake_strength = true, hud_style = true,
+  spawn_fix = true, brake_strength = true, hud_style = true, native_gears = true,
 }
 
 -- SDL_GamepadButton numbers, for the plugin (which buttons to keep from the game), and winuser.h's VK_GAMEPAD_*
@@ -450,6 +450,8 @@ local HAND = {
   ROUND = math.rad(360),  -- the camera is carried with the car once the nose has come round this far in one go (a
                           -- donut), the rule asking for it all the while (at half a round, a slow turn in his
                           -- drive of 10:23 PM got it just as it ended, and gave it back 0.8 s later)
+  SPIN = math.rad(130),   -- a second: and only a round the nose spins at least this fast all the way is a donut
+                          -- (see the rule in camTick)
   LATE = 0.5,  -- frames after the blend's end: later than this (a frame the mod wasn't run on), the spare isn't
                -- where the view is any more
 }
@@ -1428,12 +1430,20 @@ local function camTick(car, pos, fv, dt, pad, now)
         S.kindWhy = tv > 10 and "over 10 m/s" or S.straightAt and "going straight again" or "the round is over"
         S.carFrame, S.straightAt = false, nil
       end
-    elseif rr < wr * 0.8 - HAND.ENTER and tv < 8 then
+    elseif rr < wr * 0.8 - HAND.ENTER and tv < 8 and math.abs(S.noseRate or 0) >= HAND.SPIN then
       -- (Each change of kind costs a little: the view slows for a frame and catches up, by two thirds of the nose's
       -- turning speed. So the camera is carried with the car only where that pays: in a donut, once the nose has
       -- come once round. Not in a corner, a U-turn, a slide's start or a spin of under a full turn: those change no
       -- camera at all. His word, Dec 20, 10:17 PM: "the least amount of possible for smoothness"; his log had 24
       -- changes in twelve minutes: it used to be given 0.6 s into any quick turn as well.)
+      -- (Nor in a slow circle, the nose turning slower than HAND.SPIN: his word, Dec 21, 11:52 PM, of slow tight
+      -- turns: "not good. Under like 10. And then once you get over 10, it gets better and smooth". His recording
+      -- had the change after one slow round at 78 degrees a second, 7 km/h: the view turned 0.9 degrees on that
+      -- frame instead of 1.8, then 2.8, and the stand-in did the same. And a camera carried with the car shows
+      -- every waver of a slow circle's turning, which one steady in the world smooths: in the stand-in its view's
+      -- turning speed stepped by 2.8 degrees a second from frame to frame as a rule and by 110 at worst, the
+      -- steady one's by 0.3 and 43. A donut's nose turns steadily, two or three times as fast: there the carried
+      -- camera is the even one, and "on donuts, it is good". He said yes to this on Dec 22, 12:31 AM.)
       S.enterAt, S.enterGap = S.enterAt or S.clock, nil
       S.enterTurn = (S.enterTurn or 0) + (S.noseRate or 0) * dt
       if math.abs(S.enterTurn) >= HAND.ROUND then
@@ -2289,10 +2299,12 @@ function HAND.UI.ARC.under(g)
     U.ring(g, A.cx, A.cy, A.r - A.w, A.r, 182 + 176 * (i - 1) / A.n, 182 + 176 * i / A.n - 1.6,
       (U.segColor(i, A.n) & 0xFFFFFF00) | 0x2C, 1)
   end
+  -- the scale's numbers, outside the arc, between it and the rim. (They were inside it, and the gear stood on the
+  -- 4 at the top and against the 3 and the 5: his word, Dec 22, 12:09 AM, "the shift number is over the 4,000 RPM")
   for k = 0, 8 do
     local a = math.rad(182 + 176 * k / 8)
-    local rr = A.r - A.w - 11
-    vh.draw.text(tostring(k), g.X(A.cx + rr * math.cos(a)), g.Y(A.cy + rr * math.sin(a) - 7), g.H(12),
+    local rr = A.r + 8.5
+    vh.draw.text(tostring(k), g.X(A.cx + rr * math.cos(a)), g.Y(A.cy + rr * math.sin(a) - 6.5), g.H(11),
       k >= 7 and U.RED or U.DIM, 1, 1)
   end
   vh.draw.text(cfg.units == "mph" and "MPH" or "KM/H", g.X(A.cx + 4), g.Y(A.cy + 1), g.H(12), U.DIM, 0, 1)
@@ -2716,6 +2728,10 @@ HAND.KEY_TURN = math.pi  -- half a circle
 HAND.KEY_MS = 1500       -- to be turned within this long
 HAND.KEY_RING = 0.6      -- the stick at least this far out
 HAND.KEY_FLICK = 2.5     -- radians between two frames: more is the stick thrown across, not turned
+-- The key turned, the engine catches after this long on the starter (a stall's own restart, with no key to turn,
+-- takes CRANK_MS). It was CRANK_MS here too: his word (Dec 22, 12:00 AM), "after I started and I have R2 held down,
+-- it does take a little bit": the half turn has taken its time already.
+HAND.KEY_CRANK = 200
 HAND.KEYS = {strikes = 0, off = false, ENGINE = "VEHICLE::SET_VEHICLE_ENGINE_ON"}
 -- Is there a key to turn here?
 function HAND.keyed(pad)
@@ -2756,7 +2772,7 @@ function HAND.keyTick(now, dt, car, pad, busy, speed, throttle, catches)
       end
     end
   elseif HAND.keyTurned(pad, now, busy) then
-    S.crankUntil = now + CRANK_MS
+    S.crankUntil = now + HAND.KEY_CRANK
   end
 end
 -- What the panel says with the engine off (steady: how to start it is on the key's dial, HAND.keyDial)
@@ -3679,7 +3695,49 @@ local function statusLine()
   return {"Limiter on" .. (cfg.block_buttons and ", shift buttons hidden" or ""), GOOD}
 end
 
--- One column that fits a 16:9 screen with everything showing, worked the same with the keyboard, the mouse or a pad.
+-- The menu's pages. His asks (Dec 22, 12:07 AM): "drift camera settings can be like a secondary menu that you click
+-- into", "gearing, braking, just break the menu into more sub menus to keep it less dense". The main page has the
+-- switches and a button for each page; a page has its settings and Back. Escape, Backspace or the pad's Circle on a
+-- page go back to the main page as well (on the main page they close the menu).
+HAND.PAGES = {gearing = "GEARING", braking = "BRAKING", camera = "DRIFT CAMERA"}
+HAND.PAGE_ROWS = {main = 16, gearing = 12, braking = 4, camera = 6}  -- about what each has under its top row
+function HAND.menuGo(page)
+  S.page, S.menuTop = page, true  -- (the cursor on the page's top row: menuTop, in menu)
+end
+-- A page's rows. Says whether the gears are to be spread again.
+function HAND.menuPage(page)
+  local regear = false
+  vh.ui.label(HAND.PAGES[page], HAND.UI.SUN)
+  if page == "gearing" then
+    if cfg.native_gears then vh.ui.label("The game's own gearbox is on: its gears", DIM) end
+    regear = slider("gears", "Gears") or regear
+    regear = slider("spacing", "Gear spread") or regear
+    regear = slider("top_speed_scale", "Gear length") or regear
+    if not cfg.race then slider("low_gear_torque", "Drift torque") end
+    slider("shift_time", "Shift time")
+    checkbox("lug", "Bog in too high a gear")
+    if cfg.lug then checkbox("stall", "Stall in too high a gear") end
+    checkbox("rev_match", "Rev-match downshifts")
+    local where = cfg.pad_clutch ~= "" and PAD_NAME[cfg.pad_clutch] or (cfg.key_clutch ~= "" and cfg.key_clutch)
+    if checkbox("clutch", "Clutch" .. (where and " on " .. where or ": no button set")) then claimClutch() end
+    if cfg.clutch then slider("clutch_kick", "Clutch kick") end
+  elseif page == "braking" then
+    slider("brake_strength", "Brake strength")
+    slider("engine_braking", "Engine braking")
+    if not cfg.race then checkbox("handbrake_assist", "Handbrake drift assist") end
+  else
+    slider("cam_swing", "Swing")
+    slider("cam_lag", "Swing speed")
+    slider("cam_distance", "Distance")
+    slider("cam_height", "Height")
+    slider("cam_fov", "Field of view")
+  end
+  if vh.ui.button("Back") then HAND.menuGo(nil) end
+  return regear
+end
+
+-- One column, worked the same with the keyboard, the mouse or a pad: a short main page, and a page each for the
+-- gears, the brakes and the drift camera (HAND.menuPage).
 -- What is set once and left (the bikes' gears, mph, the panel's size, hiding the buttons) is in config.lua only.
 local function menu()
   local regear, tinted = false, 0
@@ -3690,15 +3748,21 @@ local function menu()
     -- ViceHook keeps a window's cursor where it was left, and has no call to move it. But a cursor whose row is
     -- can't be stood on moves to the next row that can: so the first frame of each opening has the top row and
     -- empty rows below it, and the cursor is on the top row.
+    -- (the same on going to a page and back from it: a page's first frame is one row that can be stood on)
     if S.menuTop then
       S.menuTop = false
-      vh.ui.checkbox("Vice Shift (everything)", cfg.mod_on)
-      for _ = 1, 27 do vh.ui.label("") end  -- (empty rows, so the window keeps its length for that frame)
+      if S.page then vh.ui.button(" ") else vh.ui.checkbox("Vice Shift (everything)", cfg.mod_on) end
+      -- (empty rows, so the window keeps about its length for that frame)
+      for _ = 1, HAND.PAGE_ROWS[S.page or "main"] do vh.ui.label("") end
       return
     end
     -- >>> dev (the developer page, HAND.devLoad: every block marked so is cut from the release, scripts/build.sh)
     if S.devPage and HAND.dev then return HAND.dev.page() end
     -- <<< dev
+    if S.page and cfg.mod_on then
+      regear = HAND.menuPage(S.page)
+      return
+    end
     -- the top switch: everything (gears, camera, panel, rumble, score) off at once, and on again as it was
     local all = vh.ui.checkbox("Vice Shift (everything)", cfg.mod_on)
     if all ~= cfg.mod_on then
@@ -3712,12 +3776,17 @@ local function menu()
     end
     local on = vh.ui.checkbox("Manual gears", S.on)
     if on ~= S.on then keep("enabled", on) setOn(on) end
-    -- one line under them: what is wrong with the plugin if anything is, else this car's gears (the page is full)
+    -- the game's own gearbox, each car's own gears (his ask, Dec 22, 12:07 AM: out of the developer page, "an option
+    -- in game", near the top)
+    checkbox("native_gears", "Game's own gearbox")
+    -- one line under them: what is wrong with the plugin if anything is, else this car's gears
     local st = statusLine()
     if st[2] ~= GOOD then
       vh.ui.label(st[1], st[2])
     elseif S.car and S.ready and not S.skip and HAND.NATIVE.live then
       vh.ui.label(string.format("%s: the game's own %d gears", S.name or "This car", S.n), DIM)
+    elseif S.car and S.ready and not S.skip and cfg.native_gears and S.on then
+      vh.ui.label("The game's gearbox isn't reached: the mod's gears", WARN)  -- (ViceHook.log says why)
     elseif S.car and S.ready and not S.skip then
       -- each gear's top speed, so the gears' sliders show what they do as they move (too many to list: the ends)
       local tops, n = {}, math.min(S.n, #S.tops)
@@ -3727,30 +3796,9 @@ local function menu()
     elseif S.car and S.ready then
       vh.ui.label((S.name or "This vehicle") .. " stays automatic", DIM)
     end
-    -- (no line under the page's head: its two dim lines set it apart, and the page needs the row to fit)
     checkbox("race", "Race mode (no drift torque)")
-    regear = slider("gears", "Gears") or regear
-    regear = slider("spacing", "Gear spread") or regear
-    regear = slider("top_speed_scale", "Gear length") or regear
-    if not cfg.race then slider("low_gear_torque", "Drift torque") end
-    slider("shift_time", "Shift time")
-    checkbox("lug", "Bog in too high a gear")
-    if cfg.lug then checkbox("stall", "Stall in too high a gear") end
-    -- (Block over-rev downshift is config.lua's alone now, protect_downshift: its row is Brake strength's)
-    slider("brake_strength", "Brake strength")
-    checkbox("rev_match", "Rev-match downshifts")
-    local where = cfg.pad_clutch ~= "" and PAD_NAME[cfg.pad_clutch] or (cfg.key_clutch ~= "" and cfg.key_clutch)
-    if checkbox("clutch", "Clutch" .. (where and " on " .. where or ": no button set")) then claimClutch() end
-    if cfg.clutch then slider("clutch_kick", "Clutch kick") end
-    if not cfg.race then checkbox("handbrake_assist", "Handbrake drift assist") end
-    -- the pad's rumble on one row: how strong, 0 = off
-    local buzz = cfg.limiter_buzz and clamp(math.floor(cfg.buzz_strength / 0.25 + 0.5) * 0.25, 0.25, 3) or 0
-    local got = vh.ui.slider("Shift rumble", buzz, 0, 3, 0.25)
-    if math.abs(got - buzz) >= 0.01 then
-      got = tonumber(string.format("%.2f", got))
-      keep("limiter_buzz", got > 0)
-      if got > 0 then keep("buzz_strength", got) end
-    end
+    if vh.ui.button("Gearing >") then HAND.menuGo("gearing") end
+    if vh.ui.button("Braking >") then HAND.menuGo("braking") end
     vh.ui.separator()
     if cfg.race then
       vh.ui.label("Drift camera: drift mode only", DIM)
@@ -3759,15 +3807,17 @@ local function menu()
         S.camWait, S.yielded = nil, false
         if not cfg.drift_cam then camOff() end
       end
-      if cfg.drift_cam then
-        slider("cam_swing", "Swing")
-        slider("cam_lag", "Swing speed")
-        slider("cam_distance", "Distance")
-        slider("cam_height", "Height")
-        slider("cam_fov", "Field of view")
-      end
+      if cfg.drift_cam and vh.ui.button("Drift camera settings >") then HAND.menuGo("camera") end
     end
-    -- (no line here: its row is the spawn point's, the menu being full)
+    vh.ui.separator()
+    -- the pad's rumble on one row: how strong, 0 = off
+    local buzz = cfg.limiter_buzz and clamp(math.floor(cfg.buzz_strength / 0.25 + 0.5) * 0.25, 0.25, 3) or 0
+    local got = vh.ui.slider("Shift rumble", buzz, 0, 3, 0.25)
+    if math.abs(got - buzz) >= 0.01 then
+      got = tonumber(string.format("%.2f", got))
+      keep("limiter_buzz", got > 0)
+      if got > 0 then keep("buzz_strength", got) end
+    end
     -- the gear panel: off, or one of the six indicators (one row: his pick of all six, Dec 21 7:27 PM)
     do
       local was = cfg.hud and cfg.hud_style or 0
@@ -3793,8 +3843,8 @@ local function menu()
     end
     -- >>> dev
     if HAND.dev then
-      -- only with dev.lua: the Developer page takes Close's row, so no row is lost (the menu fits 16:9 only so); it
-      -- still closes with its key or the pad's combo. (Beside Close on one row, a click there was Close's too.)
+      -- only with dev.lua: the Developer page takes Close's row; the menu still closes with its key or the pad's
+      -- combo. (Beside Close on one row, a click there was Close's too.)
       if vh.ui.button("Developer") then S.devPage = true end
       return
     end
@@ -3804,7 +3854,11 @@ local function menu()
   if tinted > 0 then vh.ui.pop_color(tinted) end
   if not ok then error(open, 0) end
   if regear then S.ready = false end  -- the gears are spread again for this car on the next frame
-  if not open or S.closeMenu then
+  if not open and S.page and not S.closeMenu then
+    -- backed out of a page (Escape, Backspace, the pad's Circle): the main page again, the menu still open
+    HAND.menuGo(nil)
+    vh.ui.focus(MENU)
+  elseif not open or S.closeMenu then
     S.menuOpen, S.closeMenu = false, false
     vh.ui.focus(nil)
   end
@@ -3813,7 +3867,7 @@ end
 local function toggleMenu()
   if not HAS.ui then return vh.notify(TAG .. ": this ViceHook has no in-game windows (needs 0.12 or newer)") end
   S.menuOpen = not S.menuOpen
-  S.menuTop = S.menuOpen  -- the cursor starts on the top row every time
+  S.menuTop, S.page = S.menuOpen, nil  -- the main page, the cursor on its top row, every time
   -- >>> dev
   S.devPage = false  -- (the main page first, every time)
   -- <<< dev

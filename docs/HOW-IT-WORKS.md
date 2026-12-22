@@ -73,7 +73,8 @@ slowed (rolling and air included), which shows whether the game takes the number
 
 **The stall** (`stall`, with `lug`). In third or higher, below 7 % of the gear's top speed with the clutch out for
 half a second, the engine stalls: no drive, no extra power, the needle at nothing, STALLED on the panel. In first or
-second, with the clutch in, in reverse or above 12 % it cranks for 0.6 s and runs again. The brake alone is left to
+second, with the clutch in, in reverse or above 12 % it cranks for 0.6 s and runs again (with the key, `ignition`:
+0.2 s after the half turn, which has taken its time already). The brake alone is left to
 the game while stalled, since that is also how the car is put into reverse.
 
 **Launch control** (`launch_control`). Standing in first with the brake over half and the throttle over 90 % for
@@ -111,9 +112,9 @@ chosen gear is than the one the automatic would use, up to `low_gear_torque`. Ra
 follows, in the order it was found.
 
 - The camera is steady in the world wherever it can be: at speed, once the car goes straight, while weaving,
-  and through ordinary corners and U-turns. It is carried with the car only in a spin or a donut (the rule has
-  asked for it for 0.6 s on end, `HAND.ENTER_MS`, with the nose turning 60 degrees a second or faster,
-  `HAND.SPIN`) and in a slow circle once the nose has come half round (`HAND.ROUND`).
+  and through ordinary corners and U-turns, and round a slow circle however long it goes on. It is carried with
+  the car only in a donut: once the nose has come a full round in one go (`HAND.ROUND`), spinning at 130 degrees
+  a second or faster all the way (`HAND.SPIN`), the rule asking for it all the while.
 - Where the nose turns slower than 14 degrees a second the change of kind is an ordinary blend of three or four
   frames (`soft`). Where it turns faster the change is the hand-over: a spare camera of the other kind is placed
   where the view will be, stands for two frames, and the view goes over to it in three frames (`HAND.FRAMES`).
@@ -283,6 +284,25 @@ His next drive (10:21 to 10:24 PM; "definitely feels a little smoother", "Feels 
 minutes still. Two were his looking behind (a cut there and back, by design; probably two more the same), two a
 slow turn that had come half round just as it ended: the camera was given and taken back 0.8 s later. So it is
 given only once the nose has come a full round in one go (`HAND.ROUND`): a real donut.
+
+And only where that round is a spin (Dec 22): the nose turning at least 130 degrees a second all the way
+(`HAND.SPIN`). His word after a test round with the recorder on (Dec 21, 11:52 PM), of slow tight turns: "on
+donuts, it is good", "not good. Under like 10. And then once you get over 10, it gets better and smooth". The
+recording had three changes to the carried camera in 85 seconds, one of them after a slow round at 78 degrees a
+second and 7 km/h: at the change the view turned 0.9 degrees in a frame instead of 1.8, then 2.8 (the stand-in
+does the same: a blend of three frames from a camera that stands to one that is carried round turns the view by a
+third, one and five thirds of a frame's turn, and no placing of the carried camera evens that out). And a carried
+camera shows every waver of the car's turning, where one steady in the world shows the swing's smoothed turn: in a
+slow circle whose turning wavers, as a foot and a hand make it, the view's turning speed stepped from frame to
+frame by 2.8 degrees a second as a rule and 110 at worst carried, 0.3 and 43 steady (stand-in, no frames missed, as
+in all three of his recordings that night). A donut's nose turns steadily and two or three times as fast, and
+there the carried camera is the even one (steps of 14 degrees a second at the 90th percentile against 27). So a
+slow circle changes no camera now, however long it goes on. What it costs: a circle of 100 to 130 degrees a second
+kept up for more than a round, with frames the mod isn't run on, is as uneven after its first round as it was
+during it (it was carried from there on). What is left in a slow tight turn is the frame's own timing: each blend
+ends a few milliseconds before or after the frame it is handed over on, and the view shows that as a slow or a
+quick frame, by the view's turning speed times those milliseconds (0.3 to 0.7 degrees in his recording); it can't
+be taken out without starting a blend from a camera placed where the view is, which hasn't been tried in his game.
 
 And his word on the dead point (10:26 PM): "once you're transitioning, it goes back to that less than 8 degrees.
 So then there is that dead point. So that is a little weird": the camera came to rest wherever the aim paused for

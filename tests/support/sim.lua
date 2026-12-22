@@ -294,6 +294,20 @@ function H.sim(opts)
     for _, d in ipairs(w.texts()) do if pred(d) then return d end end
   end
   function w.label(s) return w.text(function(d) return d.text == s end) end
+  -- a click with the mouse on the menu's row that says LABEL (false: no such row), then the mouse off the window
+  function w.click(label)
+    local b = w.label(label)
+    if not b then return false end
+    fake.mouse_state = {x = b.x + 0.01, y = b.y + 0.005, left = false, inside = true}
+    w.step(1, 1)
+    fake.mouse_state.left = true
+    w.step(1, 1)
+    fake.mouse_state.left = false
+    w.step(3, 1)
+    fake.mouse_state = {x = 0.9, y = 0.9}
+    w.step(1, 1)
+    return true
+  end
   function w.has(s) return w.text(function(d) return type(d.text) == "string" and d.text:find(s, 1, true) end) end
   -- the gear is the biggest left-aligned text on the panel
   function w.gear()

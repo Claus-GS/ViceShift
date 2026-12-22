@@ -285,9 +285,10 @@ function C.kick(corner)
   end
 end
 
--- A car park: a donut for six seconds (a round and a half), out of it the other way into a slide (FLICK; or just
--- straightening up), straight again; nine seconds, then the same to the other side. The camera is carried with the
--- car in each donut once it has come once round, and steady in the world between.
+-- A car park: a donut for six seconds (two rounds and a half, at 150 degrees a second: slower than HAND.SPIN it is
+-- a slow circle, and no camera changes for it), out of it the other way into a slide (FLICK; or just straightening
+-- up), straight again; nine seconds, then the same to the other side. The camera is carried with the car in each
+-- donut once it has come once round, and steady in the world between.
 function C.spins(flick)
   local t, heading = 0, math.pi / 2
   local function ss(x)
@@ -302,13 +303,13 @@ function C.spins(flick)
     local speed, turn, slide
     if u < 6.2 then
       local k = ss(u / 0.6)
-      speed, turn, slide = 5 + 2 * k, 95 * k, 40 * k
+      speed, turn, slide = 5 + 2 * k, 150 * k, 40 * k
     elseif u < 7 then
       local k = ss((u - 6.2) / 0.8)
       if flick then
-        speed, turn, slide = 7 + 4 * k, 95 - 120 * k, 40 - 70 * k
+        speed, turn, slide = 7 + 4 * k, 150 - 175 * k, 40 - 70 * k
       else
-        speed, turn, slide = 7 - k, 95 * (1 - k), 40 * (1 - k)
+        speed, turn, slide = 7 - k, 150 * (1 - k), 40 * (1 - k)
       end
     elseif u < 8 and flick then
       local k = 1 - ss(u - 7)

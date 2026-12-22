@@ -493,25 +493,25 @@ test("R3 held looks behind from in front of the car, with a cut there and back, 
   eq(w.st.cuts, 2, "a cut back")
 end)
 
-test("with cam_ride_with_car, round a slow circle the camera turns with the car: no blends once it follows",
+test("with cam_ride_with_car, in a donut the camera turns with the car: no blends once it follows",
   function()
   local w = H.sim({config = H.with({drift_cam = true, cam_ride_with_car = true})})
   fake.enter(w.car)
   w.step(30, 0)
   local nose, blends = 90, 0
-  for i = 1, 1100 do  -- a slow circle, 30 degrees a second: the car goes where it points
-    nose = 90 + i * 0.5
+  for i = 1, 1100 do  -- a spin on the spot, 150 degrees a second: the car goes where it points
+    nose = 90 + i * 2.5
     local a = math.rad(nose)
     w.st.fwd = {x = math.cos(a), y = math.sin(a)}
     w.st.travel = w.st.fwd
     w.st.speed = 3
     local before = w.st.interps or 0
     w.step(1, 0)
-    if i > 900 then blends = blends + (w.st.interps or 0) - before end  -- (it has come once round by then)
+    if i > 900 then blends = blends + (w.st.interps or 0) - before end  -- (it has come once round long since)
   end
   ok(blends <= 1, "no blends once it follows: " .. blends)
   local lag = ((nose - w.st.yawOf()) + 180) % 360 - 180
-  ok(lag >= 0 and lag < 12, "a little behind the nose, as a chase camera is: " .. lag)
+  ok(lag >= 0 and lag < 60, "behind the nose, as a chase camera is: " .. lag)
 end)
 
 test("above a crawl the swing goes on whatever the car does: a drift never starts from a camera riding along",

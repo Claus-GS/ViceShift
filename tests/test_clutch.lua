@@ -235,7 +235,8 @@ test("race mode has no drift camera: the game's own shows, and the drift camera 
   fake.press("F12")
   w.step(2, 1)
   ok(w.label("Drift camera"), "its checkbox is in the menu")
-  -- tick race mode with the keyboard: the third row that takes input, after the two on/off switches
+  -- tick race mode with the keyboard: the fourth row that takes input, after the three on/off switches
+  fake.key("DOWN", true) w.step(1, 1) fake.key("DOWN", false) w.step(1, 1)
   fake.key("DOWN", true) w.step(1, 1) fake.key("DOWN", false) w.step(1, 1)
   fake.key("DOWN", true) w.step(1, 1) fake.key("DOWN", false) w.step(1, 1)
   fake.key("RETURN", true) w.step(1, 1) fake.key("RETURN", false) w.step(1, 1)
@@ -243,7 +244,7 @@ test("race mode has no drift camera: the game's own shows, and the drift camera 
   w.step(10, 1)
   ok(not w.st.rendering, "the game's own camera in race mode")
   ok(w.label("Drift camera: drift mode only"), "the menu says why")
-  ok(not w.label("Swing speed"), "and has no camera sliders")
+  ok(not w.label("Drift camera settings >"), "and has no button for the camera's settings")
   fake.reset()
   local d = H.sim({config = H.with({drift_cam = true, race = true})})
   fake.enter(d.car)

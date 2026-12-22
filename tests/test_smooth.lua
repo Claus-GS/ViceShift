@@ -29,7 +29,7 @@ test("a donut's view turns evenly: a blend hands over to the next on the frame i
 end)
 
 test("the same through slow turns, tight donuts, a spin on the spot and S-bends", function()
-  local drives = {slow = C.circle(15, 5, 0), tight = C.circle(4, 7, 40), spin = C.circle(2, 6, 60),
+  local drives = {slow = C.circle(15, 5, 0), tight = C.circle(2.5, 7, 40), spin = C.circle(2, 6, 60),
     bends = C.bends(20, 40, 4, 25)}
   for name, how in pairs(drives) do
     local _, rms, p95, n = drive({}, how)
@@ -58,29 +58,34 @@ test("at drift speeds the car's body never moves the view: the camera is steady 
   ok(soft < 0.002 and g.sway(130) < 0.002, string.format("height: shake %.4f m, sway %.4f m", soft, g.sway(130)))
 end)
 
-test("a slow turn and a donut are carried with the car, and a leaning body is levelled out of the view", function()
-  for name, how in pairs({donut = function() return C.circle(4, 7, 40) end,
-                          slow = function() return C.circle(15, 5, 0) end}) do
-    -- (measured once the car has come once round and the camera is carried with it: 1100 frames in)
-    local plain = drive({noLevel = true}, C.body(how(), 2.0, 0), 1700)  -- (the game doesn't give the offset)
-    local g = drive({}, C.body(how(), 2.0, 0), 1700)
-    ok(g.st.camRel[g.st.active] == true, name .. ": riding with the car")
-    ok(plain.sway(1100) > 0.1, name .. ": unlevelled, two degrees of lean move the view: " .. plain.sway(1100))
-    ok(g.sway(1100) < plain.sway(1100) / 5, string.format("%s: levelled, at least five times less: %.4f against %.4f m",
-      name, g.sway(1100), plain.sway(1100)))
-    eq(g.st.touchedShowing, 0, name .. ": and the camera that shows is never touched for it")
-  end
+test("a donut is carried with the car, and a leaning body is levelled out of the view", function()
+  local how = function() return C.circle(2.5, 7, 40) end
+  -- (measured once the car has come once round and the camera is carried with it: 1100 frames in)
+  local plain = drive({noLevel = true}, C.body(how(), 2.0, 0), 1700)  -- (the game doesn't give the offset)
+  local g = drive({}, C.body(how(), 2.0, 0), 1700)
+  ok(g.st.camRel[g.st.active] == true, "riding with the car")
+  ok(plain.sway(1100) > 0.1, "unlevelled, two degrees of lean move the view: " .. plain.sway(1100))
+  ok(g.sway(1100) < plain.sway(1100) / 5, string.format("levelled, at least five times less: %.4f against %.4f m",
+    g.sway(1100), plain.sway(1100)))
+  eq(g.st.touchedShowing, 0, "and the camera that shows is never touched for it")
+end)
+
+test("a slow circle stays steady in the world however long it goes on: nothing of a leaning body reaches the view",
+  function()
+  local g = drive({}, C.body(C.circle(15, 5, 0), 2.0, 0), 1700)
+  ok(g.st.camRel[g.st.active] == false, "in the world's axes after two rounds")
+  ok(g.sway(1100) < 0.002, "the lean doesn't move the view: " .. g.sway(1100))
 end)
 
 test("what a body shakes quicker than ten times a second still reaches a camera carried with the car", function()
   -- (the showing camera can't be moved each frame: that grains the picture. The levelling mustn't make it worse)
-  local _, _, _, _, plain = drive({noLevel = true}, C.body(C.circle(4, 7, 40), 0.8, 0.5))
-  local _, _, _, _, level = drive({}, C.body(C.circle(4, 7, 40), 0.8, 0.5))
+  local _, _, _, _, plain = drive({noLevel = true}, C.body(C.circle(2.5, 7, 40), 0.8, 0.5))
+  local _, _, _, _, level = drive({}, C.body(C.circle(2.5, 7, 40), 0.8, 0.5))
   ok(level > 0.01 and level < plain * 1.35, string.format("height shake %.4f m against %.4f m", level, plain))
 end)
 
 test("cam_ride_with_car = false (config only) keeps the camera in the world's axes: no body, slow or fast", function()
-  local g, _, _, _, shake = drive({config = WORLD}, C.body(C.circle(4, 7, 40), 0.8, 0.5))
+  local g, _, _, _, shake = drive({config = WORLD}, C.body(C.circle(2.5, 7, 40), 0.8, 0.5))
   ok(g.st.camRel[g.st.active] == false, "in the world's axes in a donut too")
   ok(shake < 0.002, "nothing of the body reaches the view: " .. shake)
 end)
@@ -114,8 +119,8 @@ test("frames the mod isn't run on are counted: the clock keeps time and blends a
 end)
 
 test("a donut carried with the car turns evenly however many frames the mod misses", function()
-  local _, world = drive({miss = 0.3, config = WORLD}, C.circle(4, 7, 40), 1200, 350)  -- (once round and carried)
-  local g, rms, p95 = drive({miss = 0.3}, C.circle(4, 7, 40), 1200, 350)
+  local _, world = drive({miss = 0.3, config = WORLD}, C.circle(2.5, 7, 40), 1200, 350)  -- (once round and carried)
+  local g, rms, p95 = drive({miss = 0.3}, C.circle(2.5, 7, 40), 1200, 350)
   ok(g.st.camRel[g.st.active] == true, "riding with the car")
   ok(rms < 0.03 and p95 < 0.05, string.format("rms %.3f, p95 %.3f", rms, p95))
   ok(world > rms * 5, string.format("in the world's axes it can't be: rms %.3f", world))
@@ -246,7 +251,7 @@ end)
 
 test("cam_third (config only): a third camera stands where the view is, so no handover jumps", function()
   local g, rms, p95 = drive({config = H.with({drift_cam = true, cam_third = true}), jitter = 0.1, wander = 0.15},
-    C.circle(4, 7, 40))
+    C.circle(2.5, 7, 40))
   eq(#g.st.cams, 4, "three cameras, and the spare one for the changes of kind")
   ok(rms < 0.05 and p95 < 0.04, string.format("rms %.3f, p95 %.3f", rms, p95))
   eq(g.st.touchedShowing, 0, "the camera that shows is never moved by the mod")
@@ -297,10 +302,11 @@ end)
 
 test("turning slowly and in a donut on a slope the camera's height stays with the road, without swinging", function()
   local gx, gy = math.tan(math.rad(5)), math.tan(math.rad(4))
-  for name, how in pairs({donut = function() return C.circle(4, 7, 40) end,
+  for name, how in pairs({donut = function() return C.circle(2.5, 7, 40) end,
                           slow = function() return C.circle(15, 5, 0) end}) do
     local g = drive({}, C.hill(how(), gx, gy), 1300)
-    ok(g.st.camRel[g.st.active] == true, name .. ": riding with the car")
+    -- (the donut carried with the car, the slow circle steady in the world)
+    eq(g.st.camRel[g.st.active], name == "donut", name .. ": riding with the car")
     local worst, mean = offRoad(g, gx, gy, 500)
     ok(worst < 0.15 and mean < 0.05, string.format("%s: within %.3f m of its place over the road (mean %.3f)",
       name, worst, mean))
@@ -332,8 +338,9 @@ end
 test("a change between riding with the car and steady in the world leaves no step in the view", function()
   -- (the view used to go straight to the aim in the other kind of camera: a jump of a degree or two, in one frame.
   -- Into a donut and out of it again, straightening up: a change of three frames bows by a quarter of what the nose
-  -- turns meanwhile, at 95 degrees a second here)
-  for name, o in pairs({even = {0.05, 130}, missed = {0.3, 180}}) do
+  -- turns meanwhile, at 150 degrees a second here. The bounds were 130 and 180 with donuts of 95 degrees a second,
+  -- which are slow circles now and change no camera: the step goes with the nose's turning speed)
+  for name, o in pairs({even = {0.05, 205}, missed = {0.3, 285}}) do
     local g = drive({miss = o[1]}, C.spins(), 1500)
     local changes = 0
     for i = 2, #g.st.blends do
@@ -432,15 +439,34 @@ test("a quick turn of under half a round changes no camera: a spin, a slide's st
   end
 end)
 
-test("the camera is carried with the car in a donut, and in a slow circle, once it has come once round", function()
-  for name, o in pairs({donut = {C.circle(4, 7, 40), 400, 5500}, slow = {C.circle(10, 5.5, 0), 800, 14500}}) do
-    local g = drive({miss = 0.15}, o[1], o[2])
-    local b, at = g.st.blends, nil
-    for i = 2, #b do
-      if b[i].rel and not b[i - 1].rel then at = at or b[i].at end
+test("the camera is carried with the car in a donut, once it has come once round", function()
+  local g = drive({miss = 0.15}, C.circle(2.5, 7, 40), 400)
+  local b, at = g.st.blends, nil
+  for i = 2, #b do
+    if b[i].rel and not b[i - 1].rel then at = at or b[i].at end
+  end
+  ok(at and at > 2000 and at < 4000, "carried with the car from " .. tostring(at) .. " ms (a round takes 2.2 s)")
+  ok(g.st.camRel[g.st.active] ~= false, "and still")
+end)
+
+-- His word (Dec 21, 11:52 PM), of slow tight turns: "not good. Under like 10. And then once you get over 10, it gets
+-- better and smooth". His recording had the change to the carried camera after one slow round (78 degrees a second,
+-- 7 km/h): the view turned 0.9 degrees on that frame instead of 1.8, then 2.8.
+test("a slow circle changes no camera, however tight and however long: only a donut's spin does", function()
+  -- (with the change after a round the worst steps were 69, 42 and 77 degrees a second; no frames missed, as in his
+  -- recordings of that night)
+  for name, o in pairs({his = {C.circle(1.4, 1.9, -58), 60}, wide = {C.circle(10, 5.5, 0), 20},
+                        tight = {C.circle(3, 6, 20), 70}}) do
+    local g = drive({miss = 0}, o[1], 1300)  -- (thirty seconds: four rounds and more)
+    local changes = 0
+    for i = 2, #g.st.blends do
+      if g.st.blends[i].rel ~= g.st.blends[i - 1].rel then changes = changes + 1 end
     end
-    ok(at and at < o[3], name .. ": carried with the car from " .. tostring(at) .. " ms")
-    ok(g.st.camRel[g.st.active] ~= false, name .. ": and still")
+    eq(changes, 0, name .. ": changes of camera kind")
+    ok(g.st.camRel[g.st.active] == false, name .. ": steady in the world")
+    local worst = worstStep(g, 130)
+    ok(worst < o[2], string.format("%s: the view's turning never steps by more than %d deg/s in a frame: %.1f",
+      name, o[2], worst))
   end
 end)
 
@@ -473,7 +499,7 @@ function()
   -- (his clip of Dec 20, 2:30 PM: at each change made in one frame the picture was razor sharp for a frame, without
   -- motion blur, and held for two or three frames)
   local drives = {crawl = C.bends(4, 40, 4, 10), slow = C.bends(7, 30, 3, 15), kick = C.kick(true),
-    donut = C.circle(4, 7, 40), spins = C.spins(true), gentle = C.spins()}
+    donut = C.circle(2.5, 7, 40), spins = C.spins(true), gentle = C.spins()}
   for name, how in pairs(drives) do
     local g = drive({miss = 0.1}, how, 1200)
     local b, short = g.st.blends, 0
@@ -572,7 +598,7 @@ test("a camera that goes off in the middle of a change of kind leaves nothing of
   local g = C.world(H, {config = H.with({drift_cam = true}), miss = 0.15})
   fake.enter(g.car)
   g.st.steady = true
-  local how = C.circle(4, 7, 40)
+  local how = C.circle(2.5, 7, 40)
   local function easing()
     fake.event("test:peek", "{}")
     g.frame(how)

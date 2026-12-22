@@ -1,4 +1,5 @@
--- The F12 menu: it fits on the screen, opening it changes nothing, its changes are kept, and Reset goes back.
+-- The F12 menu: a main page and a page each for the gears, the brakes and the drift camera. It fits on the screen,
+-- opening it changes nothing, its changes are kept, and Reset goes back.
 local H = dofile("tests/support/sim.lua")
 
 local function open(w)
@@ -15,27 +16,128 @@ local function onScreen(what)
   end
 end
 
-test("everything is on one page, in one column, and fits a 16:9 screen with the clutch and camera sliders", function()
+-- (down N rows with the keyboard; Enter on the row the cursor is on)
+local function down(w, n)
+  for _ = 1, n do fake.key("DOWN", true) w.step(1, 1) fake.key("DOWN", false) w.step(1, 1) end
+end
+local function enter(w)
+  fake.key("RETURN", true) w.step(1, 1) fake.key("RETURN", false) w.step(3, 1)
+end
+
+test("a short main page in one column that fits a 16:9 screen; the gears, the brakes and the camera have a page each",
+  function()
   local w = H.sim({config = H.with({drift_cam = true, clutch = true})})
   fake.enter(w.car)
   w.step(10, 1)
   open(w)
   ok(w.label("Vice Shift (everything)"), "the top switch")
   ok(w.label("Manual gears"), "drawn")
-  ok(not w.has("Limiter on"), "no line for a plugin that is fine: the page is full")
+  ok(not w.has("Limiter on"), "no line for a plugin that is fine")
   ok(w.label("banshee: 64, 108, 147, 182, 215, 247 km/h"), "this car's line: each gear's top speed")
-  for _, l in ipairs({"Race mode (no drift torque)", "Gears", "Drift torque", "Clutch on L1", "Clutch kick",
-    "Shift rumble", "Drift camera", "Field of view", "Gear panel: Sunset", "Close (F12)"}) do
-    ok(w.label(l), "on the page: " .. l)
+  for _, l in ipairs({"Game's own gearbox", "Race mode (no drift torque)", "Gearing >", "Braking >", "Drift camera",
+    "Drift camera settings >", "Shift rumble", "Gear panel: Sunset", "Drift score", "Reset to config.lua",
+    "Close (F12)"}) do
+    ok(w.label(l), "on the main page: " .. l)
+  end
+  for _, l in ipairs({"Gears", "Drift torque", "Clutch on L1", "Brake strength", "Field of view", "Back"}) do
+    ok(not w.label(l), "not on the main page: " .. l)
   end
   onScreen("the menu")
-  local left
+  local left, rows = nil, 0
   for _, d in ipairs(fake.draws) do
-    if d.kind == "text" and (d.text == "Gears" or d.text == "Close (F12)" or d.text == "Reset to config.lua") then
+    if d.kind == "text" and (d.text == "Gearing >" or d.text == "Close (F12)" or d.text == "Reset to config.lua") then
       left = left or d.x
       ok(math.abs(d.x - left) < 1e-6, "one column: " .. d.text)
     end
+    if d.kind == "text" and d.x and left and math.abs(d.x - left) < 1e-6 then rows = rows + 1 end
   end
+  ok(rows <= 16, "a short page: " .. rows .. " rows with words (it had 27)")
+  -- the gears' page
+  ok(w.click("Gearing >"), "Gearing clicked")
+  for _, l in ipairs({"GEARING", "Gears", "Gear spread", "Gear length", "Drift torque", "Shift time",
+    "Bog in too high a gear", "Stall in too high a gear", "Rev-match downshifts", "Clutch on L1", "Clutch kick",
+    "Back"}) do
+    ok(w.label(l), "on the gears' page: " .. l)
+  end
+  ok(not w.label("Manual gears") and not w.label("Brake strength") and not w.label("Swing"), "and nothing else")
+  onScreen("the gears' page")
+  ok(w.click("Back"), "Back")
+  ok(w.label("Manual gears") and not w.label("Gears"), "the main page again")
+  -- the brakes'
+  ok(w.click("Braking >"), "Braking clicked")
+  for _, l in ipairs({"BRAKING", "Brake strength", "Engine braking", "Handbrake drift assist", "Back"}) do
+    ok(w.label(l), "on the brakes' page: " .. l)
+  end
+  ok(w.click("Back"), "Back")
+  -- the camera's
+  ok(w.click("Drift camera settings >"), "the camera's settings clicked")
+  for _, l in ipairs({"DRIFT CAMERA", "Swing", "Swing speed", "Distance", "Height", "Field of view", "Back"}) do
+    ok(w.label(l), "on the camera's page: " .. l)
+  end
+  ok(not w.label("Manual gears"), "and not the main page's rows")
+end)
+
+test("on a page the pad's Circle (or Escape) goes back to the main page; on the main page it closes the menu",
+  function()
+  local w = H.sim({config = H.with({drift_cam = true})})
+  fake.enter(w.car)
+  w.step(60 * 4, 1)
+  open(w)
+  ok(w.click("Braking >"), "on the brakes' page")
+  ok(w.label("Brake strength"), "its rows")
+  w.press("b")
+  w.step(3, 1)
+  ok(w.label("Manual gears") and not w.label("Brake strength"), "Circle: the main page again, the menu still open")
+  eq(w.gear(), "1", "and no shift")
+  enter(w)
+  ok(fake.noted("Vice Shift OFF"), "the cursor is on the main page's top row")
+  enter(w)
+  ok(w.click("Gearing >"), "on the gears' page")
+  fake.key("ESCAPE", true) w.step(1, 1) fake.key("ESCAPE", false) w.step(3, 1)
+  ok(w.label("Manual gears") and not w.label("Gear spread"), "Escape: the main page again")
+  w.press("b")
+  w.step(3, 1)
+  eq(w.label("Manual gears"), nil, "Circle on the main page closes the menu")
+  open(w)
+  ok(w.click("Gearing >"), "a page again")
+  open(w)  -- F12 closes the menu from a page
+  w.step(3, 1)
+  eq(w.label("Gear spread"), nil, "closed")
+  open(w)
+  ok(w.label("Manual gears") and not w.label("Gear spread"), "and it opens on the main page")
+end)
+
+test("a page opens with the cursor on its first row, with the keyboard alone", function()
+  local w = H.sim({config = H.with({drift_cam = true})})
+  fake.enter(w.car)
+  w.step(10, 1)
+  open(w)
+  down(w, 5)  -- everything, manual, the game's gearbox, race, Gearing, Braking
+  enter(w)
+  ok(w.label("Brake strength") and not w.label("Manual gears"), "Enter on Braking opens its page")
+  fake.key("RIGHT", true) w.step(1, 1) fake.key("RIGHT", false) w.step(1, 1)
+  ok(w.store():find('"brake_strength":1.1', 1, true), "the cursor is on Brake strength: " .. w.store())
+  down(w, 3)  -- engine braking, the handbrake's assist, Back
+  enter(w)
+  ok(w.label("Manual gears") and not w.label("Brake strength"), "Enter on Back: the main page")
+end)
+
+test("Game's own gearbox is a switch on the main page, under Manual gears, and it's kept", function()
+  local w = H.sim()
+  fake.enter(w.car)
+  w.step(12, 0)
+  open(w)
+  ok(w.click("Game's own gearbox"), "clicked")
+  ok(w.store():find('"native_gears":true', 1, true), "kept: " .. w.store())
+  local four = '{"ok":true,"count":4,"gear":1,"rpm":0.5}'
+  for _ = 1, 10 do fake.event("viceshift:gearbox", four) w.step(1, 0.5) end
+  ok(w.has("the game's own 4 gears"), "the plugin answers: the menu's line says whose gears they are")
+  ok(w.click("Game's own gearbox"), "clicked again")
+  ok(w.store():find('"native_gears":false', 1, true), "off again, kept: " .. w.store())
+  for _ = 1, 10 do fake.event("viceshift:gearbox", four) w.step(1, 0.5) end
+  ok(w.has("banshee: 64, 108"), "the mod's own gears again")
+  local a, b = w.label("Manual gears"), w.label("Game's own gearbox")
+  ok(b.y > a.y and b.y - a.y < 0.05, "right under Manual gears")
 end)
 
 test("the car's line lists each gear's top speed, or the ends when there are too many", function()
@@ -51,20 +153,12 @@ test("the drift camera is turned on from the menu with the keyboard alone", func
   fake.enter(w.car)
   w.step(10, 1)
   open(w)
-  for _ = 1, 40 do
-    if w.st.rendering then break end
-    fake.key("DOWN", true) w.step(1, 1) fake.key("DOWN", false) w.step(1, 1)
-    local hot
-    for _, d in ipairs(fake.draws) do if d.kind == "text" and d.text == "Drift camera" then hot = d end end
-    -- Enter on each row until the camera's row turns it on (other rows' Enter is harmless here: checkboxes go back)
-    if hot then
-      fake.key("RETURN", true) w.step(1, 1) fake.key("RETURN", false) w.step(30, 1)
-      if not w.store():find('"drift_cam":true', 1, true) then
-        fake.key("RETURN", true) w.step(1, 1) fake.key("RETURN", false) w.step(1, 1)
-      end
-    end
-  end
+  down(w, 6)  -- everything, manual, the game's gearbox, race, Gearing, Braking: the camera's switch
+  enter(w)
   ok(w.store():find('"drift_cam":true', 1, true), "turned on and kept: " .. w.store())
+  w.step(30, 1)
+  ok(w.st.rendering, "and the drift camera shows")
+  ok(w.label("Drift camera settings >"), "with its settings' button under it")
 end)
 
 test("opening and closing the menu changes no setting, even ones off the sliders' steps", function()
@@ -103,13 +197,10 @@ test("a slider moved in the menu is kept, rounded, and regears the car", functio
   fake.enter(w.car)
   w.step(10, 1)
   open(w)
-  for _ = 1, 30 do  -- down to "Gears"
-    fake.key("DOWN", true) w.step(1, 1) fake.key("DOWN", false) w.step(1, 1)
-    if w.store():find("gears", 1, true) then break end
-    fake.key("RIGHT", true) w.step(1, 1) fake.key("RIGHT", false) w.step(1, 1)
-    if w.store():find('"gears":7', 1, true) then break end
-    fake.key("LEFT", true) w.step(1, 1) fake.key("LEFT", false) w.step(1, 1)
-  end
+  down(w, 4)  -- to Gearing
+  enter(w)
+  ok(w.label("Gears"), "the gears' page")
+  fake.key("RIGHT", true) w.step(1, 1) fake.key("RIGHT", false) w.step(1, 1)  -- (the cursor is on Gears)
   ok(w.store():find('"gears":7', 1, true), "seven kept: " .. w.store())
   w.step(3, 1)
   ok(w.logged("banshee, car, 7 gears"), "regeared")
@@ -235,12 +326,9 @@ test("closing the menu with the combo puts back what its arrow moved in that hal
   fake.pad_state.rb, fake.pad_state.right = false, false
   w.step(3, 1)
   ok(w.label("Manual gears"), "open")
-  for _ = 1, 30 do  -- down to "Gears"
-    fake.key("DOWN", true) w.step(1, 1) fake.key("DOWN", false) w.step(1, 1)
-    if w.store():find("gears", 1, true) then break end
-    fake.key("RIGHT", true) w.step(1, 1) fake.key("RIGHT", false) w.step(1, 1)
-    if w.store():find("gears", 1, true) then break end
-  end
+  down(w, 4)  -- to Gearing, and in: the cursor on Gears
+  enter(w)
+  fake.key("RIGHT", true) w.step(1, 1) fake.key("RIGHT", false) w.step(1, 1)
   local before = w.store()
   ok(before:find("gears", 1, true), "on the gears slider: " .. before)
   fake.pad_state.rb, fake.pad_state.right = true, true
@@ -250,7 +338,7 @@ test("closing the menu with the combo puts back what its arrow moved in that hal
   w.step(40, 1)
   fake.pad_state.rb, fake.pad_state.right = false, false
   w.step(3, 1)
-  ok(not w.label("Manual gears"), "closed")
+  ok(not w.label("Manual gears") and not w.label("Gears"), "closed")
   eq(w.store(), before, "and the gears are back as they were")
 end)
 
@@ -357,6 +445,8 @@ test("a slider saved at a whole number (Drift torque at 1.0 comes back from the 
   fake.enter(w.car)
   w.step(10, 1)
   open(w)
+  down(w, 4)  -- to Gearing, and in
+  enter(w)
   local moved = false
   for _ = 1, 30 do  -- down the rows, pushing right on each, till Drift torque goes up
     fake.key("DOWN", true) w.step(1, 1) fake.key("DOWN", false) w.step(1, 1)
