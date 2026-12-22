@@ -535,3 +535,77 @@ test("what the menu changed before a pause is kept through it", function()
   ok(w.store():find('"enabled":false', 1, true), "still kept after the pause: " .. w.store())
   eq(w.st.cap, 0, "and still off")
 end)
+
+-- ---- a row's description at the foot of its page -------------------------------------------------------------------
+
+-- the description shown now (the one line in its own colour), and the label of the row the cursor is on
+local function tip(w)
+  local t = w.text(function(d) return d.color == 0xFFB3D4FF and d.font == 1 end)
+  return t and t.text or nil
+end
+local function hot()
+  local box
+  for _, d in ipairs(fake.draws) do
+    if d.kind == "rect" and d.color == 0xFF4FA338 then box = d end
+  end
+  if not box then return nil end
+  for _, d in ipairs(fake.draws) do
+    if d.kind == "text" and d.y and d.y >= box.y and d.y < box.y + box.h and (d.align or 0) == 0 then return d.text end
+  end
+end
+-- down the page from its top row, every row once: each row the cursor stands on has a description
+local function walk(w, page, most)
+  local seen, n = {}, 0
+  for _ = 1, most do
+    local label = hot()
+    if label and not seen[label] then
+      seen[label], n = true, n + 1
+      local says = tip(w)
+      ok(says and says ~= "", page .. ": no description for the row " .. tostring(label))
+      ok(#says <= 50, page .. ": too long for the window (" .. #says .. "): " .. says)
+    end
+    down(w, 1)
+  end
+  return n, seen
+end
+
+test("every row of every page has a short description at the page's foot, for the row the cursor is on", function()
+  local w = H.sim({config = H.with({drift_cam = true, clutch = true})})
+  fake.enter(w.car)
+  w.step(10, 1)
+  open(w)
+  local n, seen = walk(w, "main page", 20)
+  ok(n >= 13, "the main page's rows were all stood on: " .. n)
+  ok(seen["Gearing >"] and seen["Close (F12)"], "from the top to Close")
+  for _, p in ipairs({{"Gearing >", 11}, {"Braking >", 4}, {"Drift camera settings >", 6}}) do
+    ok(w.click(p[1]), p[1])
+    w.step(2, 1)
+    n = walk(w, p[1], 16)
+    ok(n >= p[2], p[1] .. ": its rows were all stood on: " .. n)
+    ok(w.click("Back"), "back from " .. p[1])
+    w.step(2, 1)
+  end
+end)
+
+test("the description follows the cursor, and a row's own words pick it", function()
+  local w = H.sim({config = H.with({drift_cam = true, clutch = true})})
+  fake.enter(w.car)
+  w.step(10, 1)
+  open(w)
+  eq(hot(), "Vice Shift (everything)", "the cursor starts on the top row")
+  eq(tip(w), "The whole mod, on or off", "its description")
+  down(w, 1)
+  eq(tip(w), "You shift. Off: the game shifts for you", "the next row's")
+  ok(w.click("Gearing >"), "the gears' page")
+  w.step(2, 1)
+  down(w, 1)
+  eq(hot(), "Gears", "on Gears")
+  eq(tip(w), "How many gears every car gets", "Gears, not Gear spread or Gear length")
+  local says
+  for _ = 1, 12 do
+    down(w, 1)
+    if hot() == "Clutch on L1" then says = tip(w) end
+  end
+  eq(says, "Hold to free the engine, let go for a kick", "the clutch's own, not its kick's")
+  onScreen("the gears' page with its foot")
+end)

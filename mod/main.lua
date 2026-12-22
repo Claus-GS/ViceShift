@@ -2204,6 +2204,7 @@ HAND.UI = {
   -- the menu window's own colours, while this mod draws it
   MENU = {bg = 0x1C0B26EC, bar = 0x4A1640FF, accent = 0xD81B78FF, hot = 0xFF4FA338, box = 0x5A2A55FF,
           dim = 0xE8BFD4FF},
+  HOT = 0x3E9AFF55,  -- the window's own colour for the row the cursor is on, where this mod's colours can't be set
 }
 
 -- The lettering: heavy Impact with a black outline and a fade, like the GTA logos. A style is made once for each size
@@ -2231,9 +2232,14 @@ end
 
 -- The menu's lettering. ViceHook's window draws its rows with this mod's own vh.draw.text, so that function is stood in
 -- for while the window draws and put back straight after: the rows in the same Impact, the title with the outline.
+-- It also notes the row the cursor is on, for the row's description (HAND.tip): the window draws that row's
+-- highlight (a box in the menu's "hot" colour) and then the row's words, so the first words after such a box are
+-- that row's label.
 function HAND.UI.window(...)
-  local U, plain = HAND.UI, vh.draw.text
+  local U, plain, box = HAND.UI, vh.draw.text, vh.draw.rect
+  U.hotRow, U.hotNext = nil, false
   local function text(t, x, y, size, color, align)
+    if U.hotNext then U.hotNext, U.hotRow = false, t end
     if t == MENU and HAS.styled then
       if U.titleStyle == nil then
         U.titleStyle = vh.text_style({size = size * 1.15, font = 1, color = U.SUN, gradient = U.WHITE,
@@ -2243,10 +2249,67 @@ function HAND.UI.window(...)
     end
     plain(t, x, y - size * 0.02, size, color, align or 0, 1)
   end
-  vh.draw.text = text  -- luacheck: ignore 122
+  local function rect(x, y, w, h, c, ...)
+    if c == U.MENU.hot or c == U.HOT then U.hotNext = true end
+    return box(x, y, w, h, c, ...)
+  end
+  vh.draw.text, vh.draw.rect = text, rect  -- luacheck: ignore 122
   local ok, open = pcall(vh.ui.window, ...)
-  vh.draw.text = plain  -- luacheck: ignore 122
+  vh.draw.text, vh.draw.rect = plain, box  -- luacheck: ignore 122
   return ok, open
+end
+
+-- A row's description: one line at the foot of each page, for the row the cursor is on. His ask, Dec 22, 10:32 AM:
+-- "Maybe give [...] like a little item description on developer. Or maybe on all of them. Keep it simple."
+-- {how the row's label begins, what it says}; the first that fits is taken, so a longer label stands before a
+-- shorter one that begins the same. MORE: a page's own list, looked through first (the developer page's).
+HAND.TIPS = {
+  {"Vice Shift (everything)", "The whole mod, on or off"},
+  {"Manual gears", "You shift. Off: the game shifts for you"},
+  {"Game's own gearbox", "Each car's real gears and engine sound"},
+  {"Race mode", "Grip driving: no drift help, no drift camera"},
+  {"Gearing >", "Gears, shifting and the clutch"},
+  {"Braking >", "Brakes, engine braking, handbrake"},
+  {"Drift camera settings >", "How the drift camera sits and swings"},
+  {"Drift camera", "A chase camera that swings out in a slide"},
+  {"Shift rumble", "The pad buzzes when it is time to shift. 0 is off"},
+  {"Gear panel", "The look of the gear display. 0 hides it"},
+  {"Drift score", "Points for long, fast slides"},
+  {"Fix car on respawn", "Going back to your spawn point repairs the car"},
+  {"Reset to config.lua", "Every setting back to the config file's value"},
+  {"Close", "Closes the menu"},
+  {"Back", "Back to the main page"},
+  {"Each car's own gear count", "As many gears as the car has in the game"},
+  {"Gears", "How many gears every car gets"},
+  {"Gear spread", "Lower: shorter, punchier low gears"},
+  {"Gear length", "Higher: every gear runs to a higher speed"},
+  {"Drift torque", "Extra pull in the low gears, for drifting"},
+  {"Shift time", "How long a shift cuts the drive"},
+  {"Bog in too high a gear", "Too high a gear pulls weakly, like a real car"},
+  {"Stall in too high a gear", "Far too high a gear at a crawl kills the engine"},
+  {"Rev-match downshifts", "Downshifts blip the throttle: no jolt"},
+  {"Clutch kick", "How hard the car kicks as the clutch comes up"},
+  {"Clutch", "Hold to free the engine, let go for a kick"},
+  {"Brake strength", "How hard the brakes bite. 1 is the game's own"},
+  {"Engine braking", "How much the car slows when you lift off"},
+  {"Handbrake drift assist", "The handbrake keeps the tail out and the speed up"},
+  {"Swing speed", "How quickly the camera follows a slide"},
+  {"Swing", "How far the camera swings out in a slide"},
+  {"Distance", "How far behind the car the camera sits"},
+  {"Height", "How high above the car the camera sits"},
+  {"Field of view", "Wider shows more and feels faster"},
+}
+function HAND.tip(more)
+  local row, says = HAND.UI.hotRow, ""
+  if type(row) == "string" then
+    for _, list in ipairs({more or {}, HAND.TIPS}) do
+      for _, t in ipairs(list) do
+        if row:sub(1, #t[1]) == t[1] then says = t[2] break end
+      end
+      if says ~= "" then break end
+    end
+  end
+  vh.ui.label(says, HAND.UI.BLUSH)
 end
 
 -- The dark glass both boxes stand on
@@ -3874,7 +3937,13 @@ local function tick(now, dt)
     scoreReset()
     return
   end
+  -- >>> dev
+  HAND.lap("before the car")
+  -- <<< dev
   if not S.ready then setUp(car, me) end
+  -- >>> dev
+  HAND.lap("setting the car up")
+  -- <<< dev
   S.driveMs = S.driveMs + dt * 1000
   HAND.spawnTick(car, now)
 
@@ -3952,7 +4021,13 @@ local function tick(now, dt)
   else
     rideTick()
     HAND.gun(me, now, pad)
+    -- >>> dev
+    HAND.lap("reading the car")
+    -- <<< dev
     if not S.gunHold or S.ring or S.cam or S.prop then camTick(car, pos, fv, S.camDt or dt, pad, now) end
+    -- >>> dev
+    HAND.lap("the camera")
+    -- <<< dev
   end
 
   -- Vice Bike (a mod of its own for motorbikes, quads and bicycles) runs their gears itself, through this plugin:
@@ -3974,9 +4049,15 @@ local function tick(now, dt)
   limiterBuzz(now, S.rpm >= 0.96 and S.throttle > 0.3 and S.gear < S.n and not S.clutchIn and not S.reversing,
     S.limiting and S.throttle > 0.3)
   scoreTick(dt, car, fv)
+  -- >>> dev
+  HAND.lap("the gears")
+  -- <<< dev
   if not S.faded and not S.aside then
     if cfg.hud then hud(now) elseif HAS.draw then HAND.keyDial(now, panelGeometry()) end  -- (the key's dial always)
   end
+  -- >>> dev
+  HAND.lap("the panel")
+  -- <<< dev
 
   if cfg.perf_log and HAS.perf and S.driveMs - S.perfAt >= 30000 then
     S.perfAt = S.driveMs
@@ -4081,6 +4162,7 @@ function HAND.menuPage(page)
     slider("cam_fov", "Field of view")
   end
   if vh.ui.button("Back") then HAND.menuGo(nil) end
+  HAND.tip()
   return regear
 end
 
@@ -4100,8 +4182,8 @@ local function menu()
     if S.menuTop then
       S.menuTop = false
       if S.page then vh.ui.button(" ") else vh.ui.checkbox("Vice Shift (everything)", cfg.mod_on) end
-      -- (empty rows, so the window keeps about its length for that frame)
-      for _ = 1, HAND.PAGE_ROWS[S.page or "main"] do vh.ui.label("") end
+      -- (empty rows, so the window keeps about its length for that frame: the page's rows and its foot)
+      for _ = 1, HAND.PAGE_ROWS[S.page or "main"] + 1 do vh.ui.label("") end
       return
     end
     -- >>> dev (the developer page, HAND.devLoad: every block marked so is cut from the release, scripts/build.sh)
@@ -4194,10 +4276,12 @@ local function menu()
       -- only with dev.lua: the Developer page takes Close's row; the menu still closes with its key or the pad's
       -- combo. (Beside Close on one row, a click there was Close's too.)
       if vh.ui.button("Developer") then S.devPage = true end
+      HAND.tip({{"Developer", "Your test page. Not in the release"}})
       return
     end
     -- <<< dev
     if vh.ui.button("Close (" .. (cfg.key_menu ~= "" and cfg.key_menu or "Esc") .. ")") then S.closeMenu = true end
+    HAND.tip()
   end)
   if tinted > 0 then vh.ui.pop_color(tinted) end
   if not ok then error(open, 0) end
@@ -4467,15 +4551,58 @@ local function frameClock(now)
   return math.min(ms, 100) / 1000
 end
 
+-- >>> dev (where a slow frame of the mod's went. His words, Dec 22: 4:00 AM "why is it 10 milliseconds now though?",
+-- 10:32 AM "it seems to have more of a performance impact than before". The frame-rate meter says how long the mod
+-- took, not on what: on a frame it took LAP_MS or longer, the log gets the share of each part, the first 40 times)
+HAND.LAPS, HAND.LAP_MS = {n = 0, said = 0}, 4
+function HAND.lap(name)
+  local L = HAND.LAPS
+  if L.clock == nil then L.clock = type(os) == "table" and type(os.clock) == "function" and os.clock or false end
+  if not L.clock then return end
+  local c = L.clock()
+  if not name then L.n, L.t0, L.at = 0, c, c return end
+  if not L.t0 then return end
+  L.n = L.n + 1
+  L[L.n * 2 - 1], L[L.n * 2], L.at = name, c - L.at, c
+end
+function HAND.lapSay()
+  local L = HAND.LAPS
+  if not L.clock or not L.t0 then return end
+  local total = (L.clock() - L.t0) * 1000
+  L.t0 = nil
+  if total < HAND.LAP_MS or L.said >= 40 then return end
+  L.said = L.said + 1
+  local parts, sum = {}, 0
+  for i = 1, L.n do
+    local ms = L[i * 2] * 1000
+    sum = sum + ms
+    if ms >= 0.05 then parts[#parts + 1] = string.format("%s %.1f", L[i * 2 - 1], ms) end
+  end
+  parts[#parts + 1] = string.format("the rest %.1f", math.max(0, total - sum))
+  vh.log(string.format("%s dev: a slow frame of the mod's, %.1f ms at %d km/h: %s", TAG, total,
+    math.floor((S.speed or 0) * 3.6 + 0.5), table.concat(parts, ", ")))
+end
+-- <<< dev
+
 vh.on_frame(function()
   if S.failed then return end
   local now = vh.ticks()
   local dt = frameClock(now)
   S.sentThisFrame = false
+  -- >>> dev
+  HAND.lap(false)
+  -- <<< dev
   local ok, err = pcall(padMenu, now)
   if ok then ok, err = pcall(tick, now, dt) end
   if ok and S.paused then HAND.menuShut() end
+  -- >>> dev
+  HAND.lap("the rest of driving")
+  -- <<< dev
   if ok and S.menuOpen then ok, err = pcall(menu) end
+  -- >>> dev
+  HAND.lap("the menu")
+  HAND.lapSay()
+  -- <<< dev
   -- out of a car (or out of manual) the gearbox doesn't tell the plugin anything: the menu's buttons, then none
   if ok and not S.sentThisFrame and not S.paused then
     local hide = S.menuOpen and MENU_HIDE or 0
