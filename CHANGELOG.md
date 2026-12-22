@@ -1,14 +1,17 @@
 # Changelog
 
-## 1.4.0 (2026-12-20)
+## 1.5.0 (2026-12-22)
 
-**Manual Gears is now Vice Shift.** The plugin is `ViceShift.asi` and the Lua mod lives in `scripts\vice-shift`. From
-an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-gears` first, and copy
-`scripts\manual-gears\store.json` into `scripts\vice-shift` to keep your menu settings.
+**Help wanted.** The **Game's own gearbox** switch can cost frame rate on some PCs, and we have not found why yet.
+The **Developer** page is in the menu so you can tune the drift camera's inner numbers yourself. A fix, a better
+set of numbers or a report of what you see is very welcome: see *Help wanted* in the README.
 
-**Testers and contributors wanted.** Drive it in your cars and say how it feels, or send a pull request: see
-*Help wanted* in the README. The goal is full simulator support (wheels, pedals, shifters, force feedback).
-
+- **A Developer page in the menu.** *Developer >* on the main page opens the drift camera's inner numbers as
+  sliders: how long its blends are, how far the view may fall behind, how fast it eases. What you set is kept and
+  comes back with the game; *Back to built-in* puts the mod's own numbers back. It lives in `dev.lua` beside
+  `main.lua`: take the file out and the row is gone. It also has a switch to try *Look back when reversing*.
+- **A short description of each row.** The foot of every menu page says in a line what the row under the cursor
+  does.
 - **Donuts and spins don't twitch.** In a donut or a spin the drift camera turns with the car (the game carries it
   on every frame); everywhere else it stays steady in the world and never changes. The change into it is made
   where nothing shows: at a standstill as a donut is started (the stick on lock, the throttle down), early in a
@@ -32,10 +35,6 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   count is read through ViceShift.asi as you sit down (game build 1.0.2.1), once for each model; a car it can't be
   read for keeps the number on the Gears slider, and ViceHook.log says why. A count set in `gears_by_model` comes
   first.
-- **The drift camera never switches.** It is steady in the world always: in a donut and a slow circle too, where it
-  used to change to a camera carried with the car after a full round (a step in the view each time). Only a look
-  back or sideways cuts. `cam_ride_with_car = true` in config.lua brings the donut's own camera back (then only for
-  a real donut: the nose spinning at 130 degrees a second or more for a full round).
 - The game's Quick Navigation (the D-pad's down arrow held) works with the mod on: while the arrow is held the right
   stick and R3 cut to no look, L1 is no clutch and sets no spawn point, and L1, R1 and R3 are never kept from the
   game. (L1 pressed after the arrow used to take the arrows from the game, which closed Quick Navigation, and a second
@@ -58,10 +57,6 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
 - **Test: the game's own gearbox.** `native_gears = true` in config.lua (off by default) keeps each car's own gearbox, with its own gear count, ratios, shifts and sound, and you pick the gear by hand. Reverse is from first, as in the game, and braking to a stop in a higher gear drops to first (held in a high gear the game's gearbox keeps pulling and the car never quite stops). ViceShift.asi hooks the game's gearbox update (game build 1.0.2.1 only, checked by the executable's timestamp or name and the function's first bytes; on any other build, or when another gearbox mod has that hook, it refuses and the mod's own gears carry on). Thanks to Manual 6 (github.com/jackonick/Manual-6) for finding how the game's gearbox works.
 - **Turn the key.** With `ignition` on (the default), a stall really turns the engine off, and so does getting into a standing car (the panel says ENGINE OFF, and a small white dial like Vice Bike's kickstart, with no words, shows the left stick and an arrow beside the car, lower right of the middle). Turn the left stick half a circle, either way, like a key: the dial's arc lights up, then it cranks and catches in first or second, or with the clutch in. `key_ignition` sets a keyboard key for it; with no pad and no key set, the engine stays the game's own. Only a car you get into: a reload or a pause never turns a running engine off. Get out with the engine off and it stays off.
 - **Six gear indicators to pick from.** The menu's "Gear panel" row now picks Off or one of six styles: Sunset (the panel so far), Analog speedometer, Rev arc, Minimal, Retro LCD and Rally bar. Each is drawn from a cached layer plus a few live calls, as light as the old panel.
-- **Brake strength** in the menu (0.5 to 2, 1.0 is the game's own): above 1 a push slows the car more while the
-  brake is down, below 1 it takes some of the braking away; the same on every car. Its row was *Block over-rev
-  downshift*, which stays in config.lua (`protect_downshift`).
-- A slider left on a whole number (Drift torque at 1.0) could no longer be moved: fixed.
 - **The handbrake is the game's own control**, whatever button or key it is on (Cross / A on a pad). R1 was taken
   for it as well, so R1 alone gave the drift assist's turn and kick with no handbrake on: fixed.
 - Motorbikes the game itself calls no bike (a Sanchez, a Manchez) are bikes here by name: the bikes' gears, no key
@@ -69,10 +64,27 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
 - Drift camera, as it starts: with the right stick held over as the camera comes on (getting in, or back from the
   phone or the weapon wheel) the side view was 11 degrees off and crept back over a second; it is straight from the
   side at once now. Driving is unchanged.
+- A spawn point brings the engine back as it was there, running or off (a stall on the way isn't brought along).
+- While R1 and D-pad right are held for the menu, the handbrake's assist stays out.
+- ViceShift.asi 1.5.0 is the plugin that holds the game's own gearbox and reads a car's gear count. It still speaks
+  plugin protocol 2: with a 1.4.0 plugin the mod runs as before, without those two switches.
+
+## 1.4.0 (2026-12-20)
+
+**Manual Gears is now Vice Shift.** The plugin is `ViceShift.asi` and the Lua mod lives in `scripts\vice-shift`. From
+an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-gears` first, and copy
+`scripts\manual-gears\store.json` into `scripts\vice-shift` to keep your menu settings.
+
+**Testers and contributors wanted.** Drive it in your cars and say how it feels, or send a pull request: see
+*Help wanted* in the README. The goal is full simulator support (wheels, pedals, shifters, force feedback).
+
+- **Brake strength** in the menu (0.5 to 2, 1.0 is the game's own): above 1 a push slows the car more while the
+  brake is down, below 1 it takes some of the braking away; the same on every car. Its row was *Block over-rev
+  downshift*, which stays in config.lua (`protect_downshift`).
+- A slider left on a whole number (Drift torque at 1.0) could no longer be moved: fixed.
 - **A spawn point, for trying a drift line again and again.** Hold L1 and D-pad down for a second to set it where
   the car is; hold L1 and D-pad up for half a second to go back there, facing the same way, at the speed and in the
-  gear it had, its engine running as it was there (a stall on the way isn't brought along). **Fix car on respawn**
-  in the menu (on as it comes) repairs the car each time. While L1 and an arrow
+  gear it had. **Fix car on respawn** in the menu (on as it comes) repairs the car each time. While L1 and an arrow
   are held the game doesn't get the pad's buttons (D-pad up is the phone). The drift camera cuts to behind the car:
   no other camera. The point is kept through a reload. `spawn_point = false` in config.lua turns it off.
 - **A new look: a Vice City sunset.** The gear panel no longer looks like Vice Bike's meter: plum glass, a low striped
@@ -81,9 +93,8 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
   lettering with a black outline, and the menu uses the same lettering and colours under a yellow **VICE SHIFT**
   title. All the art is drawn once and kept, so a frame costs about the same as before.
 - **The menu from the pad**: hold R1 and D-pad right together for half a second to open the menu (R1 and an arrow,
-  like Vice Bike's menu; VISE's menu never uses this pair), and again to close it; no keyboard needed. While the
-  two are held the handbrake's assist stays out, and closing the menu this way puts back anything the arrow moved
-  meanwhile.
+  like Vice Bike's menu; VISE's menu never uses this pair), and again to close it; no keyboard needed. R1 held for
+  it doesn't pull the handbrake, and closing the menu this way puts back anything the arrow moved meanwhile.
   `pad_menu` in `config.lua` names other buttons (`ls+rs`: both sticks clicked in), or `""` for none.
 - **Race mode** (menu, or `race = true`): for grip driving. No extra pull in low gears, wheelspin that reaches the
   limiter gains no more speed (without braking the car), and the game's own camera: the drift camera is for drift

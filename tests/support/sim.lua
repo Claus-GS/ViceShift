@@ -207,7 +207,7 @@ function H.sim(opts)
   end
 
   fake.load(opts.dir or "mod")
-  local hello = opts.pluginJson or '{"version":2,"build":"1.4.0","hooked":true}'
+  local hello = opts.pluginJson or '{"version":2,"build":"1.5.0","hooked":true}'
   if st.plugin then fake.event("viceshift:plugin", hello) end
 
   local seen = 0

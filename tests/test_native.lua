@@ -134,7 +134,7 @@ end)
 
 test("a plugin that can work the game's gearbox: nothing said", function()
   local w = H.sim({config = H.with({native_gears = true}),
-    pluginJson = '{"version":2,"build":"1.4.0","hooked":true,"native":true}'})
+    pluginJson = '{"version":2,"build":"1.5.0","hooked":true,"native":true}'})
   getIn(w)
   w.step(30, 1)
   eq(w.count("can't work the game's own gearbox"), 0, "nothing said")

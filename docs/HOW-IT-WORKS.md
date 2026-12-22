@@ -478,7 +478,7 @@ for GTA VI yet.
 | `viceshift:state` | Lua, on every change and at least every 200 ms | `{"cap": m/s or 0, "hide": SDL button bits, "gear": the gear to hold in the game's own gearbox or 0, "native": 1 to have that gearbox read}` |
 | `viceshift:gearbox` | plugin, ten times a second while `native` is 1 | `{"ok": true, "count": forward gears, "gear": the one engaged, "rpm": 0..1}` or `{"ok": false, "why": "..."}` |
 | `viceshift:hello` | Lua, every 2 s until answered (30 s) | `{}` |
-| `viceshift:plugin` | plugin, at start, when hooked, and on hello | `{"version": 2, "build": "1.4.0", "hooked": bool}` |
+| `viceshift:plugin` | plugin, at start, when hooked, and on hello | `{"version": 2, "build": "1.5.0", "hooked": bool}` |
 | `viceshift:cap_refused` | plugin | `{}` |
 
 The plugin applies the cap to the player's car while the player drives it and the last state is under 1 s old, and

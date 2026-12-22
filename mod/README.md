@@ -1,4 +1,4 @@
-# Vice Shift 1.4.0
+# Vice Shift 1.5.0
 
 A sequential manual gearbox and a drift camera for GTA VI story mode. Needs ViceHook 0.24.0 or newer and
 `ViceShift.asi` in the mods folder beside `ViceHook.dll`. https://github.com/Claus-GS/ViceShift
@@ -38,6 +38,13 @@ A sequential manual gearbox and a drift camera for GTA VI story mode. Needs Vice
 
 The menu's changes are kept, also through updates. `config.lua` has the starting values and what the menu doesn't:
 gears per model, models to leave automatic, other buttons and keys. Save it while the game runs and the mod reloads.
+
+**Developer page.** *Developer >* in the menu opens the drift camera's inner numbers as sliders, to try while you
+drive. What you set is kept; *Back to built-in* puts the mod's own numbers back. The page is `dev.lua` beside
+`main.lua`: take the file out and the row is gone. Found numbers that feel better? Tell us on GitHub.
+
+**Game's own gearbox** (a switch in the menu) can cost frame rate on some PCs. We have not found why yet: a fix or a
+report is very welcome.
 
 If something's off, `ViceHook.log` in the mods folder has a line from `Vice Shift` or `ViceShift.asi` saying why.
 

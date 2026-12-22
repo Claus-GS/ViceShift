@@ -1,5 +1,7 @@
--- The developer page (dev.lua: the developer's own file, never in the release) and the release's main.lua, which has
--- the page's hook cut out of it as scripts/build.sh cuts it: every block between "-- >>> dev" and "-- <<< dev".
+-- The Developer page (mod/dev.lua: part of the mod since 1.5.0, his word Dec 22: "keep the developer, for people to
+-- mess around, maybe make improvements") and the release's files, cut as scripts/build.sh cuts them: every block
+-- between "-- >>> dev" and "-- <<< dev" is the developer's measuring (the frame-rate meter, the timing split, the
+-- count of camera changes) and never ships.
 local H = dofile("tests/support/sim.lua")
 
 local function readFile(p)
@@ -15,16 +17,15 @@ local D = {}
 function D.page()
   vh.ui.label("DEV PAGE")
   vh.ui.label("gears " .. tostring(cfg.gears))
-  if vh.ui.button("Main menu") then S.devPage = false end
+  if vh.ui.button("Main menu") then S.devPage, S.menuTop = false, true end
 end
 return D
 ]]
 
--- main.lua as the release has it, in a folder of its own (made once)
-local RELEASE = "build/release-test"
-local function cut()
+-- a file as the release has it
+local function cut(path)
   local out, keep = {}, true
-  for line in (readFile("mod/main.lua") .. "\n"):gmatch("(.-)\r?\n") do
+  for line in (readFile(path) .. "\n"):gmatch("(.-)\r?\n") do
     if line:match("^ *%-%- >>> dev") then
       keep = false
     elseif line:match("^ *%-%- <<< dev") then
@@ -35,10 +36,12 @@ local function cut()
   end
   return table.concat(out, "\n")
 end
+-- main.lua as the release has it, in a folder of its own (made once)
+local RELEASE = "build/release-test"
 local function releaseDir()
   os.execute('mkdir -p "' .. RELEASE .. '"')
   local f = assert(io.open(RELEASE .. "/main.lua", "wb"))
-  f:write(cut())
+  f:write(cut("mod/main.lua"))
   f:close()
   f = assert(io.open(RELEASE .. "/manifest.ini", "wb"))
   f:write(readFile("mod/manifest.ini"))
@@ -57,53 +60,225 @@ local function click(w, label)
   w.step(3, 1)
   return true
 end
-
-test("the release's main.lua has no word of the developer page, and runs", function()
-  local text = cut()
-  for _, word in ipairs({"dev.lua", "devPage", "devLoad", "HAND.dev", "Developer", ">>> dev", "<<< dev"}) do
-    ok(not text:find(word, 1, true), "no \"" .. word .. "\" in it")
+local function onScreen(what)
+  local low = 0
+  for _, d in ipairs(fake.draws) do
+    if d.y then
+      local bottom = d.kind == "text" and d.y + d.size or (d.h and d.y + d.h) or d.y
+      if bottom > low then low = bottom end
+    end
   end
-  ok(#text > 100000 and select(2, readFile("mod/main.lua"):gsub(">>> dev", "")) >= 4, "the marks are in main.lua")
-  ok(load(text, "=release main.lua", "t", {}), "it compiles")
-  fake.files["dev.lua"] = DEV  -- even with a dev.lua beside it
-  local w = H.sim({dir = releaseDir(), config = H.with({drift_cam = true})})
+  ok(low <= 1.0005, what .. ": drawn below the screen, at y " .. low)
+end
+-- the description at the page's foot, and the words of the row the cursor is on
+local function tip(w)
+  local t = w.text(function(d) return d.color == 0xFFB3D4FF and d.font == 1 end)
+  return t and t.text or nil
+end
+local function hot()
+  local box
+  for _, d in ipairs(fake.draws) do
+    if d.kind == "rect" and d.color == 0xFF4FA338 then box = d end
+  end
+  if not box then return nil end
+  for _, d in ipairs(fake.draws) do
+    if d.kind == "text" and d.y and d.y >= box.y and d.y < box.y + box.h and (d.align or 0) == 0 then return d.text end
+  end
+end
+local function down(w) fake.key("DOWN", true) w.step(1, 1) fake.key("DOWN", false) w.step(1, 1) end
+
+-- the measuring tools' words: none of them in a file of the release
+local MEASURING = {">>> dev", "<<< dev", "HAND.lap", "LAP_MS", "kindSay", "DEV.frame", "dev.frame", "dev: perf",
+  "a slow frame"}
+-- the Developer page's rows, as mod/dev.lua names them
+local ROWS = {"Blend length (ms)", "Blend most turn (deg)", "Full length from (deg/s)", "Aim ease (1/s)",
+  "Nose lag (s)", "Dead point (deg)", "Dead point catch-up (s)", "Settle before rest (s)", "No-hurry make-up (s)",
+  "No-hurry most (deg)", "Frames after a look's cut", "Stick look speed (deg/s)", "Look back when reversing",
+  "Back to built-in", "Main menu", "Close"}
+local TITLE = "DEVELOPER: the drift camera's numbers"
+
+test("the release's main.lua and dev.lua have none of the measuring tools, and the Developer page is in them",
+  function()
+  local main, dev = cut("mod/main.lua"), cut("mod/dev.lua")
+  for _, word in ipairs(MEASURING) do
+    ok(not main:find(word, 1, true), "main.lua: no \"" .. word .. "\" in it")
+    ok(not dev:find(word, 1, true), "dev.lua: no \"" .. word .. "\" in it")
+  end
+  ok(#main > 100000 and select(2, readFile("mod/main.lua"):gsub(">>> dev", "")) >= 4, "the marks are in main.lua")
+  ok(select(2, readFile("mod/dev.lua"):gsub(">>> dev", "")) >= 1, "the meter is marked in dev.lua")
+  ok(main:find("HAND.devLoad()", 1, true) and main:find('"Developer >"', 1, true), "the page's hook stays")
+  ok(load(main, "=release main.lua", "t", {}), "main.lua compiles")
+  ok(load(dev, "=release dev.lua", "t", {}), "dev.lua compiles")
+  fake.files["dev.lua"] = dev
+  local w = H.sim({dir = releaseDir(), config = H.with({drift_cam = true, clutch = true})})
   fake.enter(w.car)
-  w.step(60, 1)
+  ok(w.logged("dev.lua loaded"), "the page's file is read")
+  w.step(60 * 25, 1)  -- (the meter, were it there, says its line every ten seconds of driving)
   ok(w.st.speed > 2 and w.gear() ~= nil, "it drives, the panel shows: " .. w.kmh())
+  ok(not w.logged("dev: perf") and not w.logged("a slow frame") and not w.logged("camera change"), "no measuring said")
+  ok(not w.logged("stopped after an error"), "no error")
   fake.press("F12") w.step(3, 1)
   ok(w.label("Reset to config.lua"), "the menu is open")
-  ok(not w.label("Developer") and w.has("Close ("), "Close in its row, no Developer button")
-  ok(not w.logged("dev.lua"), "the file isn't read")
+  local d, c = w.label("Developer >"), w.has("Close (")
+  ok(d and c and d.y < c.y, "the Developer row, above Close")
+  onScreen("the main page with the Developer row")
+  ok(click(w, "Developer >"), "clicked")
+  ok(w.label(TITLE) and not w.label("Reset to config.lua"), "the page shows")
+  for _, l in ipairs(ROWS) do ok(w.label(l), "on the Developer page: " .. l) end
+  ok(w.has("Frame ") and w.has("Camera: steady in the world"), "what the camera does now is said")
+  onScreen("the Developer page")
+  ok(click(w, "Main menu"), "Main menu")
+  ok(w.label("Reset to config.lua") and not w.label(TITLE), "back on the main page")
   ok(click(w, "Close (F12)"), "Close clicked")
   ok(not w.label("Reset to config.lua"), "the menu closes")
 end)
 
-test("without dev.lua the menu has no Developer button", function()
-  local w = H.sim({config = H.with({drift_cam = true})})
+test("the release runs no measuring of a dev.lua's own: the hook for it is cut", function()
+  fake.files["dev.lua"] = (DEV:gsub("return D", 'function D.frame() vh.log("DEV TICK") end\nreturn D'))
+  local w = H.sim({dir = releaseDir(), config = H.with({drift_cam = true})})
   fake.enter(w.car)
-  w.step(30, 1)
-  fake.press("F12") w.step(3, 1)
-  ok(w.label("Reset to config.lua"), "the menu is open")
-  ok(not w.label("Developer") and w.has("Close ("), "Close, no Developer button")
-  ok(not w.logged("dev.lua"), "nothing said")
+  w.step(60, 1)
+  ok(not w.logged("DEV TICK"), "not run")
+  ok(w.st.speed > 2, "it drives: " .. w.kmh())
+  fake.files["dev.lua"] = nil
 end)
 
-test("with dev.lua, the Developer button in Close's row opens the page; Main menu goes back", function()
+test("without dev.lua (the file taken out) the menu has no Developer row", function()
+  for _, dir in ipairs({false, true}) do
+    fake.reset()
+    local w = H.sim({dir = dir and releaseDir() or nil, config = H.with({drift_cam = true})})
+    fake.enter(w.car)
+    w.step(30, 1)
+    fake.press("F12") w.step(3, 1)
+    ok(w.label("Reset to config.lua"), "the menu is open")
+    ok(not w.has("Developer") and w.has("Close ("), "Close, no Developer row")
+    ok(not w.logged("dev.lua"), "nothing said")
+    ok(not w.logged("stopped after an error"), "no error")
+  end
+end)
+
+test("with dev.lua, the Developer row above Close opens the page; Main menu, Escape and the pad's Circle go back " ..
+  "to the main page, and the menu opens on the main page", function()
   fake.files["dev.lua"] = DEV
   local w = H.sim({config = H.with({drift_cam = true})})
   fake.enter(w.car)
   ok(w.logged("dev.lua loaded"), "loaded")
   w.step(30, 1)
   fake.press("F12") w.step(3, 1)
-  ok(w.label("Developer") and not w.has("Close ("), "the Developer button, in Close's row")
-  ok(click(w, "Developer"), "clicked")
+  local d, c = w.label("Developer >"), w.has("Close (")
+  ok(d and c and d.y < c.y, "the Developer row, above Close")
+  ok(click(w, "Developer >"), "clicked")
   ok(w.label("DEV PAGE") and not w.label("Reset to config.lua"), "the page shows")
   ok(w.label("gears 6"), "the page reads the settings")
   ok(click(w, "Main menu"), "Main menu")
   ok(not w.label("DEV PAGE") and w.label("Reset to config.lua"), "back on the main menu")
+  -- Escape on the page: the main page, the menu still open
+  ok(click(w, "Developer >"), "in again")
+  fake.key("ESCAPE", true) w.step(1, 1) fake.key("ESCAPE", false) w.step(3, 1)
+  ok(not w.label("DEV PAGE") and w.label("Reset to config.lua"), "Escape: the main page again, the menu still open")
+  -- the pad's Circle the same
+  ok(click(w, "Developer >"), "in again")
+  fake.pad_state.b = true w.step(1, 1) fake.pad_state.b = false w.step(3, 1)
+  ok(not w.label("DEV PAGE") and w.label("Reset to config.lua"), "Circle: the main page again, the menu still open")
+  -- closed on the page: it opens on the main page
+  ok(click(w, "Developer >"), "in again")
   fake.press("F12") w.step(3, 1)
+  ok(not w.label("DEV PAGE") and not w.label("Reset to config.lua"), "closed")
   fake.press("F12") w.step(3, 1)
   ok(w.label("Reset to config.lua") and not w.label("DEV PAGE"), "opened again: the main page first")
+end)
+
+-- The real page (mod/dev.lua as the release has it)
+local function devWorld(store)
+  fake.reset()
+  fake.files["dev.lua"] = cut("mod/dev.lua")
+  local w = H.sim({config = H.with({drift_cam = true, clutch = true}), store = store or "{}"})
+  fake.enter(w.car)
+  w.step(6, 1)
+  fake.press("F12") w.step(3, 1)
+  ok(click(w, "Developer >"), "the Developer page")
+  return w
+end
+local function hover(w, label)
+  local b = assert(w.label(label), "no row " .. label)
+  fake.mouse_state = {x = b.x + 0.01, y = b.y + 0.005, left = false, inside = true}
+  w.step(1, 1)
+end
+local function shown(w, label)
+  local b = assert(w.label(label), "no row " .. label)
+  for _, d in ipairs(w.texts()) do
+    if d ~= b and d.y and math.abs(d.y - b.y) < 1e-9 and tonumber(d.text) then return tonumber(d.text) end
+  end
+  error("no value on the row " .. label)
+end
+local function press(w, dir)
+  fake.pad_state[dir] = true w.step(1, 1) fake.pad_state[dir] = false w.step(1, 1)
+end
+local function near(a, b) return math.abs(a - b) < 0.0051 end
+
+test("the Developer page: a slider's step is kept and comes back with the game; Back to built-in clears it", function()
+  local w = devWorld()
+  eq(w.store():find('"dev"', 1, true), nil, "nothing kept before a change")
+  local was = shown(w, "Blend length (ms)")
+  hover(w, "Blend length (ms)")
+  press(w, "right") press(w, "right") press(w, "left")
+  ok(near(shown(w, "Blend length (ms)"), was + 10), "one step of 10 up in all: " .. shown(w, "Blend length (ms)"))
+  ok(w.logged("Vice Shift dev: BLEND_MS"), "said in the log")
+  local aim = shown(w, "Aim ease (1/s)")
+  hover(w, "Aim ease (1/s)")
+  press(w, "left")
+  ok(near(shown(w, "Aim ease (1/s)"), aim - 0.5), "Aim ease half a step down: " .. shown(w, "Aim ease (1/s)"))
+  local store = w.store()
+  ok(store:find('"dev"', 1, true) and store:find("BLEND_MS", 1, true) and store:find("EASE_AIM", 1, true),
+    "kept: " .. store)
+  ok(not store:find("NOSE_LAG", 1, true), "only what was changed is kept")
+  -- the game started again with that store
+  local w2 = devWorld(store)
+  ok(near(shown(w2, "Blend length (ms)"), was + 10), "Blend length is back: " .. shown(w2, "Blend length (ms)"))
+  ok(near(shown(w2, "Aim ease (1/s)"), aim - 0.5), "Aim ease is back: " .. shown(w2, "Aim ease (1/s)"))
+  ok(click(w2, "Back to built-in"), "Back to built-in")
+  ok(near(shown(w2, "Blend length (ms)"), was), "Blend length as built: " .. shown(w2, "Blend length (ms)"))
+  ok(near(shown(w2, "Aim ease (1/s)"), aim), "Aim ease as built: " .. shown(w2, "Aim ease (1/s)"))
+  ok(not w2.store():find("BLEND_MS", 1, true), "nothing kept any more: " .. w2.store())
+  ok(not w2.logged("stopped after an error"), "no error")
+  -- a value from outside its range (a store edited by hand) is left out
+  local w3 = devWorld('{"dev":{"BLEND_MS":5000,"EASE_AIM":"fast"}}')
+  ok(near(shown(w3, "Blend length (ms)"), was) and near(shown(w3, "Aim ease (1/s)"), aim), "as built")
+  ok(not w3.logged("stopped after an error"), "no error")
+end)
+
+test("the Developer page: every row the cursor stands on has a short description, and so has the main page's " ..
+  "Developer row", function()
+  fake.reset()
+  fake.files["dev.lua"] = cut("mod/dev.lua")
+  local w = H.sim({config = H.with({drift_cam = true})})
+  fake.enter(w.car)
+  w.step(6, 1)
+  fake.press("F12") w.step(3, 1)
+  for _ = 1, 24 do
+    if hot() == "Developer >" then break end
+    down(w)
+  end
+  eq(hot(), "Developer >", "the cursor reaches the Developer row")
+  eq(tip(w), "The drift camera's inner numbers, to tune", "its description")
+  down(w)
+  ok(tostring(hot()):find("Close (", 1, true), "Close is the row below it: " .. tostring(hot()))
+  ok(click(w, "Developer >"), "the page")
+  w.step(2, 1)
+  local seen, n = {}, 0
+  for _ = 1, 26 do
+    local label = hot()
+    if label and not seen[label] then
+      seen[label], n = true, n + 1
+      local says = tip(w)
+      ok(says and says ~= "", "no description for the row " .. tostring(label))
+      ok(#(says or "") <= 50, "too long for the window: " .. tostring(says))
+    end
+    down(w)
+  end
+  for _, l in ipairs(ROWS) do ok(seen[l], "the cursor stood on: " .. l) end
+  eq(n, #ROWS, "rows stood on")
+  onScreen("the Developer page with a description at its foot")
 end)
 
 -- a stand-in with one number, a slider for it, and the two functions the menu's pad combo asks for
@@ -129,7 +304,7 @@ test("closing the menu with the pad's combo puts the developer page's sliders ba
     fake.enter(w.car)
     w.step(30, 1)
     fake.press("F12") w.step(3, 1)
-    ok(click(w, "Developer"), "clicked")
+    ok(click(w, "Developer >"), "clicked")
     local b = w.label("Try")
     fake.mouse_state = {x = b.x + 0.01, y = b.y + 0.005, left = false, inside = true}
     w.step(1, 1)
@@ -148,7 +323,7 @@ test("closing the menu with the pad's combo puts the developer page's sliders ba
     ok(not w.label("DEV PAGE"), "closed")
     ok(w.logged("dev: put back"), first .. " first: the page was asked to put its values back")
     fake.press("F12") w.step(3, 1)
-    ok(click(w, "Developer"), "open again")
+    ok(click(w, "Developer >"), "open again")
     ok(w.label("try is 4"), first .. " first: as he set it")
   end
   -- the stand-in without keep and back: nothing is asked of it, nothing breaks
@@ -158,7 +333,7 @@ test("closing the menu with the pad's combo puts the developer page's sliders ba
   fake.enter(w.car)
   w.step(30, 1)
   fake.press("F12") w.step(3, 1)
-  ok(click(w, "Developer"), "clicked")
+  ok(click(w, "Developer >"), "clicked")
   fake.pad_state.rb, fake.pad_state.right = true, true
   w.step(40, 1)
   fake.pad_state.rb, fake.pad_state.right = false, false
@@ -166,7 +341,8 @@ test("closing the menu with the pad's combo puts the developer page's sliders ba
   ok(not w.label("DEV PAGE") and not w.logged("stopped after an error"), "closed, no error")
 end)
 
-test("a dev.lua with work of its own each tick (a measuring tool) gets it while driving; one without is left alone",
+test("the developer's build: a dev.lua with work of its own each tick (a measuring tool) gets it while driving; " ..
+  "one without is left alone",
   function()
   local function ticks()
     local n = 0
@@ -198,5 +374,5 @@ test("a dev.lua that doesn't load is said in the log and harms nothing", functio
   ok(w.logged("dev.lua didn't load"), "said")
   ok(w.st.speed > 2, "the mod drives: " .. w.kmh())
   fake.press("F12") w.step(3, 1)
-  ok(not w.label("Developer") and w.has("Close ("), "no Developer button")
+  ok(not w.has("Developer") and w.has("Close ("), "no Developer row")
 end)

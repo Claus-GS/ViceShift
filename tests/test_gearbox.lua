@@ -5,9 +5,9 @@ local T = H.T
 test("loads, finds the plugin, and draws nothing on foot", function()
   local w = H.sim()
   w.step(5)
-  ok(w.logged("Vice Shift 1.4.0 loaded: manual, 6 gears (bikes 5), Circle up / Square down, F12 opens the menu"),
+  ok(w.logged("Vice Shift 1.5.0 loaded: manual, 6 gears (bikes 5), Circle up / Square down, F12 opens the menu"),
     "load line")
-  ok(w.logged("ViceShift.asi 1.4.0 is there, the shift buttons are kept from the game"), "plugin found")
+  ok(w.logged("ViceShift.asi 1.5.0 is there, the shift buttons are kept from the game"), "plugin found")
   eq(#fake.draws, 0, "draws on foot")
 end)
 
@@ -245,9 +245,9 @@ test("the plugin can come late: it's found when it answers", function()
   local w = H.sim({plugin = false})
   w.step(60 * 40)
   ok(w.logged("didn't answer"), "gave up asking")
-  fake.event("viceshift:plugin", '{"version":2,"build":"1.4.0","hooked":true}')
+  fake.event("viceshift:plugin", '{"version":2,"build":"1.5.0","hooked":true}')
   w.step(2)
-  ok(w.logged("ViceShift.asi 1.4.0 is there"), "found late")
+  ok(w.logged("ViceShift.asi 1.5.0 is there"), "found late")
 end)
 
 test("an older plugin is named in the log", function()
@@ -549,7 +549,7 @@ test("a first hello from before the plugin hooked doesn't leave the menu saying 
   local w = H.sim()
   fake.enter(w.car)
   w.step(5, 1)
-  fake.event("viceshift:plugin", '{"version":2,"build":"1.4.0","hooked":false}')
+  fake.event("viceshift:plugin", '{"version":2,"build":"1.5.0","hooked":false}')
   w.step(2, 1)
   fake.event("viceshift:buttons", '{"reads":9800,"kept":0}')
   w.step(2, 1)

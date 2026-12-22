@@ -46,6 +46,10 @@ in more cars and on more setups, and people making it better. **Testers and cont
 - **Test it** and say what feels wrong or breaks: [open an issue](../../issues/new/choose) with the car, your runner
   and pad, and the `Vice Shift` / `ViceShift.asi` lines from `ViceHook.log`. For a camera problem, set
   `cam_debug = true` in `config.lua`, drive for up to two minutes, and attach the `camdebug-<car>.csv` it writes.
+- **Tune the drift camera**: *Developer >* in the menu (`dev.lua`) has its inner numbers as sliders, live while
+  you drive. Numbers that feel better are welcome.
+- **Game's own gearbox** (a switch in the menu) can cost frame rate on some PCs, and we have not found why yet. A
+  fix or a report of what you see would help a lot.
 - **Improve it**: pull requests of any size are welcome: fixes, tuning, features, docs.
   [CONTRIBUTING.md](CONTRIBUTING.md) says how to build it and run the tests without the game.
 
@@ -78,7 +82,7 @@ Close the game first.
 [Releases](../../releases), then from a command prompt in ViceHook's folder:
 
 ```
-install.bat -Mod path\to\ViceShift-1.4.0.zip
+install.bat -Mod path\to\ViceShift-1.5.0.zip
 ```
 
 It installs into every mods folder it finds, and `install.bat -RemoveMod vice-shift` takes it out again. An
@@ -94,10 +98,10 @@ update keeps what you set in the menu; `config.lua` is replaced, so copy any edi
 Start the game. `ViceHook.log` in the mods folder should say, within a few seconds:
 
 ```
-ViceShift.asi: 1.4.0 loaded, under ViceHook 0.24.0
+ViceShift.asi: 1.5.0 loaded, under ViceHook 0.24.0
 ViceShift.asi: the shift buttons are kept from the game while manual is on (...)
-Vice Shift 1.4.0 loaded: manual, 6 gears (bikes 5), Circle up / Square down, F12 opens the menu
-Vice Shift: ViceShift.asi 1.4.0 is there, the shift buttons are kept from the game
+Vice Shift 1.5.0 loaded: manual, 6 gears (bikes 5), Circle up / Square down, F12 opens the menu
+Vice Shift: ViceShift.asi 1.5.0 is there, the shift buttons are kept from the game
 ```
 
 ## Controls

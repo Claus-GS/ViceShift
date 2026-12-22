@@ -27,7 +27,7 @@
 -- The drift camera is a scripted chase camera that swings with the slide: it looks along where the car is going more
 -- than where it points, like the chase cams of Assetto Corsa or Forza. It stands aside while the phone is open.
 
-local VERSION = "1.4.0"
+local VERSION = "1.5.0"
 local TAG = "Vice Shift"
 local MENU = "Vice Shift " .. VERSION     -- the in-game window's title
 local OWNER = "vice-shift drift camera"  -- the tag on the camera's hidden prop (vh.entity_owner)
@@ -2266,7 +2266,7 @@ end
 HAND.TIPS = {
   {"Vice Shift (everything)", "The whole mod, on or off"},
   {"Manual gears", "You shift. Off: the game shifts for you"},
-  {"Game's own gearbox", "Each car's real gears and engine sound"},
+  {"Game's own gearbox", "The car's real gears. Can cost frame rate"},
   {"Race mode", "Grip driving: no drift help, no drift camera"},
   {"Gearing >", "Gears, shifting and the clutch"},
   {"Braking >", "Brakes, engine braking, handbrake"},
@@ -2277,6 +2277,7 @@ HAND.TIPS = {
   {"Drift score", "Points for long, fast slides"},
   {"Fix car on respawn", "Going back to your spawn point repairs the car"},
   {"Reset to config.lua", "Every setting back to the config file's value"},
+  {"Developer >", "The drift camera's inner numbers, to tune"},
   {"Close", "Closes the menu"},
   {"Back", "Back to the main page"},
   {"Each car's own gear count", "As many gears as the car has in the game"},
@@ -4127,7 +4128,7 @@ end
 -- switches and a button for each page; a page has its settings and Back. Escape, Backspace or the pad's Circle on a
 -- page go back to the main page as well (on the main page they close the menu).
 HAND.PAGES = {gearing = "GEARING", braking = "BRAKING", camera = "DRIFT CAMERA"}
-HAND.PAGE_ROWS = {main = 16, gearing = 12, braking = 4, camera = 6}  -- about what each has under its top row
+HAND.PAGE_ROWS = {main = 17, gearing = 12, braking = 4, camera = 6, dev = 20}  -- about what each has under its top row
 function HAND.menuGo(page)
   S.page, S.menuTop = page, true  -- (the cursor on the page's top row: menuTop, in menu)
 end
@@ -4181,14 +4182,13 @@ local function menu()
     -- (the same on going to a page and back from it: a page's first frame is one row that can be stood on)
     if S.menuTop then
       S.menuTop = false
-      if S.page then vh.ui.button(" ") else vh.ui.checkbox("Vice Shift (everything)", cfg.mod_on) end
+      local dev = S.devPage and HAND.dev
+      if S.page or dev then vh.ui.button(" ") else vh.ui.checkbox("Vice Shift (everything)", cfg.mod_on) end
       -- (empty rows, so the window keeps about its length for that frame: the page's rows and its foot)
-      for _ = 1, HAND.PAGE_ROWS[S.page or "main"] + 1 do vh.ui.label("") end
+      for _ = 1, HAND.PAGE_ROWS[dev and "dev" or S.page or "main"] + 1 do vh.ui.label("") end
       return
     end
-    -- >>> dev (the developer page, HAND.devLoad: every block marked so is cut from the release, scripts/build.sh)
-    if S.devPage and HAND.dev then return HAND.dev.page() end
-    -- <<< dev
+    if S.devPage and HAND.dev then return HAND.dev.page() end  -- (the Developer page: dev.lua, HAND.devLoad)
     if S.page and cfg.mod_on then
       regear = HAND.menuPage(S.page)
       return
@@ -4271,23 +4271,17 @@ local function menu()
       regear = true
       vh.notify(TAG .. ": back to config.lua's values")
     end
-    -- >>> dev
-    if HAND.dev then
-      -- only with dev.lua: the Developer page takes Close's row; the menu still closes with its key or the pad's
-      -- combo. (Beside Close on one row, a click there was Close's too.)
-      if vh.ui.button("Developer") then S.devPage = true end
-      HAND.tip({{"Developer", "Your test page. Not in the release"}})
-      return
-    end
-    -- <<< dev
+    -- the Developer page (dev.lua, beside main.lua: HAND.devLoad), a row of its own above Close
+    if HAND.dev and vh.ui.button("Developer >") then S.devPage, S.menuTop = true, true end
     if vh.ui.button("Close (" .. (cfg.key_menu ~= "" and cfg.key_menu or "Esc") .. ")") then S.closeMenu = true end
     HAND.tip()
   end)
   if tinted > 0 then vh.ui.pop_color(tinted) end
   if not ok then error(open, 0) end
   if regear then S.ready = false end  -- the gears are spread again for this car on the next frame
-  if not open and S.page and not S.closeMenu then
+  if not open and (S.page or S.devPage) and not S.closeMenu then
     -- backed out of a page (Escape, Backspace, the pad's Circle): the main page again, the menu still open
+    S.devPage = false
     HAND.menuGo(nil)
     vh.ui.focus(MENU)
   elseif not open or S.closeMenu then
@@ -4301,9 +4295,7 @@ local function toggleMenu()
   if S.paused and not S.menuOpen then return end  -- (not over the pause menu or the map: HAND.menuShut)
   S.menuOpen = not S.menuOpen
   S.menuTop, S.page = S.menuOpen, nil  -- the main page, the cursor on its top row, every time
-  -- >>> dev
   S.devPage = false  -- (the main page first, every time)
-  -- <<< dev
   vh.ui.focus(S.menuOpen and MENU or nil)
 end
 
@@ -4314,20 +4306,19 @@ end
 function HAND.menuShut()
   if not S.menuOpen then return end
   S.menuOpen, S.closeMenu, S.page, S.comboKeep = false, false, nil, nil
-  -- >>> dev
   S.devPage = false
-  -- <<< dev
   pcall(vh.ui.focus, nil)
 end
 
--- >>> dev
--- The developer page, for trying the camera's numbers live while driving. It is NOT part of the mod: it is dev.lua,
--- a file kept beside main.lua on the developer's own PC, never in the release zip, and this hook for it is cut out
--- of the release's main.lua as well (scripts/build.sh cuts every block between the two dev marks, and stops if a
--- word of it is left). Without that file none of this does anything. With it, a Developer button in Close's row
--- opens dev.lua's page in the menu (his ask, Dec 21: a tab in the menu; no pad combo of its own, so none another
--- mod's menu uses). dev.lua gets HAND, S, cfg (as it is now: the menu's reset makes a new one) and vh, and gives
--- back {page = function() ... end}, the page's rows (vh.ui widgets).
+-- The Developer page, for trying the drift camera's inner numbers live while driving: dev.lua, a file beside
+-- main.lua. It began as the developer's own page, kept out of the release; since 1.5.0 it is part of the mod (his
+-- word, Dec 22: "I think we should keep the developer, for people to mess around, maybe make improvements"). A
+-- "Developer >" row above Close opens it in the menu (his ask, Dec 21: a tab in the menu; no pad combo of its own, so
+-- none another mod's menu uses). Without the file, or with one that doesn't load, the menu simply has no such row.
+-- dev.lua gets HAND, S, cfg (as it is now: the menu's reset makes a new one) and vh, and gives back
+-- {page = function() ... end}, the page's rows (vh.ui widgets), and keep/back for the pad's closing combo.
+-- (What is still cut from the release, between the two dev marks here and in dev.lua, is the developer's measuring:
+-- the frame-rate meter, the slow frame's split and the count of camera changes. scripts/build.sh cuts them.)
 function HAND.devLoad()
   local text = vh.read_file("dev.lua")
   if type(text) ~= "string" or text == "" then return end
@@ -4340,13 +4331,12 @@ function HAND.devLoad()
   if chunk then ok, dev = pcall(chunk) end
   if ok and type(dev) == "table" and type(dev.page) == "function" then
     HAND.dev = dev
-    vh.log(TAG .. ": dev.lua loaded: the menu's Developer button opens the developer page")
+    vh.log(TAG .. ": dev.lua loaded: the menu's Developer row opens the Developer page")
   else
     vh.log(TAG .. ": dev.lua didn't load: " .. tostring(dev))
   end
 end
 HAND.devLoad()
--- <<< dev
 
 -- The menu from the pad: pad_menu's buttons (R1 and a d-pad arrow, like Vice Bike's menu) held together for half a
 -- second open it, and close it again. Once for each hold.
@@ -4377,9 +4367,7 @@ local function padMenu(now)
     local c = {}
     for k, v in pairs(cfg) do if type(v) ~= "table" then c[k] = v end end
     S.comboKeep = {menu = was, cfg = c}
-    -- >>> dev
     if HAND.dev and HAND.dev.keep then S.comboKeep.dev = HAND.dev.keep() end
-    -- <<< dev
   end
   if not all then
     S.comboSince, S.comboDone = nil, false
@@ -4399,9 +4387,7 @@ local function padMenu(now)
         vh.store.set("menu", back.menu)
         S.ready = false  -- (the gears are spread again, in case a gear setting moved)
       end
-      -- >>> dev
       if back.dev and HAND.dev and HAND.dev.back then HAND.dev.back(back.dev) end
-      -- <<< dev
     end
     S.comboKeep = nil
   end

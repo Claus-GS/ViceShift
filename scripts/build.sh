@@ -71,13 +71,17 @@ cat > "$STAGE/vicemod.json" <<JSON
 JSON
 cp build/ViceShift.asi "$STAGE/asi/"
 cp mod/config.lua mod/manifest.ini mod/README.md LICENSE NOTICE.md "$STAGE/scripts/vice-shift/"
-# main.lua without the developer page's hook (the blocks between "-- >>> dev" and "-- <<< dev"): the page is the
-# developer's own file and no word of it goes out. tests/test_release.lua drives the mod cut the same way.
-sed '/^ *-- >>> dev/,/^ *-- <<< dev/d' mod/main.lua > "$STAGE/scripts/vice-shift/main.lua"
-if grep -nE '>>> dev|<<< dev|dev\.lua|devPage|devLoad|HAND\.dev|Developer' "$STAGE/scripts/vice-shift/main.lua"; then
-  echo "the developer page's hook is still in the release's main.lua" >&2; exit 1
-fi
-"$LUA" -e "assert(loadfile('$STAGE/scripts/vice-shift/main.lua'))" < /dev/null
+# main.lua and dev.lua (the menu's Developer page, part of the mod since 1.5.0) without the developer's own
+# measuring: the blocks between "-- >>> dev" and "-- <<< dev" (the frame-rate meter, the slow frame's split, the
+# count of camera changes) stay on the developer's PC. tests/test_release.lua drives the mod cut the same way.
+for f in main.lua dev.lua; do
+  sed '/^ *-- >>> dev/,/^ *-- <<< dev/d' "mod/$f" > "$STAGE/scripts/vice-shift/$f"
+  if grep -nE '>>> dev|<<< dev|HAND\.lap|LAP_MS|kindSay|DEV\.frame|dev\.frame|dev: perf|a slow frame' "$STAGE/scripts/vice-shift/$f"; then
+    echo "the developer's measuring is still in the release's $f" >&2; exit 1
+  fi
+  "$LUA" -e "assert(loadfile('$STAGE/scripts/vice-shift/$f'))" < /dev/null
+done
+grep -q 'HAND.devLoad()' "$STAGE/scripts/vice-shift/main.lua" || { echo "the release's main.lua doesn't load dev.lua" >&2; exit 1; }
 find "$STAGE" -exec touch -h -d "@${SOURCE_DATE_EPOCH:-1797724800}" {} +
 mkdir -p dist
 ZIP="dist/ViceShift-$VERSION.zip"
@@ -87,6 +91,7 @@ rm -f "$ZIP" "$ZIP.sha256"
 bad=$(unzip -Z1 "$ZIP" | grep -Ev '^(vicemod\.json|asi/[^/]+\.(asi|dll)|scripts/vice-shift/.+)$' || true)
 [ -z "$bad" ] || { echo "not allowed in a package: $bad" >&2; exit 1; }
 unzip -Z1 "$ZIP" | grep -qx 'scripts/vice-shift/main.lua' || { echo "the package has no main.lua" >&2; exit 1; }
+unzip -Z1 "$ZIP" | grep -qx 'scripts/vice-shift/dev.lua' || { echo "the package has no dev.lua" >&2; exit 1; }
 (cd dist && sha256sum "ViceShift-$VERSION.zip" > "ViceShift-$VERSION.zip.sha256")
 unzip -l "$ZIP"
 cat "$ZIP.sha256"
