@@ -3673,8 +3673,10 @@ end
 
 -- The developer page, for trying the camera's numbers live while driving. It is NOT part of the mod: it is dev.lua,
 -- a file kept beside main.lua on the developer's own PC, never in the release zip (scripts/build.sh packs main.lua,
--- config.lua and the docs alone). Without that file none of this does anything. With it, R1 + D-pad left held half a
--- second opens the menu on dev.lua's page (and closes it again); dev.lua gets HAND, S, cfg and vh, and gives back
+-- config.lua and the docs alone). Without that file none of this does anything. With it, the menu's own combo
+-- (R1 + D-pad right) held on for two seconds opens the menu on dev.lua's page: no buttons of its own, so none that
+-- another mod's menu uses (his question, Dec 21). Whatever the held arrow moved in the open menu meanwhile is put
+-- back. dev.lua gets HAND, S, cfg and vh, and gives back
 -- {page = function() ... end}, the page's rows (vh.ui widgets).
 function HAND.devLoad()
   local text = vh.read_file("dev.lua")
@@ -3685,7 +3687,7 @@ function HAND.devLoad()
   if chunk then ok, dev = pcall(chunk) end
   if ok and type(dev) == "table" and type(dev.page) == "function" then
     HAND.dev = dev
-    vh.log(TAG .. ": dev.lua loaded: R1 + D-pad left opens the developer page")
+    vh.log(TAG .. ": dev.lua loaded: the menu's combo held two seconds opens the developer page")
   else
     vh.log(TAG .. ": dev.lua didn't load: " .. tostring(dev))
   end
@@ -3693,11 +3695,22 @@ end
 HAND.devLoad()
 function HAND.devCombo(now)
   local pad = HAND.dev and HAS.pad and not S.paused and vh.pad() or nil
-  if not (pad and pad.rb == true and pad.left == true) then S.devSince, S.devDone = nil, false return end
-  S.devSince = S.devSince or now
-  if S.devDone or now - S.devSince < 500 then return end
+  local all = pad ~= nil and cfg.menu_combo ~= nil
+  if all then for _, b in ipairs(cfg.menu_combo) do all = all and pad[b] == true end end
+  if not all then S.devSince, S.devDone, S.devKeep = nil, false, nil return end
+  if not S.devSince then
+    local saved, was, c = vh.store.get("menu", {}), {}, {}
+    for k, v in pairs(type(saved) == "table" and saved or {}) do was[k] = v end
+    for k, v in pairs(cfg) do if type(v) ~= "table" then c[k] = v end end
+    S.devSince, S.devKeep = now, {menu = was, cfg = c}
+  end
+  if S.devDone or now - S.devSince < 2000 then return end
   S.devDone = true
-  if S.menuOpen and not S.devPage then S.devPage = true else toggleMenu(true) end
+  local moved = false
+  for k, v in pairs(S.devKeep.cfg) do if cfg[k] ~= v then cfg[k], moved = v, true end end
+  if moved then vh.store.set("menu", S.devKeep.menu) S.ready = false end
+  S.devKeep = nil
+  if S.menuOpen then S.devPage = true else toggleMenu(true) end
 end
 
 -- The menu from the pad: pad_menu's buttons (R1 and a d-pad arrow, like Vice Bike's menu) held together for half a
