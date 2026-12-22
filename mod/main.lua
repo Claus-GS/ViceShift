@@ -3904,27 +3904,40 @@ HAND.devLoad()
 
 -- The menu from the pad: pad_menu's buttons (R1 and a d-pad arrow, like Vice Bike's menu) held together for half a
 -- second open it, and close it again. Once for each hold.
+--
+-- Closing it so, the combo's arrow works the open menu as well: a slider under the cursor moves a step, and D-pad
+-- right is a step up, so a setting crept up a step with every closing and never came down by itself. So what the
+-- menu holds is noted as the first of the combo's buttons that work the menu goes down, before the menu sees it
+-- (this runs before the menu in a frame), and put back when the combo closes the menu. Noted at that button and
+-- not at the whole combo: the arrow often lands a frame or two before R1, and its step was kept then.
 local PAD_MENU_MS = 500
+HAND.MENU_WORKS = {up = true, down = true, left = true, right = true, a = true, b = true}
 local function padMenu(now)
   local combo = cfg.menu_combo
   local pad = combo and HAS.pad and not S.paused and vh.pad() or nil
-  local all = pad ~= nil
+  local all, works = pad ~= nil, false
   if pad then
-    for _, b in ipairs(combo) do all = all and pad[b] == true end
+    for _, b in ipairs(combo) do
+      all = all and pad[b] == true
+      works = works or (pad[b] == true and HAND.MENU_WORKS[b] == true)
+    end
   end
-  if not all then
-    S.comboSince, S.comboDone, S.comboKeep = nil, false, nil
-    return
-  end
-  if not S.comboSince and S.menuOpen then
-    -- closing with the combo: its arrow works the open menu for that half second too (a slider under the cursor
-    -- would move), so what the menu holds now is put back when it closes
+  if not (works or all) then
+    S.comboKeep = nil
+  elseif S.menuOpen and not S.comboKeep and not S.comboDone then
     local saved = vh.store.get("menu", {})
     local was = {}
     for k, v in pairs(type(saved) == "table" and saved or {}) do was[k] = v end
     local c = {}
     for k, v in pairs(cfg) do if type(v) ~= "table" then c[k] = v end end
     S.comboKeep = {menu = was, cfg = c}
+    -- >>> dev
+    if HAND.dev and HAND.dev.keep then S.comboKeep.dev = HAND.dev.keep() end
+    -- <<< dev
+  end
+  if not all then
+    S.comboSince, S.comboDone = nil, false
+    return
   end
   S.comboSince = S.comboSince or now
   if not S.comboDone and now - S.comboSince >= PAD_MENU_MS then
@@ -3940,6 +3953,9 @@ local function padMenu(now)
         vh.store.set("menu", back.menu)
         S.ready = false  -- (the gears are spread again, in case a gear setting moved)
       end
+      -- >>> dev
+      if back.dev and HAND.dev and HAND.dev.back then HAND.dev.back(back.dev) end
+      -- <<< dev
     end
     S.comboKeep = nil
   end
