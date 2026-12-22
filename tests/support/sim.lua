@@ -335,6 +335,26 @@ function H.sim(opts)
   return w
 end
 
+-- What the mod keeps to itself, for the few tests that need it. The developer hook (dev.lua: a file of the developer's
+-- own beside main.lua, never in the release) is given the mod's state, so a stand-in for that file says a few things
+-- in the log when asked: fake.files["dev.lua"] = H.PEEK before the mod loads, then fake.event("test:peek", "{}"), a
+-- frame, and H.peeked().
+H.PEEK = [[
+vh.on("test:peek", function()
+  vh.log(string.format("peek: ease %s, nose rate %.3f, nose kept %s", tostring(S.handEase ~= nil), S.noseRate or 0,
+    tostring(S.prevNose ~= nil)))
+end)
+return {page = function() end}
+]]
+-- The last answer: is a change of camera kind still being eased in, how fast the mod takes the nose to turn (rad/s),
+-- and whether it remembers where the nose pointed.
+function H.peeked()
+  for i = #fake.logs, 1, -1 do
+    local e, r, k = tostring(fake.logs[i]):match("peek: ease (%a+), nose rate (%-?[%d%.]+), nose kept (%a+)")
+    if e then return e == "true", tonumber(r), k == "true" end
+  end
+end
+
 -- Drives through the gears to gear G at full throttle, shifting at 97 % of each gear's top.
 function H.upTo(w, g, T)
   T = T or H.T

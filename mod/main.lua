@@ -542,6 +542,10 @@ local function camOff(leaveRender)
   if S.prop then clean = propGone(S.prop) and clean end
   S.cam, S.prop, S.propL, S.camYaw, S.camFov, S.camCheckAt, S.camFixed = nil, nil, nil, nil, nil, nil, false
   S.camZ, S.ring, S.swing = nil, nil, nil
+  -- (nothing of this camera is left for the next one: what a change of kind had still to ease in, and where the
+  -- nose pointed when it was last looked at, which gave one tick's false turning speed as the camera came back
+  -- after the phone or the weapon wheel)
+  S.handEase, S.prevNose = nil, nil
   return clean
 end
 
@@ -1540,6 +1544,9 @@ local function camTick(car, pos, fv, dt, pad, now)
       rigid, cut, ms, pos, hand)
     ringAxesCheck(pos, nose)
     if not S.ring then return end
+    -- (a camera made while a look is held looks from the side already: said here, or the look's angle was taken for
+    -- lateness and made up, a side view 11 degrees off that crept back over a second)
+    if S.ring.look == nil then S.ring.look = snap or 0 end
     HAND.spy(pos, tv)
     if S.camFov ~= cfg.cam_fov then  -- changed in the menu: once, on both
       for _, c in ipairs(HAND.cams()) do try("CAM::SET_CAM_FOV", c, cfg.cam_fov) end
