@@ -9,6 +9,7 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
 **Testers and contributors wanted.** Drive it in your cars and say how it feels, or send a pull request: see
 *Help wanted* in the README. The goal is full simulator support (wheels, pedals, shifters, force feedback).
 
+- **Turn the key.** With `ignition` on (the default), a stall really turns the engine off, and so does getting into a standing car (the panel says ENGINE OFF). Turn the left stick half a circle, either way, like a key: it cranks and catches in first or second, or with the clutch in. `key_ignition` sets a keyboard key for it.
 - **Six gear indicators to pick from.** The menu's "Gear panel" row now picks Off or one of six styles: Sunset (the panel so far), Analog speedometer, Rev arc, Minimal, Retro LCD and Rally bar. Each is drawn from a cached layer plus a few live calls, as light as the old panel.
 - **Brake strength** in the menu (0.5 to 2, 1.0 is the game's own): above 1 a push slows the car more while the
   brake is down, below 1 it takes some of the braking away; the same on every car. Its row was *Block over-rev

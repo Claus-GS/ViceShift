@@ -47,6 +47,9 @@ local DEFAULTS = {
   top_speed_scale = 1.0,     -- scales the top speed the gears are spread over
   lug = true,                -- a gear too high for the speed bogs
   stall = true,              -- with lug: a gear far too high (3rd up, almost standing, the clutch out) stalls it
+  ignition = true,           -- a stall turns the engine off, and so does getting into a standing car: a half turn of
+                             -- the left stick (like a key) starts it
+  key_ignition = "",         -- keyboard: this key starts it too; "" for none
   protect_downshift = true,  -- refuse a downshift that would pass the rev limiter
   rev_match = true,          -- a downshift blips the throttle up to the new gear's revs: no gap, no jolt
   shift_time = 0.12,         -- seconds without drive on each shift
@@ -358,12 +361,15 @@ local function buzzStop()
 end
 
 local function release(car, now)
+  if car and S.engineCut then try("VEHICLE::SET_VEHICLE_ENGINE_ON", car, true, false, false) end  -- left as it found it
+  S.engineCut = false
   if car and S.powered then
     local ok, exists = call("ENTITY::DOES_ENTITY_EXIST", car)
     if ok and exists then call("VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE", car, 1.0) end
   end
   S.powered, S.limiting, S.limCap, S.clutchIn, S.kickUntil = false, false, nil, false, 0
   S.stalled, S.stallSince, S.crankUntil, S.launchArmed, S.launchSince, S.launching = false, nil, nil, false, nil, false
+  S.keyOff = false
   S.shock, S.hbHeld, S.hbSince, S.pushed, S.twisted, S.ebFrom = nil, false, nil, nil, false, nil
   S.lfb, S.lfFrom = false, nil
   buzzStop()
@@ -1711,6 +1717,10 @@ local function setUp(car, me)
   S.lfb, S.lfFrom, S.lfAsked, S.lfGot, S.lfMs, S.flungAt, S.spunAt = false, nil, 0, 0, 0, nil, nil
   S.wantUp, S.wantDown, S.wantBest = false, false, true  -- start in the gear that fits the speed
   S.ready = true
+  S.keyOff, S.engineCut = false, false
+  if cfg.ignition and not S.skip and not S.bike and (vh.native("ENTITY::GET_ENTITY_SPEED", car) or 0) < 2 then
+    S.stalled, S.keyOff = true, true  -- just got in: the engine is off until the key is turned
+  end
   local t = {}
   for i, top in ipairs(S.tops) do t[i] = string.format("%d", math.floor(top * 3.6 + 0.5)) end
   vh.log(string.format("%s: %s, %s, %d gears, top speeds %s km/h", TAG, name or "unknown model",
@@ -2051,7 +2061,7 @@ function HAND.UI.sunset(now, g)
   if now < S.flashUntil and S.flash == "rev" then
     U.text(g, "REV LIMIT", sx, 77, 16, U.RED, 0)
   elseif S.stalled then
-    U.text(g, "STALLED", sx, 77, 16, U.RED, 0)
+    U.text(g, S.keyOff and "ENGINE OFF" or "STALLED", sx, 77, 16, U.RED, 0)
   elseif S.launching then
     U.text(g, "LAUNCH", sx, 77, 16, U.GOOD, 0)
   elseif S.lfb then
@@ -2137,7 +2147,7 @@ function HAND.UI.common(now)
     end
   end
   if now < S.flashUntil and S.flash == "rev" then c.word, c.wc = "REV LIMIT", U.RED
-  elseif S.stalled then c.word, c.wc = "STALLED", U.RED
+  elseif S.stalled then c.word, c.wc = S.keyOff and "ENGINE OFF" or "STALLED", U.RED
   elseif S.launching then c.word, c.wc = "LAUNCH", U.GOOD
   elseif S.lfb then c.word, c.wc = "LEFT FOOT", U.AMBER
   elseif S.limiting then c.word, c.wc = "LIMITER", U.RED
@@ -2570,6 +2580,46 @@ local function clutchHeld(pad, busy)
   return false
 end
 
+-- ---- the ignition ---------------------------------------------------------------------------------------------
+-- With ignition on, a stalled engine is really off (the game's own engine, sound and lights), and so is a standing
+-- car's when the player gets in. A half turn of the left stick, like a key, within KEY_MS cranks it; it catches in
+-- first or second, with the clutch in, in reverse or rolling fast enough, as a stall's restart always did.
+HAND.KEY_TURN = math.pi  -- half a circle
+HAND.KEY_MS = 1500       -- to be turned within this long
+HAND.KEY_RING = 0.6      -- the stick at least this far out
+function HAND.engine(car, on)
+  -- instantly off; on with the starter; the game's own auto start kept off while the mod holds it
+  try("VEHICLE::SET_VEHICLE_ENGINE_ON", car, on, not on, true)
+  S.engineCut = not on
+  S.engineAt = vh.ticks()
+end
+function HAND.keyTurned(pad, now, busy)
+  if cfg.key_ignition ~= "" and HAS.key_down and not busy then
+    local ok, down = pcall(vh.key_down, cfg.key_ignition)
+    if ok and down then S.keyAng, S.keyPrev = 0, nil return true end
+  end
+  local lx, ly = pad and pad.lx or 0, pad and pad.ly or 0
+  if busy or type(lx) ~= "number" or type(ly) ~= "number" or lx * lx + ly * ly < HAND.KEY_RING ^ 2 then
+    S.keyAng, S.keyPrev, S.keyFrom = 0, nil, nil
+    return false
+  end
+  local a = math.atan(ly, lx)
+  if not S.keyPrev or now - (S.keyFrom or now) > HAND.KEY_MS then
+    S.keyAng, S.keyPrev, S.keyFrom = 0, a, now
+    return false
+  end
+  local d = (a - S.keyPrev + math.pi) % (2 * math.pi) - math.pi
+  S.keyPrev = a
+  if math.abs(d) > 1.5 then S.keyAng, S.keyFrom = 0, now return false end  -- a flick across the middle, not a turn
+  -- one way only: turning back undoes it
+  S.keyAng = S.keyAng + d
+  if math.abs(S.keyAng) >= HAND.KEY_TURN then
+    S.keyAng, S.keyPrev, S.keyFrom = 0, nil, nil
+    return true
+  end
+  return false
+end
+
 local function gearbox(now, dt, car, pad, speed)
   local busy = S.viceMenu or S.menuOpen or (HAS.phone and vh.phone.is_open()) or S.aside ~= nil
   local up = pad and cfg.pad_up ~= "" and pad[cfg.pad_up] == true or false
@@ -2606,7 +2656,25 @@ local function gearbox(now, dt, car, pad, speed)
   -- the stall, where the bog ends: a gear far too high for a car that is almost standing, the clutch out. The engine
   -- comes back in first or second, with the clutch in, in reverse, or rolling fast enough for the gear, after a
   -- moment's cranking
-  if not (cfg.stall and cfg.lug) then
+  if S.stalled and cfg.ignition then
+    if not S.engineCut or now - (S.engineAt or 0) > 500 then HAND.engine(car, false) end  -- the game kept off it
+    if S.crankUntil then
+      if now >= S.crankUntil then
+        S.crankUntil = nil
+        if g <= 2 or clutch or S.reversing or road >= RESTART_X then
+          S.stalled, S.keyOff = false, false
+          HAND.engine(car, true)
+        elseif cfg.limiter_buzz then
+          try("PAD::SET_CONTROL_SHAKE", 0, 150, 160)  -- turned over, didn't catch: in gear, the clutch out
+        end
+      end
+    elseif HAND.keyTurned(pad, now, busy) then
+      S.crankUntil = now + CRANK_MS
+    end
+  elseif S.engineCut then
+    S.stalled, S.keyOff, S.crankUntil = false, false, nil
+    HAND.engine(car, true)  -- ignition switched off with the engine off
+  elseif not (cfg.stall and cfg.lug) then
     S.stalled, S.stallSince, S.crankUntil = false, nil, nil
   elseif S.stalled then
     if g <= 2 or clutch or S.reversing or road >= RESTART_X then
@@ -2620,6 +2688,7 @@ local function gearbox(now, dt, car, pad, speed)
     if now - S.stallSince >= STALL_MS then
       S.stalled, S.stallSince, S.kickUntil, S.shock = true, nil, 0, nil
       if cfg.limiter_buzz then try("PAD::SET_CONTROL_SHAKE", 0, 220, 200) end
+      if cfg.ignition then HAND.engine(car, false) end
     end
   else
     S.stallSince = nil

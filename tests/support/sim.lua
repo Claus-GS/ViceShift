@@ -52,6 +52,8 @@ function H.with(changes, base)
   end
   return text
 end
+-- The tests drive a car whose engine runs; tests/test_ignition.lua turns the ignition on
+H.CONFIG = H.with({ignition = false})
 
 local function tops(vmax, n, spacing)
   local t = {}

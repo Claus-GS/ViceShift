@@ -30,6 +30,10 @@ return {
   stall = true,              -- with lug: far too high a gear stalls the engine (third or higher, almost standing,
                              -- for half a second; the panel says STALLED). It starts again in first or second, or
                              -- with the clutch in, after a moment's cranking
+  ignition = true,           -- the engine really turns off when it stalls, and when you get into a standing car
+                             -- (the panel says ENGINE OFF). Turn the left stick half a circle, like a key, to start
+                             -- it: it catches in first or second, or with the clutch in. false: as before
+  key_ignition = "",         -- keyboard: a key that starts it too, e.g. "I"; "" for none
   protect_downshift = true,  -- refuse a downshift that would over-rev (the gear flashes red)
   rev_match = true,          -- a downshift blips the throttle up to the new gear's revs: no gap in the drive and no
                              -- jolt. Off: the shift has its gap, then a short jolt as the wheels drag the engine up
