@@ -2065,7 +2065,7 @@ function HAND.UI.sunset(now, g)
   if now < S.flashUntil and S.flash == "rev" then
     U.text(g, "REV LIMIT", sx, 77, 16, U.RED, 0)
   elseif S.stalled then
-    U.text(g, S.keyOff and "ENGINE OFF" or "STALLED", sx, 77, 16, U.RED, 0)
+    U.text(g, HAND.offWord(now), sx, 77, 16, U.RED, 0)
   elseif S.launching then
     U.text(g, "LAUNCH", sx, 77, 16, U.GOOD, 0)
   elseif S.lfb then
@@ -2151,7 +2151,7 @@ function HAND.UI.common(now)
     end
   end
   if now < S.flashUntil and S.flash == "rev" then c.word, c.wc = "REV LIMIT", U.RED
-  elseif S.stalled then c.word, c.wc = S.keyOff and "ENGINE OFF" or "STALLED", U.RED
+  elseif S.stalled then c.word, c.wc = HAND.offWord(now), U.RED
   elseif S.launching then c.word, c.wc = "LAUNCH", U.GOOD
   elseif S.lfb then c.word, c.wc = "LEFT FOOT", U.AMBER
   elseif S.limiting then c.word, c.wc = "LIMITER", U.RED
@@ -2649,6 +2649,13 @@ function HAND.engine(car, on)
   try("VEHICLE::SET_VEHICLE_ENGINE_ON", car, on, not on, true)
   S.engineCut = not on
   S.engineAt = vh.ticks()
+end
+-- What the panel says with the engine off: with the key, it says how to start it in turn with why it is off
+function HAND.offWord(now)
+  local why = S.keyOff and "ENGINE OFF" or "STALLED"
+  if not cfg.ignition then return why end
+  if S.crankUntil then return "STARTING" end
+  return (now // 900) % 2 == 0 and why or "SPIN L-STICK"
 end
 function HAND.keyTurned(pad, now, busy)
   if cfg.key_ignition ~= "" and HAS.key_down and not busy then

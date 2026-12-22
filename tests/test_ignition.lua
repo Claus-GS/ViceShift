@@ -21,6 +21,11 @@ local function turnKey(w, turn, steps, start)
   fake.pad_state.lx, fake.pad_state.ly = 0, 0
 end
 
+-- the panel names why the engine is off in turn with how to start it ("SPIN L-STICK"), and says STARTING cranking
+local function shows(w, word)
+  return w.label(word) or w.label("SPIN L-STICK") or w.label("STARTING")
+end
+
 local function sim()
   local w = H.sim({config = H.with({ignition = true})})
   fake.pad_state = {lx = 0, ly = 0}
@@ -31,18 +36,24 @@ test("getting into a standing car: the engine is off until the stick is turned h
   local w = sim()
   fake.enter(w.car)
   w.step(10, 0)
-  ok(w.label("ENGINE OFF"), "the panel says ENGINE OFF")
+  ok(shows(w, "ENGINE OFF"), "the panel says the engine is off")
+  local seen = {}
+  for _ = 1, 120 do
+    w.step(1, 0)
+    for _, k in ipairs({"ENGINE OFF", "SPIN L-STICK"}) do if w.label(k) then seen[k] = true end end
+  end
+  ok(seen["ENGINE OFF"] and seen["SPIN L-STICK"], "ENGINE OFF in turn with SPIN L-STICK")
   ok(engine(false) >= 1, "the game's engine turned off")
   w.step(60, 1)
   ok(w.st.speed < 0.5, "the throttle does nothing: " .. w.kmh())
   turnKey(w, math.pi / 3, 20)
   w.step(60, 0)
-  ok(w.label("ENGINE OFF"), "a sixth of a turn isn't enough")
+  ok(shows(w, "ENGINE OFF"), "a sixth of a turn isn't enough")
   turnKey(w, math.pi * 1.1, 30)
   w.step(10, 0)
-  ok(w.label("ENGINE OFF"), "cranking")
+  ok(shows(w, "ENGINE OFF"), "cranking")
   w.step(40, 0)
-  ok(not w.label("ENGINE OFF"), "started")
+  ok(not shows(w, "ENGINE OFF"), "started")
   eq(engine(true), 1, "the game's engine on, once")
   w.step(120, 1)
   ok(w.st.speed > 5, "and away: " .. w.kmh())
@@ -54,7 +65,7 @@ test("the turn counts either way", function()
   w.step(10, 0)
   turnKey(w, -math.pi * 1.1, 30, 0)
   w.step(50, 0)
-  ok(not w.label("ENGINE OFF"), "turned the other way: started")
+  ok(not shows(w, "ENGINE OFF"), "turned the other way: started")
 end)
 
 test("a quick flick across the middle isn't a turn", function()
@@ -67,7 +78,7 @@ test("a quick flick across the middle isn't a turn", function()
   end
   fake.pad_state.lx = 0
   w2.step(60, 0)
-  ok(w2.label("ENGINE OFF"), "steering left and right doesn't start it")
+  ok(shows(w2, "ENGINE OFF"), "steering left and right doesn't start it")
 end)
 
 test("a stall turns the engine off; the key starts it again in second, not in third", function()
@@ -76,20 +87,20 @@ test("a stall turns the engine off; the key starts it again in second, not in th
   w.step(5, 0)
   turnKey(w, math.pi * 1.1, 30)
   w.step(50, 0)
-  ok(not w.label("ENGINE OFF"), "running")
+  ok(not shows(w, "ENGINE OFF"), "running")
   w.press("b") w.press("b")
   eq(w.gear(), "3", "in third")
   w.step(60 * 2, 1)
-  ok(w.label("STALLED"), "stalled")
+  ok(shows(w, "STALLED"), "stalled")
   local offs = engine(false)
   ok(offs >= 2, "the engine off again")
   turnKey(w, math.pi * 1.1, 30)
   w.step(60, 0)
-  ok(w.label("STALLED"), "in third with the clutch out it turns over but doesn't catch")
+  ok(shows(w, "STALLED"), "in third with the clutch out it turns over but doesn't catch")
   w.press("x")
   turnKey(w, math.pi * 1.1, 30)
   w.step(60, 0)
-  ok(not w.label("STALLED"), "in second it starts")
+  ok(not shows(w, "STALLED"), "in second it starts")
   w.step(120, 1)
   ok(w.st.speed > 5, "and away: " .. w.kmh())
 end)
@@ -99,7 +110,7 @@ test("a moving car (the mod loaded mid-drive) keeps its engine", function()
   w.st.speed = 20
   fake.enter(w.car)
   w.step(10, 1)
-  ok(not w.label("ENGINE OFF"), "running")
+  ok(not shows(w, "ENGINE OFF"), "running")
   eq(engine(false), 0, "never turned off")
 end)
 
