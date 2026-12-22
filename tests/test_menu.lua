@@ -455,3 +455,56 @@ test("a slider saved at a whole number (Drift torque at 1.0 comes back from the 
   end
   ok(moved, "up a step from 1: " .. w.store())
 end)
+
+test("the pause menu and the map: the menu leaves the screen from any page, and doesn't open over them", function()
+  local w = H.sim({config = H.with({drift_cam = true})})
+  fake.enter(w.car)
+  local function run(n) for _ = 1, n do fake.game_time = fake.game_time + 16 w.step(1, 1) end end
+  run(60 * 3)
+  open(w)
+  run(5)
+  ok(w.label("Manual gears"), "open while the game runs")
+  ok(w.st.hide & (1 << 11) ~= 0, "its buttons kept from the game")
+  w.step(20, 0)  -- the game's clock stops: paused, or the map
+  eq(w.label("Manual gears"), nil, "off the screen in the pause")
+  eq(w.st.hide, 0, "and every button is the game's")
+  fake.press("F12")
+  w.step(5, 0)
+  eq(w.label("Manual gears"), nil, "its key doesn't open it over the pause")
+  fake.pad_state.rb, fake.pad_state.right = true, true
+  w.step(60, 0)
+  fake.pad_state.rb, fake.pad_state.right = false, false
+  eq(w.label("Manual gears"), nil, "nor the pad's combo")
+  run(30)
+  eq(w.label("Manual gears"), nil, "it stays shut once the game runs again")
+  ok(w.gear(), "the gear panel is back")
+  open(w)
+  run(3)
+  ok(w.label("Manual gears"), "and opens again as usual, on the main page")
+  ok(w.click("Braking >"), "a page")
+  run(3)
+  ok(w.label("Brake strength"), "its rows")
+  w.step(20, 0)
+  eq(w.label("Brake strength"), nil, "a page leaves the screen too")
+  run(30)
+  open(w)
+  run(3)
+  ok(w.label("Manual gears") and not w.label("Brake strength"), "the main page first, after that")
+end)
+
+test("what the menu changed before a pause is kept through it", function()
+  local w = H.sim()
+  fake.enter(w.car)
+  local function run(n) for _ = 1, n do fake.game_time = fake.game_time + 16 w.step(1, 1) end end
+  run(60 * 3)
+  open(w)
+  fake.key("DOWN", true) run(1) fake.key("DOWN", false) run(1)  -- past the top switch
+  fake.key("RETURN", true) run(1) fake.key("RETURN", false) run(2)
+  ok(fake.noted("Manual gears OFF"), "turned off from the menu")
+  ok(w.store():find('"enabled":false', 1, true), "kept as it is changed: " .. w.store())
+  w.step(20, 0)  -- paused: the menu shuts
+  eq(w.label("Manual gears"), nil, "shut")
+  run(30)
+  ok(w.store():find('"enabled":false', 1, true), "still kept after the pause: " .. w.store())
+  eq(w.st.cap, 0, "and still off")
+end)

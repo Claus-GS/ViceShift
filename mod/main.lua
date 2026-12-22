@@ -3966,12 +3966,26 @@ end
 
 local function toggleMenu()
   if not HAS.ui then return vh.notify(TAG .. ": this ViceHook has no in-game windows (needs 0.12 or newer)") end
+  if S.paused and not S.menuOpen then return end  -- (not over the pause menu or the map: HAND.menuShut)
   S.menuOpen = not S.menuOpen
   S.menuTop, S.page = S.menuOpen, nil  -- the main page, the cursor on its top row, every time
   -- >>> dev
   S.devPage = false  -- (the main page first, every time)
   -- <<< dev
   vh.ui.focus(S.menuOpen and MENU or nil)
+end
+
+-- The game paused (the pause menu, the map): the mod's menu leaves the screen, whatever page it was on, and gives
+-- the keys and the pad back; nothing of the mod's lies over the game's own screens. It stays shut until it is opened
+-- again with the game running: its key and the pad's combo don't open it over a pause. What it had changed is kept,
+-- as with any closing.
+function HAND.menuShut()
+  if not S.menuOpen then return end
+  S.menuOpen, S.closeMenu, S.page, S.comboKeep = false, false, nil, nil
+  -- >>> dev
+  S.devPage = false
+  -- <<< dev
+  pcall(vh.ui.focus, nil)
 end
 
 -- >>> dev
@@ -4212,6 +4226,7 @@ vh.on_frame(function()
   S.sentThisFrame = false
   local ok, err = pcall(padMenu, now)
   if ok then ok, err = pcall(tick, now, dt) end
+  if ok and S.paused then HAND.menuShut() end
   if ok and S.menuOpen then ok, err = pcall(menu) end
   -- out of a car (or out of manual) the gearbox doesn't tell the plugin anything: the menu's buttons, then none
   if ok and not S.sentThisFrame and not S.paused then
