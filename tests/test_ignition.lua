@@ -76,6 +76,37 @@ test("getting into a standing car: the engine is off until the stick is turned h
   ok(not w.logged("didn't stay off"), "nothing given up on")
 end)
 
+-- His word, Dec 22, 4:01 AM: "the engine starts sometimes if the surface is too light, you can't really see it". The
+-- dial was white alone: lost on a pale road, on sand and against the sky.
+test("the key's dial shows on light ground: every white mark has a dark rim drawn under it", function()
+  local w = sim()
+  fake.enter(w.car)
+  w.step(10, 0)
+  fake.draws = {}
+  w.step(1, 0)
+  local function dark(c) return c >> 8 == 0x12061A and c & 0xFF >= 0x80 end
+  local function white(c) return c >> 8 == 0xFFFFFF end
+  local dots, rimmed, arrow, arrowRim = 0, 0, false, false
+  local under = {}  -- the dark marks drawn so far, by where their middle is
+  local function key(x, y) return string.format("%.4f,%.4f", x, y) end
+  for _, d in ipairs(fake.draws) do
+    if d.kind == "gradient" and math.abs(d.x + d.w / 2 - 0.68) < 0.05 and math.abs(d.y + d.h / 2 - 0.72) < 0.08 then
+      local k = key(d.x + d.w / 2, d.y + d.h / 2)
+      if dark(d.from) then
+        under[k] = math.max(under[k] or 0, d.h)
+      elseif white(d.from) then
+        dots = dots + 1
+        if under[k] and under[k] > d.h then rimmed = rimmed + 1 end
+      end
+    elseif d.kind == "poly" and math.abs(d.points[1] - 0.68) < 0.05 and math.abs(d.points[2] - 0.72) < 0.08 then
+      if dark(d.color) then arrowRim = true elseif white(d.color) then arrow = arrowRim end
+    end
+  end
+  ok(dots >= 15, "the arc's dots, the stick's ring and its cap are drawn: " .. dots)
+  eq(rimmed, dots, "each over a bigger dark one")
+  ok(arrow, "and the arrowhead over a dark one, drawn first")
+end)
+
 test("the key turned, the engine catches within a quarter of a second (it took 0.6 s more)", function()
   local w = sim()
   fake.enter(w.car)

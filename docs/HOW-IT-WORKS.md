@@ -108,28 +108,41 @@ kick use the same fade, with their own strength and length.
 otherwise feel weak. The mod raises the car's power (`SET_VEHICLE_CHEAT_POWER_INCREASE`) by how much shorter the
 chosen gear is than the one the automatic would use, up to `low_gear_torque`. Race mode leaves the game's own power.
 
-**Since Dec 22 the camera changes no kind at all, as it comes**: `cam_ride_with_car` is false by default, the camera
-is steady in the world always, there is no spare camera and nothing below runs. His word (1:12 AM): "Make sure
-there's the least amount of switches possible, like zero. Apart from like the look back one", after a build whose
-donut rule (130 degrees a second all the way round) had left some donuts on the steady camera and changed others
-late, in the middle of the spin: "the donuts are terrible". He chose it on a card at 1:28 AM, told that a donut on
-the steady camera can stutter where the game draws frames the mod isn't run on (in the stand-in, with a quarter of
-the frames missed, its view's turning speed steps by 120 to 250 degrees a second one frame in ten; carried with the
-car by 12 to 44). What follows is how the change of kind works when `cam_ride_with_car = true` is set in
-config.lua.
+**The camera is carried with the car in donuts and spins only**, and steady in the world everywhere else
+(`cam_ride_with_car`, true by default; false keeps it steady in the world always, with no spare camera, and nothing
+below runs). For three hours on Dec 22 it changed no kind at all, at his word (1:12 AM): "Make sure there's the
+least amount of switches possible, like zero. Apart from like the look back one", after a build whose donut rule
+(130 degrees a second all the way round) had left some donuts on the steady camera and changed others late, in the
+middle of the spin: "the donuts are terrible". But steady in the world a donut is turned in straight pieces, each
+at another speed, and twitched (3:08 AM: "the donuts are twitching still"; 3:35 AM: "I just need the one that would
+stop the [twitching]. And would make donuts better. The least amount of camera switches possible."). Carried in
+donuts again from 4 AM: "the [donut] camera is perfect, but the transition into it seems like it's a little
+twitchy", "I just think we just added too many switches. Is there a way to smooth these switches out?"
 
 **Changing between riding with the car and steady in the world.** How it is now, in short; how it got there
 follows, in the order it was found.
 
 - The camera is steady in the world wherever it can be: at speed, once the car goes straight, while weaving,
-  and through ordinary corners and U-turns, and round a slow circle however long it goes on. It is carried with
-  the car only in a donut: once the nose has come a full round in one go (`HAND.ROUND`), spinning at 130 degrees
-  a second or faster all the way (`HAND.SPIN`), the rule asking for it all the while.
-- Where the nose turns slower than 14 degrees a second the change of kind is an ordinary blend of three or four
+  and through ordinary corners and U-turns, a half turn on the handbrake, and round a slow circle however long it
+  goes on. Which kind is wanted is `HAND.kind`'s to say. A change of kind bows by two thirds of the nose's turning
+  speed and nothing softens that, so the rule makes the change where the nose turns slowly, and seldom:
+  - onto the car at a standstill, as a donut is started: the stick on lock and the throttle down with the car
+    slower than 3 m/s (the game's steering control answers for the keys). Nothing turns yet, nothing shows;
+  - or early in a spin: sideways by 50 degrees or more under 8 m/s, tail out, on the throttle, the handbrake not
+    held, for 0.2 s; with the stick on lock into the turn and the throttle down as soon as the tail is 14 degrees
+    out (a donut begun on the roll). At once while the nose is speeding up, in the lull where it is slowing down;
+  - or once the nose's turn, summed and fading, says donut (`HAND.ROUND`), for a donut with little slide;
+  - off the car only going straight, with the nose turning slowly for half a second, standing, or above 16 m/s.
+    A donut that changes direction stays on the car.
+- Where the nose turns slower than 30 degrees a second the change of kind is an ordinary blend of three or four
   frames (`soft`). Where it turns faster the change is the hand-over: a spare camera of the other kind is placed
   where the view will be, stands for two frames, and the view goes over to it in three frames (`HAND.FRAMES`).
-- No change of kind is ever shorter than three frames, and those are frames of the slowest of the last half dozen
-  (`HAND.len`, `S.frameSlow`), so a frame rate that has just dropped doesn't squeeze it into fewer. The game
+- A blend carried with the car doesn't hurry to make up what the nose turned otherwise than expected
+  (`HAND.behindBy`), and is no longer than the nose's turn stays foreseeable (`HAND.ACC_ERR`): short while a spin
+  swells or ebbs.
+- No change of kind is ever shorter than three frames, and where the frame rate has just dropped (a frame 1.3
+  times the usual or longer) those are frames of the slowest of the last half dozen (`HAND.len`, `HAND.per`,
+  `S.frameSlow`), so the drop doesn't squeeze it into fewer. The game
   draws a change made in one frame as a camera cut: a razor-sharp frame, the picture held, "grain".
 - The camera the view has just left isn't touched for six frames (`HAND.REST`), and no camera shows in full
   sooner than three frames after it was attached.

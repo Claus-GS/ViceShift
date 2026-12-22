@@ -546,6 +546,179 @@ test("a spin is carried with the car at once: tail out past 50 degrees under 8 m
   ok(g.st.camRel[g.st.active] ~= false, "and still")
 end)
 
+-- His words, Dec 22, 4:00 AM, of the camera carried in donuts: "the [donut] camera is perfect, but the transition
+-- into it seems like it's a little twitchy", "I just think we just added too many switches. Is there a way to
+-- smooth these switches out?" A change of kind bows by two thirds of the nose's turning speed, whatever is done: so
+-- it is made where the nose turns slowly, and seldom. The drives below are told by what the nose, the speed, the
+-- slide, the throttle, the stick and the handbrake do, eased over a quarter of a second as a car would.
+-- MOVE(t) gives: the nose's turning (deg/s, left is over zero), the speed (m/s), how far the tail is out (deg), the
+-- throttle, the stick (1: into a turn to the left) and whether the handbrake is held. Returns the world, the changes
+-- of kind ({at = ms, on = carried?, nose = deg/s, worst = the worst step within 0.3 s of it}) and the worst step of
+-- all, from the fourth second on.
+local function moved(move, seconds, keys)
+  fake.reset()
+  local g = C.world(H, {config = RIDE, frame = 22, jitter = 0.08, skip = 0.005})
+  fake.enter(g.car)
+  g.st.steady = true
+  if keys then  -- (no stick: the game's steering control answers for the keys)
+    fake.natives["PAD::GET_CONTROL_NORMAL"] = function(_, h)
+      return h == H.joaat("INPUT_VEH_MOVE_LR") and g.keyLx or 0
+    end
+  end
+  local t, n, rate, v, slide, thr, lx = 0, math.pi / 2, 0, 0, 0, 0, 0
+  local noses = {}
+  local function how(gg, dt)
+    local st, car = gg.st, gg.car
+    t = t + dt
+    local r, vv, sl, hb
+    r, vv, sl, thr, lx, hb = move(t)
+    local a = math.min(1, dt / 0.25)
+    rate, v, slide = rate + (math.rad(r) - rate) * a, v + (vv - v) * a, slide + (math.rad(sl) - slide) * a
+    n = n + rate * dt
+    local tr = n - slide
+    car.pos.x, car.pos.y = car.pos.x + math.cos(tr) * v * dt, car.pos.y + math.sin(tr) * v * dt
+    st.fwd, st.travel = {x = math.cos(n), y = math.sin(n)}, {x = math.cos(tr), y = math.sin(tr)}
+    st.speed, st.lateral, st.handbrake = math.abs(v), 0, hb == true
+    noses[#gg.seen + 1] = math.deg(rate)
+  end
+  for _ = 1, math.floor(seconds * 1000 / 22) do
+    local pad = fake.pad_state or {}
+    pad.lx = keys and 0 or -lx  -- (the pad's stick: left is under zero)
+    g.keyLx = -lx
+    fake.pad_state = pad
+    g.frame(how, thr)
+  end
+  local s, b = g.seen, g.st.blends
+  local steps, worstAll = {}, 0
+  local last
+  for k = 2, #s do
+    local rt = ((s[k].yaw - s[k - 1].yaw + 180) % 360 - 180) / math.max(1, s[k].t - s[k - 1].t) * 1000
+    if last then steps[k] = math.abs(rt - last) end
+    last = rt
+    if s[k].t - s[1].t > 3000 then worstAll = math.max(worstAll, steps[k] or 0) end
+  end
+  local changes = {}
+  for i = 1, #b do  -- (the camera starts steady in the world, and at a standstill it blends nowhere)
+    if (b[i].rel == true) ~= (i > 1 and b[i - 1].rel == true) then
+      local c = {at = b[i].at - s[1].t, on = b[i].rel == true, nose = 0, worst = 0}
+      for k = 2, #s do
+        if s[k].t <= b[i].at then c.nose = math.abs(noses[k] or 0) end
+        if math.abs(s[k].t - b[i].at) < 300 then c.worst = math.max(c.worst, steps[k] or 0) end
+      end
+      changes[#changes + 1] = c
+    end
+  end
+  return g, changes, worstAll
+end
+
+test("a donut started from a standstill has the camera on the car before the nose turns: nothing to see", function()
+  -- (both of his recorded donuts of Dec 22, 3:08 AM, began so: the stick on lock, the throttle down, the car
+  -- standing. The change used to come 0.4 s into the spin, the nose at 60 degrees a second and more)
+  for _, keys in ipairs({false, true}) do
+    local what = keys and "steered with the keys: " or "on the pad: "
+    local g, changes, worst = moved(function(t)
+      if t < 4 then return 0, 0, 0, 0, 0 end      -- standing
+      if t < 4.5 then return 0, 0, 0, 1, 1 end    -- the stick over and the throttle down
+      if t < 12 then return 170, 4, 65, 1, 1 end  -- the donut
+      return 0, 0, 0, 0, 0                        -- and a stop
+    end, 15, keys)
+    eq(#changes, 2, what .. "changes of kind: onto the car and off it")
+    ok(changes[1].on and changes[1].at < 4700 and changes[1].nose < 30, string.format(
+      "%sonto the car at %.0f ms, the nose turning %.0f deg/s", what, changes[1].at, changes[1].nose))
+    ok(not changes[2].on and changes[2].nose < 30, string.format(
+      "%soff it with the car standing, the nose turning %.0f deg/s", what, changes[2].nose))
+    ok(changes[1].worst < 40 and changes[2].worst < 40, string.format(
+      "%sno step in the view at either: %.0f and %.0f deg/s", what, changes[1].worst, changes[2].worst))
+    ok(worst < 70, string.format("%sthe whole donut, start to stop, never steps by more than 70 deg/s: %.0f",
+      what, worst))
+    ok(g.st.camRel[g.st.active] == false, what .. "steady in the world again at the end")
+  end
+end)
+
+test("pulling away on full lock with no donut: the camera is back steady in the world, and nothing shows", function()
+  local _, changes, worst = moved(function(t)
+    if t < 4 then return 0, 0, 0, 0, 0 end
+    if t < 4.5 then return 0, 0, 0, 1, 1 end
+    if t < 8 then return 60, 6, 8, 1, 1 end  -- a circle with grip
+    return 0, 9, 0, 0.8, 0                   -- and straight on
+  end, 12)
+  eq(#changes, 2, "changes of kind")
+  ok(changes[1].nose < 30 and changes[2].nose < 30, string.format("both with the nose turning slowly: %.0f and %.0f",
+    changes[1].nose, changes[2].nose))
+  ok(worst < 40, string.format("the view never steps by more than 40 deg/s: %.0f", worst))
+end)
+
+test("a donut that changes direction stays on the car: no off and on again in a figure eight", function()
+  -- (the camera used to leave the car whenever the view ran ahead of the nose, "the round is over": off and on
+  -- again, at over 100 degrees a second, as a donut went from left to right)
+  local g, changes = moved(function(t)
+    if t < 4 then return 0, 0, 0, 0, 0 end
+    if t < 4.5 then return 0, 0, 0, 1, 1 end
+    if t < 9 then return 180, 4, 60, 1, 1 end
+    if t < 10.2 then local u = (t - 9) / 1.2 return 180 - 360 * u, 4, 60 - 120 * u, 1, 1 - 2 * u end
+    return -180, 4, -60, 1, -1
+  end, 15)
+  eq(#changes, 1, "changes of kind: onto the car at the start, and no more")
+  ok(g.st.camRel[g.st.active] ~= false, "still on the car in the second donut")
+end)
+
+test("a half turn on the handbrake changes no camera", function()
+  -- (it is as far sideways as a spin, and over in a second: the camera went onto the car at 130 degrees a second
+  -- and off again, a step of 100 degrees a second in the view, twice a turn)
+  local _, changes, worst = moved(function(t)
+    local p = t % 4
+    if p > 1 and p < 2.2 then return 150, 5, 75, 0.6, 0.6, true end
+    return 0, 6, 0, 0.6, 0
+  end, 13)
+  eq(#changes, 0, "changes of kind")
+  ok(worst < 75, string.format("and the view turns as evenly as in any turn: %.0f", worst))
+  -- (nor off the throttle, the handbrake let go half way)
+  _, changes = moved(function(t)
+    local p = t % 4
+    if p > 1 and p < 2.2 then return 150, 5, 75, 0.2, 1, p < 1.5 end
+    return 0, 6, 0, 0.6, 0
+  end, 13)
+  eq(#changes, 0, "off the throttle: changes of kind")
+end)
+
+test("a donut begun on the roll is caught early: the stick on lock into the turn, the throttle down, the tail " ..
+  "coming out", function()
+  local function roll(stick)
+    return function(t)
+      if t < 5 then return 0, 5, 0, 0.5, 0 end
+      if t < 12 then
+        local u = math.min(1, t - 5)
+        return 170 * u, 5 - u, 65 * u, 1, stick
+      end
+      return 0, 0, 0, 0, 0
+    end
+  end
+  local _, changes = moved(roll(1), 15)
+  ok(changes[1] and changes[1].on, "onto the car")
+  ok(changes[1].nose < 80, string.format("while the nose still turns under 80 deg/s: %.0f", changes[1].nose))
+  ok(changes[1].worst < 70, string.format("a step of under 70 deg/s: %.0f", changes[1].worst))
+  -- (the stick held against the turn is a driver catching a slide: that waits until the car is well sideways)
+  local _, against = moved(roll(-1), 15)
+  ok(against[1] and against[1].on and against[1].nose > changes[1].nose + 30, string.format(
+    "the stick against the turn: only once it is a spin, at %.0f deg/s", against[1] and against[1].nose or 0))
+end)
+
+test("a spin's change waits for the lull where the nose is slowing down", function()
+  -- (his donut of 3:08 AM: a slow turn, a near stop, then the spin. With no launch seen the change came in the
+  -- slow turn, the nose at 60 degrees a second; now in the lull, at under 30)
+  local _, changes = moved(function(t)
+    if t < 4 then return 0, 4, 0, 0.6, 0 end
+    if t < 5.5 then return 90, 4, 20, 0.6, 0 end                    -- a turn, the tail a little out (no stick seen)
+    if t < 6.5 then return 90 - 80 * (t - 5.5), 3, 60, 0.6, 0 end   -- sideways now, the nose slowing down
+    if t < 6.9 then return 10, 2, 60, 0.6, 0 end                    -- the lull
+    if t < 12 then return 170, 4, 65, 0.6, 0 end                    -- the spin
+    return 0, 0, 0, 0, 0
+  end, 15)
+  ok(changes[1] and changes[1].on, "onto the car")
+  ok(changes[1].nose <= 45, string.format("with the nose turning slowly: %.0f deg/s", changes[1].nose))
+  ok(changes[1].worst < 60, string.format("a step of under 60 deg/s: %.0f", changes[1].worst))
+end)
+
 test("a tight turn at a crawl, the car's middle going sideways as it pivots, is no spin: no camera changes", function()
   -- (the way the car goes is off the nose towards the inside of the turn there, not tail out: his slow circle of
   -- Dec 21, 78 degrees a second at 7 km/h, read 58 degrees)
