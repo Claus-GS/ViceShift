@@ -25,7 +25,7 @@ test("everything is on one page, in one column, and fits a 16:9 screen with the 
   ok(not w.has("Limiter on"), "no line for a plugin that is fine: the page is full")
   ok(w.label("banshee: 64, 108, 147, 182, 215, 247 km/h"), "this car's line: each gear's top speed")
   for _, l in ipairs({"Race mode (no drift torque)", "Gears", "Drift torque", "Clutch on L1", "Clutch kick",
-    "Shift rumble", "Drift camera", "Field of view", "Gear panel", "Close (F12)"}) do
+    "Shift rumble", "Drift camera", "Field of view", "Gear panel: Sunset", "Close (F12)"}) do
     ok(w.label(l), "on the page: " .. l)
   end
   onScreen("the menu")

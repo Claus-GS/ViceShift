@@ -103,6 +103,7 @@ local DEFAULTS = {
                              -- mod's frames do), the body's lean taken out so every car gives the same view. false:
                              -- always steady in the world's axes
   hud = true,
+  hud_style = 1,             -- the gear indicator: 1 Sunset, 2 Analog, 3 Rev arc, 4 Minimal, 5 Retro LCD, 6 Rally bar
   units = "kmh",             -- "kmh" or "mph"
   hud_x = 0.80,              -- the panel's top left corner, 0 to 1 of the screen
   hud_y = 0.80,
@@ -119,7 +120,7 @@ local RANGES = {
   cam_height = {0.5, 4}, cam_fov = {40, 100}, clutch_kick = {0, 3}, launch_boost = {1, 3},
   left_foot_brake = {0, 8}, brake_strength = {0.5, 2},
   buzz_strength = {0.25, 3}, buzz_peak = {1, 255},
-  hud_x = {0, 0.95}, hud_y = {0, 0.95}, hud_scale = {0.5, 2},
+  hud_x = {0, 0.95}, hud_y = {0, 0.95}, hud_scale = {0.5, 2}, hud_style = {1, 6},
 }
 local CHOICES = {units = {kmh = true, mph = true}, cam_method = {blend = true, prop = true, fixed = true}}
 
@@ -132,7 +133,7 @@ local MENU_KEYS = {
   hud_scale = true, hud_x = true, hud_y = true, low_gear_torque = true, engine_braking = true, drift_cam = true,
   cam_swing = true, cam_lag = true, cam_distance = true, cam_height = true, cam_fov = true,
   race = true, clutch = true, clutch_kick = true, limiter_buzz = true, drift_score = true, buzz_strength = true,
-  spawn_fix = true, brake_strength = true,
+  spawn_fix = true, brake_strength = true, hud_style = true,
 }
 
 -- SDL_GamepadButton numbers, for the plugin (which buttons to keep from the game), and winuser.h's VK_GAMEPAD_*
@@ -1939,13 +1940,14 @@ function HAND.UI.window(...)
 end
 
 -- The dark glass both boxes stand on
-function HAND.UI.glass(g, top, h)
+function HAND.UI.glass(g, top, h, x, w)
   local U = HAND.UI
+  x, w = x or 0, w or 300
   if HAS.gradient then
-    vh.draw.gradient(g.X(0), g.Y(top), g.W(300), g.H(h), U.GLASS_A, U.GLASS_B, true, g.H(10))
-    vh.draw.gradient(g.X(0), g.Y(top), g.W(300), g.H(h), U.RIM_A, U.RIM_B, true, g.H(10), g.H(1.5))
+    vh.draw.gradient(g.X(x), g.Y(top), g.W(w), g.H(h), U.GLASS_A, U.GLASS_B, true, g.H(10))
+    vh.draw.gradient(g.X(x), g.Y(top), g.W(w), g.H(h), U.RIM_A, U.RIM_B, true, g.H(10), g.H(1.5))
   else
-    vh.draw.rect(g.X(0), g.Y(top), g.W(300), g.H(h), U.GLASS_A)
+    vh.draw.rect(g.X(x), g.Y(top), g.W(w), g.H(h), U.GLASS_A)
   end
 end
 
@@ -1992,9 +1994,8 @@ local function drawOver(g)  -- the gaps between the bar's segments, leaning forw
   end
 end
 
-local function hud(now)
-  if not HAS.draw then return end
-  local g, U = panelGeometry(), HAND.UI
+function HAND.UI.sunset(now, g)
+  local U = HAND.UI
   if HAS.layers then
     if g.sig ~= P.sig then
       P.under = vh.layer_begin(P.under) drawUnder(g) vh.layer_end()
@@ -2068,6 +2069,301 @@ local function hud(now)
   until v <= 0
 end
 
+-- ---- the other gear indicators (his pick, Dec 21 7:27 PM: all six of the previews, chosen in the menu) ------------
+-- Each is drawn in the panel's own units (pixels at 1080p from hud_x, hud_y), its bottom right corner where the
+-- panel's is (300, 104), so hud_x / hud_y / hud_scale place them all alike. What doesn't move is recorded once into a
+-- layer (style.under, style.over); what does is a layer too where it can be: the lit part of a rev scale is recorded
+-- once for each number of lit segments (HAND.UI.litLayer), so a frame draws a few ready layers and the numbers.
+HAND.UI.STYLES = {"Sunset", "Analog", "Rev arc", "Minimal", "Retro LCD", "Rally bar"}
+HAND.UI.LIT = {}  -- [k] = layer of k lit segments, for the style and geometry in HAND.UI.litSig
+
+-- a ring's piece from angle a0 to a1 (degrees, clockwise from the right, as on screen), radii r0 to r1
+function HAND.UI.ring(g, cx, cy, r0, r1, a0, a1, color, steps)
+  steps = steps or math.max(1, math.ceil(math.abs(a1 - a0) / 6))
+  for i = 0, steps - 1 do
+    local p, q = math.rad(a0 + (a1 - a0) * i / steps), math.rad(a0 + (a1 - a0) * (i + 1) / steps)
+    vh.draw.poly({g.X(cx + r1 * math.cos(p)), g.Y(cy + r1 * math.sin(p)), g.X(cx + r1 * math.cos(q)),
+      g.Y(cy + r1 * math.sin(q)), g.X(cx + r0 * math.cos(q)), g.Y(cy + r0 * math.sin(q)),
+      g.X(cx + r0 * math.cos(p)), g.Y(cy + r0 * math.sin(p))}, color)
+  end
+end
+function HAND.UI.disc(g, cx, cy, r, color, a0, a1)
+  a0, a1 = a0 or 0, a1 or 360
+  local pts, n = {}, math.max(8, math.ceil(math.abs(a1 - a0) / 8))
+  if a1 - a0 < 360 then pts[1], pts[2] = g.X(cx), g.Y(cy) end
+  for i = 0, n do
+    local a = math.rad(a0 + (a1 - a0) * i / n)
+    pts[#pts + 1], pts[#pts + 2] = g.X(cx + r * math.cos(a)), g.Y(cy + r * math.sin(a))
+  end
+  vh.draw.poly(pts, color)
+end
+-- a colour between two (0xRRGGBBAA), f from 0 to 1
+function HAND.UI.mix(a, b, f)
+  local c = 0
+  for sh = 24, 0, -8 do
+    local x, y = (a >> sh) & 0xFF, (b >> sh) & 0xFF
+    c = c | (math.floor(x + (y - x) * f + 0.5) << sh)
+  end
+  return c
+end
+-- a rev scale's segment colour: violet to pink, then amber, then red (the panel's AMBER and RED points)
+function HAND.UI.segColor(i, n)
+  local U, f = HAND.UI, (i - 0.5) / n
+  if f >= RED then return U.RED elseif f >= AMBER then return U.AMBER end
+  return U.mix(U.VIOLET, U.PINK, f / AMBER)
+end
+-- the speed, digit by digit (ten ready pictures do for every number), centred on x
+function HAND.UI.number(g, v, x, y, size, color, fade)
+  local U = HAND.UI
+  v = (v >= 0 and v < 10000) and math.floor(v + 0.5) or (v >= 10000 and 9999 or 0)
+  local n, step = v >= 1000 and 4 or v >= 100 and 3 or v >= 10 and 2 or 1, size * 0.55
+  local dx = x + (n - 1) * step / 2
+  repeat
+    U.text(g, U.DIGITS[v % 10], dx, y, size, color, 1, fade)
+    v, dx = v // 10, dx - step
+  until v <= 0
+end
+-- what every style shows, worked out once a frame
+function HAND.UI.common(now)
+  local U = HAND.UI
+  local c = {r = clamp(S.rpm, 0, 1), gear = S.reversing and "R" or tostring(S.gear), gc = U.SUN, fade = U.PINK, pop = 0}
+  c.blink = c.r >= 0.96 and (S.gear < S.n or S.limiting) and not S.reversing and (now // 70) % 2 == 0
+  if now < S.flashUntil then
+    c.fade = nil
+    c.gc = S.flash == "up" and U.GOOD or (S.flash == "down" and U.AMBER or U.RED)
+    local since = now - (S.flashAt or now)
+    if (S.flash == "up" or S.flash == "down") and since < POP_MS then
+      c.pop = since < POP_MS * 0.3 and 3 or (since < POP_MS * 0.6 and 2 or 1)
+    end
+  end
+  if now < S.flashUntil and S.flash == "rev" then c.word, c.wc = "REV LIMIT", U.RED
+  elseif S.stalled then c.word, c.wc = "STALLED", U.RED
+  elseif S.launching then c.word, c.wc = "LAUNCH", U.GOOD
+  elseif S.lfb then c.word, c.wc = "LEFT FOOT", U.AMBER
+  elseif S.limiting then c.word, c.wc = "LIMITER", U.RED
+  elseif S.clutchIn then c.word, c.wc = "CLUTCH", U.WHITE end
+  c.speed = toUnits(S.speed)
+  return c
+end
+-- the gear, centred on x, its size swelling by c.pop steps after a shift (whole sizes: each is a style)
+function HAND.UI.gearAt(g, c, x, y, size)
+  local big = size + c.pop * math.max(2, size // 15)
+  HAND.UI.text(g, c.gear, x, y - (big - size) * 0.6, big, c.gc, 1, c.fade)
+end
+-- the layer of k lit segments of the style (made the first time it's needed, then only drawn)
+function HAND.UI.litLayer(g, style, k)
+  local U = HAND.UI
+  if U.litSig ~= g.sig then
+    for _, l in pairs(U.LIT) do pcall(vh.layer_free, l) end
+    U.LIT, U.litSig = {}, g.sig
+  end
+  if not HAS.layers then return style.lit(g, k) end
+  local l = U.LIT[k]
+  if not l then
+    l = vh.layer_begin()
+    if not l then return style.lit(g, k) end
+    style.lit(g, k)
+    vh.layer_end()
+    U.LIT[k] = l
+  end
+  vh.draw.layer(l, 0, 0)
+end
+
+-- 2: an analog speedometer: a dial to 280 km/h (180 mph), a needle, the redline, the gear in a window under the hub
+HAND.UI.ANALOG = {cx = 222, cy = 10, r = 84, top = -86, n = 28}
+function HAND.UI.ANALOG.max() return cfg.units == "mph" and 180 or 280 end
+function HAND.UI.ANALOG.under(g)
+  local U, A = HAND.UI, HAND.UI.ANALOG
+  local cx, cy, r, top = A.cx, A.cy, A.r, A.max()
+  U.disc(g, cx, cy, r + 12, 0x4A2A50F0)
+  U.disc(g, cx, cy, r + 7, 0x1C0B26F4)
+  U.ring(g, cx, cy, r + 6, r + 7.5, 0, 360, U.PINK)
+  U.ring(g, cx, cy, r - 7, r - 1, 135 + 270 * (top * 6 / 7) / top, 405, 0xFF2E3BC8)
+  for k = 0, top, 5 do
+    local a = math.rad(135 + 270 * k / top)
+    local long = k % 20 == 0
+    local L = long and 13 or (k % 10 == 0 and 8 or 4)
+    vh.draw.line(g.X(cx + (r - L) * math.cos(a)), g.Y(cy + (r - L) * math.sin(a)), g.X(cx + r * math.cos(a)),
+      g.Y(cy + r * math.sin(a)), g.H(long and 2.4 or 1.2), k >= top * 6 / 7 and U.RED or U.WHITE)
+    if k % (top >= 200 and 40 or 20) == 0 then
+      vh.draw.text(tostring(k), g.X(cx + (r - 26) * math.cos(a)), g.Y(cy + (r - 26) * math.sin(a) - 7), g.H(13),
+        k >= top * 6 / 7 and U.RED or U.DIM, 1, 1)
+    end
+  end
+  vh.draw.rect(g.X(cx - 22), g.Y(cy + 22), g.W(44), g.H(44), 0x0A0410F0)
+  vh.draw.rect(g.X(cx - 22), g.Y(cy + 22), g.W(44), g.H(1.2), U.PINK)
+  vh.draw.text(cfg.units == "mph" and "MPH" or "KM/H", g.X(cx + 6), g.Y(cy + 70), g.H(12), U.DIM, 0, 1)
+end
+function HAND.UI.ANALOG.lit(g, k)  -- the arc round the dial, lit up to the speed
+  local U, A = HAND.UI, HAND.UI.ANALOG
+  for i = 1, k do
+    U.ring(g, A.cx, A.cy, A.r + 1.5, A.r + 4.5, 135 + 270 * (i - 1) / A.n, 135 + 270 * i / A.n - 0.6,
+      U.segColor(i, A.n), 1)
+  end
+end
+function HAND.UI.ANALOG.live(g, c)
+  local U, A = HAND.UI, HAND.UI.ANALOG
+  local f = clamp(c.speed / A.max(), 0, 1)
+  U.litLayer(g, A, math.floor(f * A.n + 0.5))
+  local a = math.rad(135 + 270 * f)
+  local ca, sa = math.cos(a), math.sin(a)
+  local cx, cy, r = A.cx, A.cy, A.r - 6
+  vh.draw.poly({g.X(cx + r * ca), g.Y(cy + r * sa), g.X(cx - 4 * sa), g.Y(cy + 4 * ca), g.X(cx - 16 * ca),
+    g.Y(cy - 16 * sa), g.X(cx + 4 * sa), g.Y(cy - 4 * ca)}, c.blink and U.WHITE or U.PINK)
+  U.disc(g, cx, cy, 8, 0x4A2A50FF)
+  U.gearAt(g, c, cx, cy + 24, 38)
+  if c.word then U.text(g, c.word, cx, cy - 44, 13, c.wc, 1) end
+  U.number(g, c.speed, cx - 14, cy + 68, 15, U.WHITE)
+end
+
+-- 3: a rev arc, as racing games have: the gear big in the middle, the speed under it
+HAND.UI.ARC = {cx = 206, cy = 86, r = 78, w = 16, top = -24, n = 28}
+function HAND.UI.ARC.under(g)
+  local U, A = HAND.UI, HAND.UI.ARC
+  U.disc(g, A.cx, A.cy, A.r + 18, U.GLASS_A, 180, 360)
+  vh.draw.rect(g.X(A.cx - A.r - 18), g.Y(A.cy), g.W(2 * A.r + 36), g.H(18), U.GLASS_A)
+  U.ring(g, A.cx, A.cy, A.r + 17, A.r + 18.5, 180, 360, U.PINK)
+  for i = 1, A.n do
+    U.ring(g, A.cx, A.cy, A.r - A.w, A.r, 182 + 176 * (i - 1) / A.n, 182 + 176 * i / A.n - 1.6,
+      (U.segColor(i, A.n) & 0xFFFFFF00) | 0x2C, 1)
+  end
+  for k = 0, 8 do
+    local a = math.rad(182 + 176 * k / 8)
+    local rr = A.r - A.w - 11
+    vh.draw.text(tostring(k), g.X(A.cx + rr * math.cos(a)), g.Y(A.cy + rr * math.sin(a) - 7), g.H(12),
+      k >= 7 and U.RED or U.DIM, 1, 1)
+  end
+  vh.draw.text(cfg.units == "mph" and "MPH" or "KM/H", g.X(A.cx + 4), g.Y(A.cy + 1), g.H(12), U.DIM, 0, 1)
+end
+function HAND.UI.ARC.lit(g, k)
+  local U, A = HAND.UI, HAND.UI.ARC
+  for i = 1, math.abs(k) do
+    local col = k < 0 and ((i <= 5 or i > A.n - 5) and U.YELLOW or (i <= 10 or i > A.n - 10) and U.RED or U.WHITE)
+      or U.segColor(i, A.n)
+    U.ring(g, A.cx, A.cy, A.r - A.w, A.r, 182 + 176 * (i - 1) / A.n, 182 + 176 * i / A.n - 1.6, col, 1)
+  end
+end
+function HAND.UI.ARC.live(g, c)
+  local U, A = HAND.UI, HAND.UI.ARC
+  U.litLayer(g, A, c.blink and -A.n or math.floor(c.r * A.n + 0.5))  -- (-n: the shift lights)
+  U.gearAt(g, c, A.cx, A.cy - 64, 58)
+  U.number(g, c.speed, A.cx - 18, A.cy - 4, 20, U.WHITE)
+  if c.word then U.text(g, c.word, A.cx, A.cy + 14, 11, c.wc, 1) end
+end
+
+-- 4: minimal: the gear big, a thin rev line under it, the speed
+HAND.UI.MINIMAL = {top = -40}
+function HAND.UI.MINIMAL.under(g)
+  local U = HAND.UI
+  vh.draw.rect(g.X(176), g.Y(69), g.W(124), g.H(6), 0xFFFFFF2E)
+  vh.draw.rect(g.X(176 + 124 * RED), g.Y(66), g.W(2), g.H(12), U.RED)
+  vh.draw.text(cfg.units == "mph" and "MPH" or "KM/H", g.X(300), g.Y(84), g.H(13), U.DIM, 2, 1)
+end
+function HAND.UI.MINIMAL.live(g, c)
+  local U = HAND.UI
+  local w = 124 * c.r
+  if w > 0 then
+    if c.blink then vh.draw.rect(g.X(176), g.Y(69), g.W(124), g.H(6), U.WHITE)
+    elseif HAS.gradient then vh.draw.gradient(g.X(176), g.Y(69), g.W(w), g.H(6), U.VIOLET,
+      c.r >= RED and U.RED or U.PINK, true)
+    else vh.draw.rect(g.X(176), g.Y(69), g.W(w), g.H(6), U.PINK) end
+  end
+  U.gearAt(g, c, 232, -38, 96)
+  if not S.reversing then vh.draw.text("/" .. S.n, g.X(270), g.Y(-16), g.H(18), U.DIM, 0, 1) end
+  U.number(g, c.speed, 220, 80, 22, U.WHITE)
+  if c.word then U.text(g, c.word, 300, 48, 14, c.wc, 2) end
+end
+
+-- 5: a retro LCD: amber, a bar graph of the revs, the gear and the speed in it
+HAND.UI.LCD = {top = -6, n = 30, AMB = 0xFFB000FF}
+function HAND.UI.LCD.under(g)
+  local L = HAND.UI.LCD
+  vh.draw.rect(g.X(0), g.Y(-6), g.W(300), g.H(110), 0x4A2A50F0)
+  if HAS.gradient then
+    vh.draw.gradient(g.X(4), g.Y(-2), g.W(292), g.H(102), 0x2A1A06F4, 0x120B03F4, true, g.H(6))
+  else
+    vh.draw.rect(g.X(4), g.Y(-2), g.W(292), g.H(102), 0x1A1206F4)
+  end
+  for i = 1, L.n do
+    local h = 6 + i * 0.9
+    vh.draw.rect(g.X(10 + (i - 1) * 9.3), g.Y(36 - h), g.W(7), g.H(h), i > L.n * RED and 0xFF2E3B22 or 0xFFB00022)
+  end
+  vh.draw.rect(g.X(10), g.Y(42), g.W(278), g.H(1), 0xFFB0004C)
+  vh.draw.text("GEAR", g.X(60), g.Y(50), g.H(12), 0xFFB000B0, 0, 1)
+  vh.draw.text(cfg.units == "mph" and "MPH" or "KM/H", g.X(288), g.Y(86), g.H(12), 0xFFB000B0, 2, 1)
+end
+function HAND.UI.LCD.lit(g, k)
+  local U, L = HAND.UI, HAND.UI.LCD
+  for i = 1, math.abs(k) do
+    local h = 6 + i * 0.9
+    local col = k < 0 and U.WHITE or (i > L.n * RED and U.RED or L.AMB)
+    vh.draw.rect(g.X(10 + (i - 1) * 9.3), g.Y(36 - h), g.W(7), g.H(h), col)
+  end
+end
+function HAND.UI.LCD.live(g, c)
+  local U, L = HAND.UI, HAND.UI.LCD
+  U.litLayer(g, L, c.blink and -L.n or math.floor(c.r * L.n + 0.5))
+  local gc = c.gc == U.SUN and L.AMB or c.gc
+  U.text(g, c.gear, 32, 44 - c.pop * 2, 54 + c.pop * 3, gc, 1)
+  U.number(g, c.speed, 226, 48, 36, L.AMB)
+  if c.word then U.text(g, c.word, 60, 74, 13, c.wc == U.WHITE and L.AMB or c.wc, 0) end
+end
+
+-- 6: a rally bar: the revs up a tall bar, five shift lights over it, the gear and the speed beside
+HAND.UI.RALLY = {top = -156, n = 22}
+function HAND.UI.RALLY.seg(g, i, col)
+  local y = 92 - (i - 1) * 10.4
+  vh.draw.poly({g.X(212), g.Y(y), g.X(236), g.Y(y - 3), g.X(236), g.Y(y + 4), g.X(212), g.Y(y + 7)}, col)
+end
+function HAND.UI.RALLY.under(g)
+  local U, R = HAND.UI, HAND.UI.RALLY
+  U.glass(g, -156, 260, 200, 100)
+  for i = 1, R.n do R.seg(g, i, (U.segColor(i, R.n) & 0xFFFFFF00) | 0x2C) end
+  local lights = {U.YELLOW, U.RED, U.WHITE, U.RED, U.YELLOW}
+  for k = 0, 4 do U.disc(g, 220 + k * 16, -140, 5, lights[k + 1] & 0xFFFFFF3C) end
+  vh.draw.rect(g.X(246), g.Y(-20), g.W(46), g.H(1), U.PINK)
+  vh.draw.text(cfg.units == "mph" and "MPH" or "KM/H", g.X(270), g.Y(72), g.H(12), U.DIM, 1, 1)
+end
+function HAND.UI.RALLY.lit(g, k)
+  local U, R = HAND.UI, HAND.UI.RALLY
+  if k < 0 then  -- the shift lights, and the bar white
+    for k2 = 0, 4 do U.disc(g, 220 + k2 * 16, -140, 5, ({U.YELLOW, U.RED, U.WHITE, U.RED, U.YELLOW})[k2 + 1]) end
+  end
+  for i = 1, math.abs(k) do R.seg(g, i, k < 0 and U.WHITE or U.segColor(i, R.n)) end
+end
+function HAND.UI.RALLY.live(g, c)
+  local U, R = HAND.UI, HAND.UI.RALLY
+  U.litLayer(g, R, c.blink and -R.n or math.floor(c.r * R.n + 0.5))
+  U.gearAt(g, c, 270, -112, 66)
+  if not S.reversing then U.text(g, "/" .. S.n, 270, -44, 14, U.DIM, 1) end
+  U.number(g, c.speed, 270, 36, 26, U.WHITE)
+  if c.word then U.text(g, c.word, 270, 4, 11, c.wc, 1) end
+end
+
+HAND.UI.BY = {[2] = HAND.UI.ANALOG, [3] = HAND.UI.ARC, [4] = HAND.UI.MINIMAL, [5] = HAND.UI.LCD, [6] = HAND.UI.RALLY}
+function HAND.UI.top()  -- where the indicator showing starts (panel units), for the score box over it
+  local st = HAND.UI.BY[cfg.hud_style]
+  return st and st.top or 0
+end
+
+local function hud(now)
+  if not HAS.draw then return end
+  local g, U = panelGeometry(), HAND.UI
+  local st = U.BY[cfg.hud_style]
+  if not st then return U.sunset(now, g) end
+  g.sig = g.sig .. " style " .. cfg.hud_style
+  if HAS.layers then
+    if g.sig ~= P.sig then
+      P.under = vh.layer_begin(P.under) st.under(g) vh.layer_end()
+      P.sig = g.sig
+    end
+    vh.draw.layer(P.under, 0, 0)
+  else
+    st.under(g)
+  end
+  st.live(g, U.common(now))
+end
+
 -- ---- the drift score -----------------------------------------------------------------------------------------------
 -- While the car slides (drift mode only), points run up in a chain. The slide's side changing and time spent in the
 -- chain raise a multiplier. When the slide ends the chain waits a moment for the next one; if none comes it is banked.
@@ -2124,7 +2420,7 @@ end
 
 -- The box sits above the gear panel, or below it when there is no room above.
 local function drawScore(sc, g)
-  local top = -52
+  local top = math.min(0, cfg.hud and HAND.UI.top() or 0) - 52
   if g.Y(top) < 0 then top = 112 end
   local U = HAND.UI
   local function box() U.glass(g, top, 44) end
@@ -3134,7 +3430,16 @@ local function menu()
       end
     end
     -- (no line here: its row is the spawn point's, the menu being full)
-    checkbox("hud", "Gear panel")
+    -- the gear panel: off, or one of the six indicators (one row: his pick of all six, Dec 21 7:27 PM)
+    do
+      local was = cfg.hud and cfg.hud_style or 0
+      local pick = vh.ui.slider("Gear panel: " .. (HAND.UI.STYLES[was] or "off"), was, 0, #HAND.UI.STYLES, 1)
+      pick = math.floor(pick + 0.5)
+      if pick ~= was then
+        keep("hud", pick > 0)
+        if pick > 0 then keep("hud_style", pick) end
+      end
+    end
     checkbox("drift_score", "Drift score")
     if cfg.spawn_point then checkbox("spawn_fix", "Fix car on respawn (L1 + up)") end
     if vh.ui.button("Reset to config.lua") then
