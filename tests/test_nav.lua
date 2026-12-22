@@ -5,7 +5,7 @@ local CLUTCH = H.with({drift_cam = true, clutch = true})
 local L1, R1, R3, UPDOWN = 1 << 9, 1 << 10, 1 << 8, (1 << 11) | (1 << 12)
 
 local function letGo()
-  for _, b in ipairs({"down", "up", "lb", "rb", "rs"}) do fake.pad_state[b] = false end
+  for _, b in ipairs({"down", "up", "left", "right", "lb", "rb", "rs"}) do fake.pad_state[b] = false end
   fake.pad_state.rx = 0
 end
 
@@ -140,5 +140,82 @@ test("shift buttons set on R1 and L1 don't shift while the arrow is held, and do
   fake.pad_state.rb = false
   w.step(30, 1)
   ok(w.gear() ~= g, "and R1 shifts: " .. tostring(w.gear()))
+  letGo()
+end)
+
+test("the left or the right arrow held: no look from the stick or R3 either, and L1 is the game's; let go, they look",
+  function()
+  -- (his word, Dec 22, 2:12 AM: "when the left arrow is being held down, and the right arrow being held down, none
+  -- of the camera view switches should work. The same as like the bottom one.")
+  for _, arrow in ipairs({"left", "right"}) do
+    fake.reset()
+    local w = H.sim({config = CLUTCH})
+    fake.enter(w.car)
+    w.step(60 * 2, 1)
+    local function off() return ((w.st.yawOf() - 90) + 180) % 360 - 180 end
+    local cuts = w.st.cuts or 0
+    fake.pad_state[arrow] = true
+    w.step(2, 1)
+    eq(w.st.hide & (L1 | R1 | R3), 0, arrow .. ": L1, R1 and R3 are the game's")
+    fake.pad_state.lb = true
+    w.step(10, 0)
+    eq(w.st.hide & L1, 0, arrow .. ", then L1: the game's")
+    ok(not w.label("CLUTCH"), arrow .. ", then L1: no clutch")
+    fake.pad_state.lb = false
+    for _, x in ipairs({1, -1}) do
+      fake.pad_state.rx = x
+      w.step(20, 1)
+      ok(math.abs(off()) < 3, arrow .. ", the stick at " .. x .. ": still behind the car: " .. off())
+    end
+    fake.pad_state.rx = 0
+    fake.pad_state.rs = true
+    w.step(20, 1)
+    ok(math.abs(off()) < 3, arrow .. ", R3: still behind the car: " .. off())
+    eq(w.st.cuts or 0, cuts, arrow .. ": no cut")
+    eq(w.st.renderOffs, 0, arrow .. ": the drift camera never off")
+    fake.pad_state[arrow] = false
+    w.step(3, 1)
+    ok(math.abs(off()) > 175, arrow .. " let go with R3 held: looking behind: " .. off())
+    letGo()
+  end
+end)
+
+test("R1 with the right arrow still opens the mod's menu, and the arrows work it", function()
+  local w = H.sim({config = CAM})
+  fake.enter(w.car)
+  w.step(60, 1)
+  fake.pad_state.right = true
+  w.step(3, 1)
+  fake.pad_state.rb = true
+  w.step(40, 1)
+  fake.pad_state.right, fake.pad_state.rb = false, false
+  w.step(3, 1)
+  ok(w.label("Close (F12)") or w.has("Close ("), "the menu is open")
+  letGo()
+end)
+
+test("the clutch held first stays the clutch through an arrow (no clutch let out by a tap), the looks are blocked",
+  function()
+  local w = H.sim({config = CLUTCH})
+  fake.enter(w.car)
+  w.step(60 * 2, 1)
+  local function off() return ((w.st.yawOf() - 90) + 180) % 360 - 180 end
+  fake.pad_state.lb = true
+  w.step(20, 0)
+  ok(w.label("CLUTCH"), "the clutch is in")
+  for _, arrow in ipairs({"left", "right"}) do
+    fake.pad_state[arrow] = true
+    for i = 1, 20 do
+      w.step(1, 0)
+      if w.st.hide & L1 == 0 or not w.label("CLUTCH") then error(arrow .. ", frame " .. i .. ": the clutch let out") end
+    end
+    fake.pad_state.rs = true
+    w.step(5, 0)
+    ok(math.abs(off()) < 3, arrow .. ": R3 looks nowhere: " .. off())
+    fake.pad_state.rs = false
+    fake.pad_state[arrow] = false
+    w.step(5, 0)
+    ok(w.label("CLUTCH"), arrow .. " let go: still the clutch")
+  end
   letGo()
 end)

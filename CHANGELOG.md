@@ -20,7 +20,8 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
 - The game's Quick Navigation (the D-pad's down arrow held) works with the mod on: while the arrow is held the right
   stick and R3 cut to no look, L1 is no clutch and sets no spawn point, and L1, R1 and R3 are never kept from the
   game. (L1 pressed after the arrow used to take the arrows from the game, which closed Quick Navigation, and a second
-  later set a spawn point.) For the spawn point press L1 first, then the arrow, as before.
+  later set a spawn point.) For the spawn point press L1 first, then the arrow, as before. The left and the right
+  arrow held block the looks in the same way.
 - Circle and Square (the shift buttons) are kept from the game for as long as you drive: standing still and with the
   engine stalled too. They were the game's again after a second at a standstill, so a stalled car did the game's
   things as you shifted down to start it. The phone, the menus, the pause menu and a shop or garage still get them.

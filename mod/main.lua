@@ -1326,7 +1326,7 @@ local function camTick(car, pos, fv, dt, pad, now)
   -- 1:08 AM): "the side views are like too slow and too choppy ... can we just make like a right or a left with no
   -- gradual transition? ... The same way that it's like a backwards where you just click and it's back." Pushed
   -- past HAND.SIDE_IN it looks to that side, back under HAND.SIDE_OUT (so a stick held near the line doesn't flicker).
-  local sx = pad and not S.nav and pad.rx or 0  -- (in Quick Navigation the stick is the game's: HAND.navTick)
+  local sx = pad and not S.navLook and pad.rx or 0  -- (an arrow held: the stick is the game's, HAND.navTick)
   if math.abs(sx) >= HAND.SIDE_IN then
     S.side = sx > 0 and -1 or 1  -- (stick left shows the left side: his word, 1:12 AM, "left go left, right go right")
   elseif math.abs(sx) < HAND.SIDE_OUT then
@@ -1379,8 +1379,8 @@ local function camTick(car, pos, fv, dt, pad, now)
     else
       S.backSince = nil
     end
-    -- (not the menu's R3, nor Quick Navigation's: HAND.navTick)
-    local behind = (pad and pad.rs == true and not S.comboSince and not S.nav or false) ~= (S.autoBack == true)
+    -- (not the menu's R3, nor with an arrow held: HAND.navTick)
+    local behind = (pad and pad.rs == true and not S.comboSince and not S.navLook or false) ~= (S.autoBack == true)
     -- where a held look points, from the nose: behind wins over a side
     local snap = behind and math.pi or (S.side or 0) ~= 0 and S.side * HAND.SIDE or nil
     local cut = snap ~= S.snap or S.spawnCut == true
@@ -3496,12 +3496,22 @@ HAND.SPAWN_HIDE = (1 << SDL_BUTTON.up) | (1 << SDL_BUTTON.down)
 -- then the arrow, as ever), otherwise the game's until it is let go.
 HAND.NAV_KEYS = {lb = true, rb = true, rs = true}
 HAND.NAV_FREE = (1 << SDL_BUTTON.lb) | (1 << SDL_BUTTON.rb) | (1 << SDL_BUTTON.rs)
+-- The left and the right arrow held block the looks as well (his word, 2:12 AM: "when the left arrow is being held
+-- down, and the right arrow being held down, none of the camera view switches should work. The same as like the
+-- bottom one"), and L1, R1 and R3 are the game's with them as with the down arrow. Whose L1 is is settled as the
+-- first of the arrows goes down: held already, it stays the mod's (the clutch isn't let out by a tap on an arrow;
+-- with the down arrow it is the spawn point), and then only the looks are blocked, by the left and right arrows.
+-- (The mod's menu still opens by its combo, R1 and an arrow.)
 function HAND.navTick(pad)
-  if not (pad and pad.down == true) then
-    S.nav = nil
-  elseif S.nav == nil then
-    S.nav = pad.lb ~= true
+  local down = pad ~= nil and pad.down == true
+  local side = pad ~= nil and (pad.left == true or pad.right == true)
+  if not (down or side) then
+    S.navFree = nil
+  elseif S.navFree == nil then
+    S.navFree = pad.lb ~= true
   end
+  S.nav = S.navFree == true or nil  -- L1, R1 and R3 are the game's: no clutch, spawn point or shift, never hidden
+  S.navLook = S.nav or side or nil  -- no look from the stick or R3
 end
 function HAND.navKey(button) return S.nav == true and HAND.NAV_KEYS[button] == true end
 function HAND.spawnHeld(pad)

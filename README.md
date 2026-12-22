@@ -114,8 +114,9 @@ Vice Shift: ViceShift.asi 1.4.0 is there, the shift buttons are kept from the ga
 | L1, then D-pad down, held a second | | Set a spawn point where the car is |
 | L1 + D-pad up held half a second | | Back to the spawn point, at the speed and gear it had (repaired with *Fix car on respawn*) |
 
-While the D-pad's down arrow is held (the game's Quick Navigation) the right stick, L1, R1 and R3 are the game's:
-no look, no clutch, no spawn point, and they aren't kept from the game. For the spawn point press L1 first.
+While the D-pad's down, left or right arrow is held (the game's Quick Navigation and its other held menus) the
+right stick, L1, R1 and R3 are the game's: no look, no clutch, no spawn point, and they aren't kept from the game.
+L1 held before the arrow stays the mod's: the clutch, and with the down arrow the spawn point.
 
 A look flips the view and changes no camera; backing up, hold R3 to see where you're going. Holding L1 for the game's wheel stands the drift camera aside (unless L1 is your clutch). All of these can be changed in `config.lua`. The headlights stay on your runner's own key (H under VODKA).
 
