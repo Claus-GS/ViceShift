@@ -141,6 +141,19 @@ function DEV.frame()
     "the rest %.1f ms (%d words)", which, P.frames / P.ms * 1000, P.ms / P.frames, q(0.5), q(0.95), q(0.99), q(1),
     P.long, P.ticks, P.frames, avg or 0, most or 0, P.speed / P.ticks * 3.6, S.gear or 0, mean(P.word),
     mean(P.after), mean(P.rest), P.word.n))
+  -- where the mod's own time went (HAND.lap in main.lua sums each part): the shares, the largest first
+  local L = HAND.LAPS
+  if L and L.sum then
+    local names, all = {}, 0
+    for k, v in pairs(L.sum) do names[#names + 1] = k all = all + v end
+    if all > 0 then
+      table.sort(names, function(a, b) return L.sum[a] > L.sum[b] end)
+      for i, k in ipairs(names) do names[i] = string.format("%s %.0f %%", k, L.sum[k] / all * 100) end
+      vh.log(string.format("Vice Shift dev: perf, the mod's time by part (%.0f ms clocked in %d frames): %s",
+        all * 1000, P.ticks, table.concat(names, ", ")))
+    end
+    L.sum = {}
+  end
   P = fresh()
 end
 -- <<< dev

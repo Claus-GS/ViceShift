@@ -21,6 +21,7 @@
 --                                       until then vh.vehicle_plate_set works. A plate nobody set reads fake.plate
 --                                       ("FAKE  01"), and a car from fake.vehicle has its plate drawn already
 --   fake.natives[name] = function(...)  your own answer for a native (the built-in ones are listed below)
+--   fake.reads                          how often the mod asked since fake.reset: {pad =, phone =, game_time =, screen =}
 --   fake.draws                          what vh.draw drew in the last frame: {kind = "rect", x =, y =, ...} each
 --   fake.textures[name]                 the id vh.texture gave a picture file (one in fake.files or the mod's folder)
 --   fake.key("W", true)                 a key goes down (false: up), seen by vh.key_down now and by vh.key_pressed and
@@ -400,7 +401,10 @@ local function api()
   -- vh.phone: fake.phone_open = true makes the phone open; the layer that is its screen is fake.phone_layer (what it drew is in
   -- fake.layers[fake.phone_layer])
   vh.phone = {}
-  function vh.phone.is_open() return fake.phone_open == true end
+  function vh.phone.is_open()
+    fake.reads.phone = fake.reads.phone + 1
+    return fake.phone_open == true
+  end
   function vh.phone.show(layer)
     if math.type(layer) ~= "integer" then fail("vh.phone.show: a layer number from vh.layer_begin") end
     if not fake.layers[layer] then return nil, "that isn't one of this mod's layers (vh.layer_begin makes one)" end
@@ -515,6 +519,7 @@ local function api()
   function vh.on_key(f) fake.keyFns[#fake.keyFns + 1] = fn(f) end
   local BUTTONS = {"a", "b", "x", "y", "lb", "rb", "up", "down", "left", "right", "start", "back", "ls", "rs"}
   function vh.pad()
+    fake.reads.pad = fake.reads.pad + 1
     if not fake.pad_state then return nil end
     local p = {lx = 0, ly = 0, rx = 0, ry = 0, lt = 0, rt = 0, buttons = 0}
     for _, b in ipairs(BUTTONS) do p[b] = false end
@@ -571,7 +576,10 @@ local function api()
     if main or not fake.threads[co] then fail("vh.wait works only inside a function vh.after or vh.every runs") end
     coroutine.yield(ms)
   end
-  function vh.game_time() return fake.game_time end
+  function vh.game_time()
+    fake.reads.game_time = fake.reads.game_time + 1
+    return fake.game_time
+  end
   -- vh.json: the same rules as ViceHook's (lists 1..n, objects with string keys, 64 deep at most).
   local function encode(v, depth, out)
     local t = type(v)
@@ -1007,7 +1015,10 @@ local function api()
     fake.pictures[texture - 999] = {w = w, h = h, bytes = bytes:sub(1, w * h * 4)}
     return texture
   end
-  function vh.screen() return fake.screen[1], fake.screen[2] end
+  function vh.screen()
+    fake.reads.screen = fake.reads.screen + 1
+    return fake.screen[1], fake.screen[2]
+  end
   -- fake.game_text[hash]: the game's own texts for labels; what a mod sets goes in fake.text_set
   local function labelKey(l) return math.type(l) == "integer" and l or vh.joaat(l) end
   function vh.text_label(l, text)
@@ -1464,6 +1475,7 @@ function fake.reset()
   fake.files, fake.models, fake.refuse, fake.part_ids = {}, {}, {}, setmetatable({}, {__index = function(_, id)
     return id > 0 end})
   fake.natives, fake.version, fake.now, fake.frame_ms, fake.dir = {}, "0.9.0", 0, 16, nil
+  fake.reads = {pad = 0, phone = 0, game_time = 0, screen = 0}
   fake.textures = {}
   fake.part_slot, fake.parts_full, fake.collision, fake.session = {}, true, true, 0
   fake.restart(true)

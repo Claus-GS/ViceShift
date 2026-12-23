@@ -2,6 +2,10 @@
 
 ## Next (not released)
 
+- **Lighter on slow PCs.** The first seconds in a car no longer freeze for about half a second (and the mod loader
+  no longer warns "takes 15 ms a frame" there): the loader's one-time set-up for the phone now runs while the game
+  loads. Each frame asks the loader for the pad, the phone, the game's clock and the screen's size once instead of
+  two to four times.
 - **More on the In-car view page.** Lean in corners, head tilt, braking and power, bumps (each from 0 to 200 % of
   NeckFX's own), and seat height and seat forward to move the head off the roof or the driver. The view now starts
   straight ahead when the in-car view comes on, wherever the game's camera looked before.

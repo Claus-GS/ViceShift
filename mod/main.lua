@@ -1529,10 +1529,10 @@ function HAND.insideTick(now)
   -- the head doesn't turn with the phone out, or while the player aims (the game may call a weapon merely held at the
   -- wheel "aimed": with a pad, it is aimed only with L1 or R1 held, and L1 may be the clutch)
   local look = 1
-  if HAS.phone and vh.phone.is_open() then
+  if HAND.phoneOpen() then
     look = 0
   else
-    local pad = HAS.pad and vh.pad() or nil
+    local pad = HAS.pad and HAND.pad() or nil
     if not pad or pad.rb == true or (pad.lb == true and not (cfg.clutch and cfg.pad_clutch == "lb")) then
       local player = try("PLAYER::GET_PLAYER_INDEX")
       if player and try("PLAYER::IS_PLAYER_FREE_AIMING", player) == true then look = 0 end
@@ -1572,7 +1572,7 @@ local function camTick(car, pos, fv, dt, pad, now)
   local wheel = pad and pad.lb == true and not (cfg.clutch and cfg.pad_clutch == "lb") and not HAND.spawnHeld(pad)
                 and not S.nav  -- (in the game's Quick Navigation L1 is no wheel: HAND.navTick)
   if wheel then S.wheelSince = S.wheelSince or now else S.wheelSince = nil end
-  local phone = HAS.phone and vh.phone.is_open()
+  local phone = HAND.phoneOpen()
   if phone or (S.wheelSince and now - S.wheelSince >= 150) then
     if S.cam or S.prop or S.ring then
       camOff()
@@ -2250,7 +2250,7 @@ local POP_MS = 160  -- after a shift the gear's number swells a little and settl
 local function panelGeometry()
   local sw, sh = 1920, 1080
   if HAS.screen then
-    local w, h = vh.screen()
+    local w, h = HAND.screen()
     if w and h and h > 0 then sw, sh = w, h end
   end
   local g = P.geo
@@ -3302,7 +3302,7 @@ function HAND.keyDial(now, g)
   -- the left stick: a ring with L in it, the cap leaning the way the stick does
   local lx, ly = 0, 0
   if not green and HAS.pad then
-    local pad = vh.pad()
+    local pad = HAND.pad()
     lx, ly = pad and tonumber(pad.lx) or 0, pad and tonumber(pad.ly) or 0
   end
   local sx, sy = cx + g.W(6 * lx), cy - g.H(6 * ly)
@@ -3425,7 +3425,7 @@ function HAND.assists(now, dt, car, pad, speed, throttle, brake, busy, dead, clu
 end
 
 local function gearbox(now, dt, car, pad, speed)
-  local busy = S.viceMenu or S.menuOpen or (HAS.phone and vh.phone.is_open()) or S.aside ~= nil
+  local busy = S.viceMenu or S.menuOpen or HAND.phoneOpen() or S.aside ~= nil
   local up = pad and cfg.pad_up ~= "" and pad[cfg.pad_up] == true and not HAND.navKey(cfg.pad_up) or false
   local down = pad and cfg.pad_down ~= "" and pad[cfg.pad_down] == true and not HAND.navKey(cfg.pad_down) or false
   local clutch = clutchHeld(pad, busy)
@@ -3721,7 +3721,7 @@ end
 -- The game's clock stops while it is paused (the pause menu, the map). Trusted once it has been seen to move.
 local function pausedNow(now)
   if not HAS.game_time then return false end
-  local gt = vh.game_time()
+  local gt = HAND.gameTime()
   if type(gt) ~= "number" then return false end
   if gt ~= S.gameTime then
     if S.gameTime then S.gameTimeMoves = math.min(S.gameTimeMoves + 1, 10) end
@@ -3922,7 +3922,7 @@ function HAND.spawnHeld(pad)
   return cfg.spawn_point and pad ~= nil and pad.lb == true and (pad.up == true or pad.down == true) and not S.nav
 end
 function HAND.spawnTick(car, now)
-  local pad = HAS.pad and not S.menuOpen and vh.pad() or nil
+  local pad = HAS.pad and not S.menuOpen and HAND.pad() or nil
   HAND.navTick(pad)
   local held = HAND.spawnHeld(pad) and (pad.down and "set" or "go") or nil
   S.spawnArm = cfg.spawn_point and pad ~= nil and pad.lb == true and not S.nav
@@ -4109,7 +4109,7 @@ local function tick(now, dt)
   S.frames = S.frames + 1
   if S.frames % 10 == 1 then S.faded = try("CAM::IS_SCREEN_FADED_OUT") == true end
 
-  local pad = HAS.pad and vh.pad() or nil
+  local pad = HAS.pad and HAND.pad() or nil
   standAside(now, car, speed, pad)
   gradeTick(pos, dt)
   HAND.IN.want = cfg.cam_inside and S.ready and S.camOk and not S.twoWheels and not S.aside
@@ -4467,7 +4467,7 @@ function HAND.shy(now)
   local gap = S.frameAt and now - S.frameAt or 0
   S.frameAt = now
   local down
-  local pad = HAS.pad and vh.pad() or nil
+  local pad = HAS.pad and HAND.pad() or nil
   if pad then
     for _, b in ipairs(Y.BUTTONS) do
       if pad[b[1]] == true then down = b[2] break end
@@ -4555,7 +4555,7 @@ local PAD_MENU_MS = 500
 HAND.MENU_WORKS = {up = true, down = true, left = true, right = true, a = true, b = true}
 local function padMenu(now)
   local combo = cfg.menu_combo
-  local pad = combo and HAS.pad and not S.paused and vh.pad() or nil
+  local pad = combo and HAS.pad and not S.paused and HAND.pad() or nil
   local all, works = pad ~= nil, false
   if pad then
     for _, b in ipairs(combo) do
@@ -4613,13 +4613,47 @@ end
 -- loading hitch) takes vh.ticks()'s and isn't judged by. A frame that vh.ticks() says took far longer or shorter
 -- than the source does is taken from vh.ticks() too. Returns the tick's length in seconds; S.frameMs is the usual
 -- single frame's length (frames far from it count for little: one long frame isn't a trend).
+-- ---- one question a frame ------------------------------------------------------------------------------------------
+-- Several parts of a frame ask ViceHook the same thing: the pad four times, the phone, the game's clock and the
+-- screen's size twice each. Every call costs, and most on a slow PC (his word, Dec 23: "how can we lower that to the
+-- least for lower specs"), so within a frame each is asked once. Outside a frame (a key, a timer) it is asked afresh.
+HAND.F = {on = false}
+function HAND.pad()
+  local F = HAND.F
+  if not F.on then return vh.pad() end
+  if F.pad == nil then F.pad = vh.pad() or false end
+  return F.pad or nil
+end
+function HAND.phoneOpen()
+  if not HAS.phone then return false end
+  local F = HAND.F
+  if not F.on then return vh.phone.is_open() == true end
+  if F.phone == nil then F.phone = vh.phone.is_open() == true end
+  return F.phone
+end
+function HAND.gameTime()
+  local F = HAND.F
+  if not F.on then return vh.game_time() end
+  if not F.gtAsked then F.gtAsked, F.gt = true, vh.game_time() end
+  return F.gt
+end
+function HAND.screen()
+  local F = HAND.F
+  if not F.on then return vh.screen() end
+  if not F.swAsked then
+    F.swAsked = true
+    F.sw, F.sh = vh.screen()
+  end
+  return F.sw, F.sh
+end
+
 local CLOCK_BY = {"the game's frame time", "the game's timer", "ViceHook's clock"}
 local function frameClock(now)
   local step = S.lastNow and now - S.lastNow or 1000 / 60
   S.lastNow = now
   local ft = try("MISC::GET_FRAME_TIME")
   ft = type(ft) == "number" and ft == ft and ft * 1000 or nil
-  local gt = HAS.game_time and vh.game_time() or nil
+  local gt = HAS.game_time and HAND.gameTime() or nil
   local gms = type(gt) == "number" and type(S.lastGt) == "number" and gt - S.lastGt or nil
   S.lastGt, S.frameTime, S.gameMs = gt, ft, gms
   -- Slow motion (a crash): the game's time, its frame time and its timer, goes on at a share of the real time, and
@@ -4745,7 +4779,7 @@ end
 -- >>> dev (where a slow frame of the mod's went. His words, Dec 22: 4:00 AM "why is it 10 milliseconds now though?",
 -- 10:32 AM "it seems to have more of a performance impact than before". The frame-rate meter says how long the mod
 -- took, not on what: on a frame it took LAP_MS or longer, the log gets the share of each part, the first 40 times)
-HAND.LAPS, HAND.LAP_MS = {n = 0, said = 0}, 4
+HAND.LAPS, HAND.LAP_MS = {n = 0, said = 0, sum = {}}, 4
 function HAND.lap(name)
   local L = HAND.LAPS
   if L.clock == nil then L.clock = type(os) == "table" and type(os.clock) == "function" and os.clock or false end
@@ -4753,8 +4787,12 @@ function HAND.lap(name)
   local c = L.clock()
   if not name then L.n, L.t0, L.at = 0, c, c return end
   if not L.t0 then return end
+  local took = c - L.at
   L.n = L.n + 1
-  L[L.n * 2 - 1], L[L.n * 2], L.at = name, c - L.at, c
+  L[L.n * 2 - 1], L[L.n * 2], L.at = name, took, c
+  -- (and summed for the meter's line every ten seconds: os.clock moves in whole milliseconds here, far longer than a
+  -- part takes, but over some five hundred frames the ticks fall on each part as often as its share of the time)
+  L.sum[name] = (L.sum[name] or 0) + took
 end
 function HAND.lapSay()
   local L = HAND.LAPS
@@ -4778,15 +4816,23 @@ end
 vh.on_frame(function()
   if S.failed then return end
   local now = vh.ticks()
+  local F = HAND.F
+  F.on, F.pad, F.phone, F.gtAsked, F.swAsked = true, nil, nil, false, false
+  -- >>> dev
+  HAND.lap(false)
+  -- <<< dev
   local dt = frameClock(now)
   S.sentThisFrame, S.drew = false, false
   -- >>> dev
-  HAND.lap(false)
+  HAND.lap("the frame clock")
   -- <<< dev
   local ok, err = pcall(HAND.shy, now)
   S.shy = ok and err == true
   if S.shy then HAND.menuShut() end
   if ok then ok, err = pcall(padMenu, now) end
+  -- >>> dev
+  HAND.lap("the pause check and the menu's buttons")
+  -- <<< dev
   if ok then ok, err = pcall(tick, now, dt) end
   if ok then ok, err = pcall(HAND.insideTick, now) end
   if ok and (S.paused or S.shy) then HAND.menuShut() end
@@ -4815,6 +4861,7 @@ vh.on_frame(function()
     vh.log(TAG .. ": stopped after an error: " .. tostring(err))
     vh.notify(TAG .. " stopped after an error (see ViceHook.log). Save config.lua to start it again.")
   end
+  F.on = false
 end)
 
 -- ---- keys, events --------------------------------------------------------------------------------------------------
@@ -4961,6 +5008,11 @@ end)
 S.leftovers = true
 S.helloAt, S.hellos = vh.ticks(), 0
 vh.emit("viceshift:hello", {})
+-- ViceHook sets its screen hooks up at a mod's first question about the phone, and that takes about half a second
+-- (his log, Dec 23: the first frame in a car took 463 ms, 454 of them in the camera's first look at the phone, and
+-- ViceHook warned "takes 15.6 ms a frame"). Asked here, as the mod loads, it falls in the game's loading and not in
+-- the first seconds of a drive.
+if HAS.phone and cfg.mod_on then pcall(vh.phone.is_open) end
 
 local clutchSaid = ""
 if cfg.clutch then
