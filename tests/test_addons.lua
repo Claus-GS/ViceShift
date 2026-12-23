@@ -706,7 +706,7 @@ test("getting in with a weapon out: it is put away first, and the drift camera s
   local w, gun = armed(H.with({drift_cam = true}))
   fake.natives["WEAPON::SET_CURRENT_PED_WEAPON"] = function(_, hash)
     gun.sets = gun.sets + 1
-    if gun.sets >= 1 and w.st.rendering == nil then gun.before = true end
+    if gun.sets >= 1 and not w.camOn() then gun.before = true end
     gun.held = hash
   end
   w.step(60, 1)
@@ -714,16 +714,16 @@ test("getting in with a weapon out: it is put away first, and the drift camera s
   eq(gun.before, true, "before the drift camera showed")
   ok(w.logged("the drift camera waits until it is put away"), "logged")
   w.step(60, 1)
-  ok(w.st.rendering ~= nil, "then the drift camera shows")
+  ok(w.camOn(), "then the drift camera shows")
 end)
 
 test("a weapon the game keeps out holds the drift camera back for two and a half seconds at most", function()
   local w, gun = armed(H.with({drift_cam = true}))
   fake.natives["WEAPON::SET_CURRENT_PED_WEAPON"] = function() gun.sets = gun.sets + 1 end  -- (the game ignores it)
   w.step(60, 1)
-  eq(w.st.rendering, nil, "after a second: still waiting")
+  ok(not w.camOn(), "after a second: still waiting")
   w.step(60 * 3, 1)
-  ok(w.st.rendering ~= nil, "then the drift camera shows all the same")
+  ok(w.camOn(), "then the drift camera shows all the same")
 end)
 
 test("the mod switched off and on again with a weapon out: it is tried afresh, before the camera starts", function()

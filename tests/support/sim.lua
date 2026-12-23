@@ -63,6 +63,9 @@ end
 H.tops = tops
 H.T = tops(68.6, 6)  -- every car gets the same gears: 6th to 247 km/h
 
+H.PLUGIN = '{"version":2,"build":"1.6.0","hooked":true,"chase":true,"rule":true,"looks":true}'
+H.PLACED = '{"ok":true,"frames":30,"calls":60,"first":false,"lens":true,"far":0}'
+
 function H.sim(opts)
   opts = opts or {}
   fake.frame_ms = 16
@@ -207,21 +210,46 @@ function H.sim(opts)
   end
 
   fake.load(opts.dir or "mod")
-  local hello = opts.pluginJson or '{"version":2,"build":"1.5.0","hooked":true}'
+  -- ViceShift.asi as the release has it: it keeps the shift buttons from the game, and places the drift camera on
+  -- every frame drawn (plugin/ViceShift.cpp; what it does there is plugin/test/hook_test.cpp's to check)
+  local hello = opts.pluginJson or H.PLUGIN
   if st.plugin then fake.event("viceshift:plugin", hello) end
 
-  local seen = 0
+  -- The drift camera, as far as this side goes: the mod's word to the plugin on each of its frames
+  -- ("viceshift:chase"). st.camOn: asked for on the last frame; st.chase: that word's numbers; st.chaseWords: how
+  -- many came. The plugin answers twice a second that it places the view (opts.chased: another answer; false: none).
+  local seen, frames = 0, 0
+  local loaded = #fake.emitted  -- (the hello asked for at this load is answered above)
+  st.chaseWords, st.camOn, st.camStarts, st.camOffs = 0, false, 0, 0
   local function plugin()  -- what the mod sent since the last frame
+    local word, again
     for i = seen + 1, #fake.emitted do
       local e = fake.emitted[i]
       if e.name == "viceshift:state" and st.plugin then
         st.cap = tonumber(e.json:match('"cap":([%d%.e%-]+)')) or 0
         st.hide = tonumber(e.json:match('"hide":(%d+)')) or 0
         st.states = st.states + 1
+      elseif e.name == "viceshift:chase" then
+        word = {}
+        for k, n in e.json:gmatch('"(%w+)":(%-?[%d%.]+e?[%+%-]?%d*)') do word[k] = tonumber(n) end
+        st.chaseWords = st.chaseWords + 1
+      elseif e.name == "viceshift:hello" and st.plugin and i > loaded then
+        again = true  -- (the mod asks who is there, as it does after a reload: the plugin says hello again)
       end
     end
     seen = #fake.emitted
+    if again then fake.event("viceshift:plugin", hello) end
+    local on = word ~= nil and word.on == 1
+    if on and not st.camOn then st.camStarts = st.camStarts + 1 end
+    if st.camOn and not on then st.camOffs = st.camOffs + 1 end
+    st.camOn = on
+    if word then st.chase = word end
+    frames = frames + 1
+    if st.plugin and st.camOn and frames % 30 == 0 and st.chased ~= false then
+      fake.event("viceshift:chased", st.chased or H.PLACED)
+    end
   end
+  st.chased = opts.chased
 
   local w = {car = car, st = st}
   function w.step(n, throttle, brake)
@@ -332,7 +360,11 @@ function H.sim(opts)
     for _, l in ipairs(fake.logs) do if tostring(l):find(pattern, 1, true) then n = n + 1 end end
     return n
   end
-  function w.starts() return w.count("drift camera on") end
+  -- the drift camera: asked of the plugin on the last frame (and no script camera, ever); how often it came
+  function w.camOn() return st.camOn == true and #st.cams == 0 end
+  function w.starts() return st.camStarts end
+  -- where the view looks along, in degrees (90 = up +y): this side's own swing with a held look on top, as said
+  function w.camYaw() return st.camOn and st.chase and math.deg(st.chase.yaw) or nil end
   function w.logged(pattern)
     for _, l in ipairs(fake.logs) do if tostring(l):find(pattern, 1, true) then return true end end
     return false

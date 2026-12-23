@@ -8,36 +8,22 @@
 
 local D = math.rad
 local ROWS = {  -- {HAND key, label, min, max, step, shown in degrees}
-  {"BLEND_MS", "Blend length (ms)", 60, 400, 10},
-  {"BLEND_ARC", "Blend most turn (deg)", 4, 40, 1, true},
-  {"BLEND_FULL", "Full length from (deg/s)", 5, 90, 5, true},
   {"EASE_AIM", "Aim ease (1/s)", 1, 20, 0.5},
-  {"NOSE_LAG", "Nose lag (s)", 0, 0.3, 0.01},
   {"DEAD", "Dead point (deg)", 0, 20, 0.5, true},
   {"DEAD_IN", "Dead point catch-up (s)", 0.1, 2, 0.05},
   {"DEAD_STILL", "Settle before rest (s)", 0.1, 2, 0.05},
-  {"OFF_S", "No-hurry make-up (s)", 0.1, 2, 0.05},
-  {"OFF_MAX", "No-hurry most (deg)", 0, 30, 1, true},
-  {"CUT_REST", "Frames after a look's cut", 1, 6, 1},
-  {"LOOK_RATE", "Stick look speed (deg/s)", 50, 600, 10, true},
+  {"LOOK_S", "Look swing (s)", 0, 1, 0.05},
+  {"BACK_S", "Reverse view swing (s)", 0, 1.5, 0.05},
 }
 
 -- What each row is for, in a few words: shown at the page's foot for the row the cursor is on (HAND.tip).
 local TIPS = {
-  {"Blend length", "How long one camera move takes"},
-  {"Blend most turn", "The most the view turns in one move"},
-  {"Full length from", "Full-length moves once the view turns this fast"},
   {"Aim ease", "How quickly the aim settles. Lower is softer"},
-  {"Nose lag", "Makes up for the turn reading running late"},
   {"Dead point catch-up", "How long the view takes to catch up again"},
   {"Dead point", "The view rests until its aim is this far off"},
   {"Settle before rest", "How long the car must be calm before it rests"},
-  {"No-hurry make-up", "How slowly a small lateness is made up"},
-  {"No-hurry most", "A bigger lateness than this is made up at once"},
-  {"Frames after a look's cut", "Frames a camera rests after a look's cut"},
-  {"Stick look speed", "How fast the right stick turns the view"},
-  {"Look back when reversing", "The view turns behind as you back up"},
-  {"Classic chase cam", "The older two-camera chase cam, as it was"},
+  {"Look swing", "Seconds a look back or to a side takes. 0 cuts"},
+  {"Reverse view swing", "Seconds the view takes to turn when backing up"},
   {"Game's own gearbox", "The car's real gears. Can cost frame rate"},
   {"Back to built-in", "Every value on this page back as built"},
   {"Main menu", "Back to the main page"},
@@ -62,23 +48,11 @@ if type(kept) == "table" then
     if type(v) == "number" and v >= r[3] and v <= r[4] then set(r, v) end
   end
 end
--- The view behind when reversing (HAND.AUTO_BACK). Off in the build: after a crash, backing out could twitch the
--- view. A switch here to try it again: it is kept like the sliders.
-if type(kept) == "table" and kept.AUTO_BACK == true then HAND.AUTO_BACK = true end
--- The classic chase cam: the two blended script cameras, the camera as it was before the plugin placed the game's
--- own on every frame drawn (HAND.one). His word (Dec 23, 2:44 AM): "put the old camera in the developers ... find a
--- name to call for the old camera ... and make the frame by frame the main camera". Off in the build: the main
--- camera is the one worked out frame by frame. Ticked here, the classic one is used: to compare the two, or if the
--- main one misbehaves. Kept like the sliders. (Under a name of its own: the switches of the two builds before,
--- kept as ONE_OFF and FRAME_OFF, aren't carried over, so the main camera is the main one after an update.)
-if type(kept) == "table" and kept.CLASSIC == true and HAND.ONE then HAND.ONE.off = true end
 local function save()
   local t = {}
   for _, r in ipairs(ROWS) do
     if HAND[r[1]] ~= built[r[1]] then t[r[1]] = shown(r) end
   end
-  if HAND.AUTO_BACK == true then t.AUTO_BACK = true end
-  if HAND.ONE and HAND.ONE.off == true then t.CLASSIC = true end
   vh.store.set("dev", t)
 end
 
@@ -142,8 +116,7 @@ function DEV.frame()
     vh.emit("viceshift:meter", {on = 1})
   end
   P.ms, P.frames, P.ticks = P.ms + ms, P.frames + (S.tickFrames or 1), P.ticks + 1
-  local view = S.one and "frame by frame" or ((S.cam or S.ring) and "two cameras") or
-    (HAND.IN.ok and HAND.IN.first and "in-car") or "the game's own"
+  local view = S.one and "frame by frame" or (HAND.IN.ok and HAND.IN.first and "in-car") or "the game's own"
   P.view[view] = (P.view[view] or 0) + 1
   local ft = S.frameTime
   if ft then
@@ -214,44 +187,22 @@ function DEV.page()
       vh.log(string.format("Vice Shift dev: %s %s -> %s", r[1], tostring(was), tostring(shown(r))))
     end
   end
-  local back = vh.ui.checkbox("Look back when reversing", HAND.AUTO_BACK == true)
-  if back ~= (HAND.AUTO_BACK == true) then
-    HAND.AUTO_BACK = back
-    if not back then S.autoBack, S.backSince = false, nil end
-    save()
-    vh.log("Vice Shift dev: the view behind when reversing is " .. (back and "on" or "off"))
-  end
-  if HAND.ONE then
-    local classic = vh.ui.checkbox("Classic chase cam", HAND.ONE.off == true)
-    if classic ~= (HAND.ONE.off == true) then
-      HAND.ONE.off = classic or nil
-      if not classic then HAND.ONE.bad = nil end  -- (the main camera is tried again)
-      save()
-      vh.log("Vice Shift dev: the chase cam is " .. (classic and "the classic one, two blended cameras" or
-        "the main one, worked out frame by frame by the plugin"))
-    end
-  end
   if HAND.nativeGearsRow then HAND.nativeGearsRow() end
   vh.ui.separator()
   local ms = S.frameMs or 0
   vh.ui.label(string.format("Frame %.1f ms (%.0f fps), %d km/h", ms, ms > 0 and 1000 / ms or 0,
     math.floor((S.speed or 0) * 3.6 + 0.5)), 0xE8BFD4FF)
-  -- which chase cam is in use, and why it is the classic one when that wasn't asked for (the plugin in the game's
-  -- memory is the one from before an install until the game is started again)
-  local O, info = HAND.ONE or {}, S.pluginInfo
-  local why = not O.off and cfg.cam_one ~= false and ((info == nil and "the main one needs ViceShift.asi") or
-    (info.rule ~= true and "restart the game for the main one") or
-    (O.bad and "the main one stopped, the log says why")) or nil
-  if S.one or (HAND.oneOk and HAND.oneOk()) then
-    vh.ui.label("Camera: frame by frame (the main one)", 0xE8BFD4FF)
-  elseif why then
-    vh.ui.label("Camera: classic (" .. why .. ")", 0xFFB000FF)
+  -- the drift camera: placed by the plugin on every frame drawn, or why it isn't (HAND.oneWhy)
+  local why = cfg.drift_cam and HAND.oneWhy() or nil
+  if why then
+    vh.ui.label("Drift camera: " .. why, 0xFFB000FF)
   else
-    vh.ui.label(string.format("Camera: classic, %s, last change: %s", S.carFrame and "with the car" or
-      "steady in the world", tostring(S.kindWhy or "none")), 0xE8BFD4FF)
+    local old = S.one and S.pluginInfo and S.pluginInfo.looks ~= true  -- (looks are cuts with that plugin)
+    vh.ui.label("Drift camera: " .. (S.one and "placed on every frame" or (cfg.drift_cam and "waiting" or "off")) ..
+      (old and " (restart the game for the swung looks)" or ""), old and 0xFFB000FF or 0xE8BFD4FF)
   end
   vh.ui.separator()
-  -- the game's own gearbox (its switch is on the menu's main page now): what the plugin says of it
+  -- the game's own gearbox (its switch is the row above the frame's line): what the plugin says of it
   local N = HAND.NATIVE or {}
   if cfg.native_gears then
     vh.ui.label(N.ok and string.format("Game's gearbox: %d gears, the game is in %s", N.count or 0, tostring(N.gear)) or
@@ -259,8 +210,6 @@ function DEV.page()
   end
   if vh.ui.button("Back to built-in") then
     for _, r in ipairs(ROWS) do HAND[r[1]] = built[r[1]] end
-    HAND.AUTO_BACK, S.autoBack, S.backSince = false, false, nil
-    if HAND.ONE then HAND.ONE.off, HAND.ONE.bad = nil, nil end
     vh.store.set("dev", {})
     vh.log("Vice Shift dev: back to the built-in values")
   end

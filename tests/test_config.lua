@@ -10,14 +10,29 @@ test("a config.lua with a mistake falls back to the defaults", function()
 end)
 
 test("unknown settings, wrong types and wrong choices are named and ignored", function()
-  local text = H.with({hud = '"yes"', units = '"knots"', cam_method = '"attach"'})
+  local text = H.with({hud = '"yes"', units = '"knots"'})
   text = text:gsub("return {", "return {\n  gearz = 4,")
   local w = H.sim({config = text})
   w.step(1)
   ok(w.logged("unknown setting gearz"), "unknown")
   ok(w.logged("hud should be a boolean"), "type")
   ok(w.logged("units can't be \"knots\""), "choice")
-  ok(w.logged("cam_method can't be \"attach\""), "an old camera way")
+end)
+
+-- The two-camera chase cam left the mod with 1.6.0 (his word, Dec 23: "get rid of it from the mod and store it"). A
+-- config.lua kept from before still has its settings: they are passed over without a word.
+test("the settings of the chase cam that left the mod are passed over without a word", function()
+  local text = H.with({drift_cam = true})
+  text = text:gsub("return {", 'return {\n  cam_one = false,\n  cam_method = "attach",\n  cam_third = true,\n' ..
+    '  cam_ride_with_car = false,')
+  local w = H.sim({config = text})
+  fake.enter(w.car)
+  w.step(60, 1)
+  for _, k in ipairs({"cam_one", "cam_method", "cam_third", "cam_ride_with_car"}) do
+    ok(not w.logged(k), k .. " isn't named in the log")
+  end
+  ok(not w.logged("unknown setting"), "nothing unknown")
+  ok(w.camOn(), "and the drift camera is the one camera there is")
 end)
 
 test("values out of range are brought into it", function()

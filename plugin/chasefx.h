@@ -1,12 +1,17 @@
 // The chase camera's rule, worked out once per drawn frame: where the view looks from, for ViceShift.asi.
 //
-// This is main.lua's rule for the drift camera, the one the two blended script cameras show, number for number
-// (swingTarget, HAND.dead, the eased aim, the spring, HAND.FAR): behind where the car is going in a slide, resting
-// while the car only swivels, trailing the nose through a turn. Only where it is worked out differs. The mod's
-// script is run on fewer and less even frames than the game draws, and what it works out there has to be carried
-// over the frames in between; here the rule runs on every frame the game draws, from the car's place on that very
-// frame, which is what makes the in-car view (neckfx.h) smooth at every speed. His word (Dec 23, 1:51 AM): "it has to
-// be like the current perfect chase cam by just using the neck effects physics for complete smoothness".
+// This is main.lua's rule for the drift camera, number for number (swingTarget, HAND.dead, the eased aim, the
+// spring, HAND.FAR): behind where the car is going in a slide, resting while the car only swivels, trailing the nose
+// through a turn. Only where it is worked out differs. The mod's script is run on fewer and less even frames than
+// the game draws, and what it works out there would have to be carried over the frames in between; here the rule
+// runs on every frame the game draws, from the car's place on that very frame, which is what makes the in-car view
+// (neckfx.h) smooth at every speed. His word (Dec 23, 1:51 AM): "it has to be like the current perfect chase cam by
+// just using the neck effects physics for complete smoothness".
+//
+// And the player's looks on top of it (Look below): behind, to a side, the view behind while backing up. They were
+// cuts, an angle added at once; his word (Dec 23, 3:35 AM): "make sure there is no more camera switches ... the
+// reverse camera is still a switch ... make sure they aren't switches, and it is using the new frame by frame
+// method". So the look is swung round the car here, a little further on every frame drawn.
 //
 // No game code and no Windows here: numbers in, numbers out, once per drawn frame. Angles are radians in the world
 // (0 along x, counter-clockwise), times seconds.
@@ -32,7 +37,44 @@ struct Settings {
     float farthest = 2.0943951f;            // HAND.FAR: never further behind the aim than this (120 degrees)
 };
 
-inline float wrap(float a) { return std::remainder(a, 6.2831853f); }
+constexpr float kPi = 3.14159265f, kTurn = 6.2831853f;
+inline float wrap(float a) { return std::remainder(a, kTurn); }
+
+// A look: an angle on top of where the rule looks from (0: none, a quarter turn: to a side, half a turn: behind),
+// swung round to on every drawn frame and back again, by a spring that is critically damped and solved exactly: it
+// starts and ends softly, a long frame can't make it overshoot, and a look let go of half way turns back from where
+// it has got to.
+class Look {
+public:
+    float at() const { return at_; }
+    void set(float to) { at_ = std::isfinite(to) ? wrap(to) : 0.f, v_ = 0; }
+    // TO: the look asked for. SECONDS: about how long the swing takes (to within a twentieth of it; 0: at once, a
+    // cut). DT: the frame's length. LEAN: which way round to go when the look is straight across from where the
+    // view is and nothing else says (its sign; 0 or more: counter-clockwise).
+    float step(float to, float seconds, float dt, float lean = 0) {
+        if (!std::isfinite(to)) to = 0;
+        if (!(seconds >= 0.02f)) return set(to), at_;
+        if (!(dt > 0) || !(dt < 1)) return at_;
+        // The short way round. Straight across (behind from ahead, one side from the other) there is none: back
+        // the way the look came then, on with a swing that is under way, or by the lean.
+        float d = wrap(to - at_);
+        if (std::fabs(d) > kPi - 0.05f) {
+            const float way = std::fabs(at_) > 0.05f ? -at_ : (std::fabs(v_) > 0.01f ? v_ : lean);
+            if ((way >= 0) != (d >= 0)) d += way >= 0 ? kTurn : -kTurn;
+        }
+        const float k = 4.744f / seconds, x = -d, decay = std::exp(-k * dt), c = v_ + k * x;
+        const float left = (x + c * dt) * decay;
+        v_ = (v_ - k * c * dt) * decay;
+        if (std::fabs(left) < 2e-4f && std::fabs(v_) < 2e-3f) at_ += d, v_ = 0;  // there
+        else at_ += d + left;
+        if (at_ > kPi + 1e-3f) at_ -= kTurn;
+        else if (at_ < -kPi - 1e-3f) at_ += kTurn;
+        return at_;
+    }
+
+private:
+    float at_ = 0, v_ = 0;
+};
 
 class Rule {
 public:

@@ -7,7 +7,8 @@ Circle shifts up, Square shifts down, and L1 can be a clutch. Each gear has a re
 pad: on it the car gains no more speed, and the game's own physics are otherwise left alone, so slides and drifts
 behave as they should. In drift mode short gears pull harder than the game's automatic would, so you can hold 2nd or 3rd and
 keep the rear wheels spinning through a drift; race mode keeps the game's own grip. The drift camera swings out with
-the slide, like the chase cams in Assetto Corsa or Forza.
+the slide, like the chase cams in Assetto Corsa or Forza, and is worked out anew on every frame the game draws, so it
+is as smooth as your frame rate.
 
 - Real rev limiter through the car's own physics speed cap. Nothing ever sets the car's speed.
 - Refuses a downshift that would over-rev (the gear flashes red), or lets you take it, with no drive until the car is
@@ -21,14 +22,17 @@ the slide, like the chase cams in Assetto Corsa or Forza.
 - Left-foot braking: in a slide with the throttle held, the brake slows the car gently without ending the slide.
 - A drift score and combo counter above the gear panel: angle and speed score, changing sides and long chains
   multiply, a hit loses the chain.
-- Drift mode or race mode: extra pull in low gears, wheels that keep spinning on the limiter in a slide and the drift
-  camera, or the game's own grip and camera with wheelspin held at the limiter.
+- Drift mode or race mode: extra pull in low gears and wheels that keep spinning on the limiter in a slide, or the
+  game's own grip with wheelspin held at the limiter. The drift camera works in both.
 - An optional clutch on L1, as in Forza: hold it to rev with no drive and shift without a gap, let it out with the
   revs up for a clutch kick.
 - The pad taps once at the shift point and throbs on the limiter, so you feel when to shift.
 - Circle and Square (and L1 with the clutch on) are kept from the game while you drive in manual, so they don't flash
   the headlights or open the door. Menus, the phone and the pause menu get them back.
-- The drift camera steps aside while the phone is open; R3 looks behind and the right stick looks left or right.
+- The drift camera steps aside while the phone is open. R3 looks behind, the right stick looks left or right, and
+  backing up from a stop the view turns to where the car goes: each is swung round the car, never a cut.
+- An in-car view: the game's own first person with your head leaning and looking into the slide, as Assetto Corsa's
+  NeckFX does, from the driver's seat, the hood or the bumper.
 - Every car feels the same: the same gears (6th to 247 km/h) whatever the car's own top speed, and the same drift
   camera, the same height above the road on a low car as on a tall one.
 - Gear panel with a rev bar that shows where the shift point is and flashes shift lights when you reach it (yellow
@@ -44,8 +48,8 @@ Vice Shift is young, and it's built on a game whose insides are still being mapp
 in more cars and on more setups, and people making it better. **Testers and contributors are very welcome.**
 
 - **Test it** and say what feels wrong or breaks: [open an issue](../../issues/new/choose) with the car, your runner
-  and pad, and the `Vice Shift` / `ViceShift.asi` lines from `ViceHook.log`. For a camera problem, set
-  `cam_debug = true` in `config.lua`, drive for up to two minutes, and attach the `camdebug-<car>.csv` it writes.
+  and pad, and the `Vice Shift` / `ViceShift.asi` lines from `ViceHook.log`. For a camera problem, a short clip
+  says the most.
 - **Tune the drift camera**: *Developer >* in the menu (`dev.lua`) has its inner numbers as sliders, live while
   you drive. Numbers that feel better are welcome.
 - **Game's own gearbox** (a switch on the menu's Developer page) can cost frame rate on some PCs, and we have not found why yet. A
@@ -68,6 +72,9 @@ If you can help with any of these, open an issue or a pull request.
 - GTA VI (PC build 1.0.2.1) under a runner that ViceHook supports: VODKA, larp, VIctory or darner.
 - [ViceHook](https://github.com/0x000NULL/vicehook/releases) **0.24.0 or newer**, with `ViceLua.asi` (installed by
   ViceHook's `install.bat`) or ViceMenu.
+- The drift camera and the in-car view are the work of the plugin, `ViceShift.asi` (in the zip), and need game build
+  1.0.2.1. Without the plugin or on another build the gears still work, the game's own camera shows, and
+  `ViceHook.log` says why.
 - Hiding Circle and Square from the game needs a runner that reads the pad through SDL 3 (VODKA and larp do). On
   other runners everything else works, and those buttons still do their usual job as well.
 - **A DualSense under VODKA:** set VODKA's *Controls → Controller → PlayStation controller input* to **SDL**. On
@@ -82,7 +89,7 @@ Close the game first.
 [Releases](../../releases), then from a command prompt in ViceHook's folder:
 
 ```
-install.bat -Mod path\to\ViceShift-1.5.0.zip
+install.bat -Mod path\to\ViceShift-1.6.0.zip
 ```
 
 It installs into every mods folder it finds, and `install.bat -RemoveMod vice-shift` takes it out again. An
@@ -98,10 +105,10 @@ update keeps what you set in the menu; `config.lua` is replaced, so copy any edi
 Start the game. `ViceHook.log` in the mods folder should say, within a few seconds:
 
 ```
-ViceShift.asi: 1.5.0 loaded, under ViceHook 0.24.0
+ViceShift.asi: 1.6.0 loaded, under ViceHook 0.24.0
 ViceShift.asi: the shift buttons are kept from the game while manual is on (...)
-Vice Shift 1.5.0 loaded: manual, 6 gears (bikes 5), Circle up / Square down, F12 opens the menu
-Vice Shift: ViceShift.asi 1.5.0 is there, the shift buttons are kept from the game
+Vice Shift 1.6.0 loaded: manual, 6 gears (bikes 5), Circle up / Square down, F12 opens the menu
+Vice Shift: ViceShift.asi 1.6.0 is there, the shift buttons are kept from the game
 ```
 
 ## Controls
@@ -122,7 +129,7 @@ While the D-pad's down, left or right arrow is held (the game's Quick Navigation
 right stick, L1, R1 and R3 are the game's: no look, no clutch, no spawn point, and they aren't kept from the game.
 L1 held before the arrow stays the mod's: the clutch, and with the down arrow the spawn point.
 
-A look flips the view and changes no camera; backing up, hold R3 to see where you're going. Holding L1 for the game's wheel stands the drift camera aside (unless L1 is your clutch). All of these can be changed in `config.lua`. The headlights stay on your runner's own key (H under VODKA).
+A look swings the view round the car and changes no camera. Backing up from a stop with the brake held, the view turns to where you're going by itself and turns back when you drive off (*Reverse view* on the drift camera's page turns that off; R3 then looks back). Holding L1 for the game's wheel stands the drift camera aside (unless L1 is your clutch). All of these can be changed in `config.lua`. The headlights stay on your runner's own key (H under VODKA).
 
 ## The menu
 
@@ -130,8 +137,8 @@ F12 opens it, or R1 and D-pad right held together for half a second on the pad (
 open, the d-pad and face buttons steer it and are kept from the game, so they don't open the phone or work the
 lights. What you change there is kept and survives updates. **Reset to config.lua** drops it again.
 
-It's a short main page and a page each for the gears, the brakes and the two cameras (a button opens each; **Back**,
-Esc or Circle goes back, with the cursor on the row that opened the page):
+It's a short main page and a page each for the gears, the brakes, the drift camera and the in-car view (a button
+opens each; **Back**, Esc or Circle goes back, with the cursor on the row that opened the page):
 
 - main page: everything on/off, manual gears on/off, **Each car's own gear count** (as many gears as the car has in
   the game), whether the plugin's limiter and button hiding are working and each gear's top speed, race mode, the
@@ -140,7 +147,8 @@ Esc or Circle goes back, with the cursor on the row that opened the page):
   drift torque, shift time, the bog and the stall, the ignition start (turn the key after a stall) on/off,
   rev-matched downshifts, the clutch and its kick;
 - **Braking**: brake strength, engine braking, the handbrake drift assist;
-- **Drift camera settings**: swing, swing speed, distance, height, field of view (drift mode only);
+- **Drift camera settings**: swing, swing speed, distance, height, field of view, and the reverse view on/off (the
+  camera works in drift mode and in race mode);
 - **In-car view settings**: the game's own first person while you drive a car, with your head leaning and looking
   into the slide as Assetto Corsa's NeckFX does (off as the mod comes; the drift camera waits while it's on). The
   view (driver's seat, hood or bumper), a preset (Steady, Race, Standard, Rally, Drift, Drift sharp), and two pages
@@ -167,15 +175,15 @@ the cap for the gear, the revs and what you're doing, and the small native plugi
 plugin also filters Circle and Square out of what the game reads from the pad, after ViceHook's own hook, so ViceHook
 and the mod still see them.
 
-The drift camera is never moved while it shows: a camera a script moves every frame makes the game treat every frame
-as a cut, and the picture goes grainy under DLSS. Instead there are two cameras on the car, and the game blends from
-one to the other for each step of the swing. The camera is steady in the world always and never changes its kind:
-a slide, a spin, a donut or a look (a flip of the same view) changes no camera. (`cam_ride_with_car = true` in
-config.lua carries it round with the car in a donut instead, once the car has come a full round; a third, spare
-camera makes that change, over three frames, so that it is no cut.) As a slide begins the camera holds still while
-the car swivels in the picture, up to 8 degrees, and only then follows.
+The drift camera is the game's own third-person camera. `ViceShift.asi` places it on every frame the game draws,
+from where the car is on that very frame, by the mod's rule: behind where the car is going in a slide, trailing the
+nose through a turn, and holding still while the car only swivels in the picture, up to 8 degrees. The looks (R3,
+the right stick, the view behind while backing up) are swung round the car the same way, a little further on every
+frame. There is no script camera, and nothing is blended or cut: a camera that a script moves makes the picture
+grainy under DLSS, and one that a script blends runs on the script's frames, which are fewer and less even than the
+game's. The plugin's work for it is about a hundredth of a millisecond a frame.
 
-The in-car view is no script camera at all: the plugin asks the game for its own first person and adds the head's
+The in-car view is made the same way: the plugin asks the game for its own first person and adds the head's
 movement to the game's camera on every frame it draws.
 
 [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) has the details, for anyone building on it.
@@ -186,22 +194,22 @@ movement to the game's camera on every frame it draws.
   keeps shifting under the simulated gearbox, so the engine note doesn't follow your gear, and now and then you can
   feel the game's own shift as a short dip in drive.
 - **You can't aim or shoot from the car with the drift camera on.** Aiming needs the game's own camera, and the drift
-  camera keeps it off screen. So keep the police out of it, or turn the drift camera off (or switch to race mode)
-  before trouble starts.
+  camera keeps it off screen. So keep the police out of it, or turn the drift camera off before trouble starts.
   A weapon left out is put away, before the drift camera starts if you get in with it out (`put_gun_away = false`
   in `config.lua` leaves it out). New in 1.4.0 and not yet confirmed in the game.
 - **The drift camera doesn't avoid walls**, so it can clip through them in tight spots.
-- **In a fast spin at speed the drift camera can move in visible steps**: it swings by blending between two cameras,
-  and a very fast turn is more than a blend follows smoothly. Donuts and ordinary drifts are smooth.
-- **The in-car view works in game build 1.0.2.1 only**, and not beside another mod that moves the game's first-person
-  camera (fp-drivecam, FirstPersonRealism): then the drift camera stays, and `ViceHook.log` says why.
+- **The drift camera and the in-car view work in game build 1.0.2.1 only**, and not beside another mod that moves the
+  same camera of the game's (for first person: fp-drivecam, FirstPersonRealism). Then the game's own camera shows,
+  and `ViceHook.log` says why.
 - **Story mode only.**
 
 ## If something's off
 
 | You see | It means |
 |---|---|
-| The menu says *ViceShift.asi missing: no limiter* | `ViceShift.asi` isn't next to `ViceHook.dll`, or ViceHook is older than 0.24.0. The gears still shift, but nothing limits the speed. |
+| The menu says *ViceShift.asi missing: no limiter* | `ViceShift.asi` isn't next to `ViceHook.dll`, or ViceHook is older than 0.24.0. The gears still shift, but nothing limits the speed, and there is no drift camera or in-car view. |
+| The menu's row says *Drift camera (restart the game)* | After an update the game still has the older `ViceShift.asi` in memory. Close the game and start it again. |
+| The menu's row says *Drift camera (needs ViceShift.asi)* | The plugin isn't there: see the first row. |
 | *Shift buttons not hidden* | ViceHook.log says why. Usually the runner doesn't read the pad through SDL 3. |
 | *Limiter: can't cap this car* | ViceHook couldn't set that car's speed cap. ViceHook.log says why. |
 | *Limiter on; this pad's buttons can't be hidden* | The game reads the pad some other way. A DualSense under VODKA: set *PlayStation controller input* to *SDL* (see Requirements). |
@@ -233,8 +241,10 @@ MinGW-w64; MSVC is untested but should work with `cl /std:c++17 /O2 /LD /EHsc pl
 ## Credits
 
 Made by Claus. Built on [ViceHook](https://github.com/0x000NULL/vicehook) by Ethan Aldrich, whose per-car speed cap
-makes the limiter possible. Where the game finishes its third-person cameras, which the one-camera drift camera
-uses, was found in [FirstPersonRealism](https://github.com/watafoki/FirstPersonRealism) by watafoki (MIT).
+makes the limiter possible. Where the game finishes its cameras, which the drift camera and the in-car view use,
+was found in [FirstPersonRealism](https://github.com/watafoki/FirstPersonRealism) by watafoki and
+[fp-drivecam](https://github.com/reqlay/fp-drivecam) by reqlay (both MIT). The in-car view's head movement follows
+Assetto Corsa's NeckFX; the code is our own.
 
 ## Licence
 

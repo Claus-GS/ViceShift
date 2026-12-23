@@ -5,9 +5,9 @@ local T = H.T
 test("loads, finds the plugin, and draws nothing on foot", function()
   local w = H.sim()
   w.step(5)
-  ok(w.logged("Vice Shift 1.5.0 loaded: manual, 6 gears (bikes 5), Circle up / Square down, F12 opens the menu"),
+  ok(w.logged("Vice Shift 1.6.0 loaded: manual, 6 gears (bikes 5), Circle up / Square down, F12 opens the menu"),
     "load line")
-  ok(w.logged("ViceShift.asi 1.5.0 is there, the shift buttons are kept from the game"), "plugin found")
+  ok(w.logged("ViceShift.asi 1.6.0 is there, the shift buttons are kept from the game"), "plugin found")
   eq(#fake.draws, 0, "draws on foot")
 end)
 
@@ -390,7 +390,7 @@ test("an error in a frame stops the mod safely", function()
   w.step(2, 1)
   eq(w.st.power, 1.0, "power back")
   eq(w.st.cap, 0, "cap off")
-  eq(w.st.rendering, nil, "camera off")
+  ok(not w.camOn(), "camera off")
   ok(fake.noted("stopped after an error"), "notified")
 end)
 

@@ -1,7 +1,8 @@
 -- The Developer page (mod/dev.lua: part of the mod since 1.5.0, his word Dec 22: "keep the developer, for people to
 -- mess around, maybe make improvements") and the release's files, cut as scripts/build.sh cuts them: every block
 -- between "-- >>> dev" and "-- <<< dev" is the developer's measuring (the frame-rate meter, the timing split, the
--- count of camera changes) and never ships.
+-- camera's frame recorder) and never ships. His word (Dec 23, 3:42 AM): "for the Liberty City install version, make
+-- sure it doesn't have the frame recorder."
 local H = dofile("tests/support/sim.lua")
 
 local function readFile(p)
@@ -90,12 +91,12 @@ local function down(w) fake.key("DOWN", true) w.step(1, 1) fake.key("DOWN", fals
 -- the measuring tools' words: none of them in a file of the release
 local MEASURING = {">>> dev", "<<< dev", "HAND.lap", "LAP_MS", "kindSay", "DEV.frame", "dev.frame", "dev: perf",
   "viceshift:meter", "viceshift:spent",
-  "a slow frame"}
+  "a slow frame",
+  -- the camera's frame recorder
+  "camRecord", "camdebug", "HAND.rec", "cfg.cam_debug", "DEFAULTS.cam_debug", "GET_FINAL_RENDERED_CAM", "write_file"}
 -- the Developer page's rows, as mod/dev.lua names them
-local ROWS = {"Blend length (ms)", "Blend most turn (deg)", "Full length from (deg/s)", "Aim ease (1/s)",
-  "Nose lag (s)", "Dead point (deg)", "Dead point catch-up (s)", "Settle before rest (s)", "No-hurry make-up (s)",
-  "No-hurry most (deg)", "Frames after a look's cut", "Stick look speed (deg/s)", "Look back when reversing",
-  "Classic chase cam",
+local ROWS = {"Aim ease (1/s)", "Dead point (deg)", "Dead point catch-up (s)", "Settle before rest (s)",
+  "Look swing (s)", "Reverse view swing (s)",
   "Game's own gearbox",
   "Back to built-in", "Main menu", "Close"}
 local TITLE = "DEVELOPER: the drift camera's numbers"
@@ -119,6 +120,7 @@ test("the release's main.lua and dev.lua have none of the measuring tools, and t
   w.step(60 * 25, 1)  -- (the meter, were it there, says its line every ten seconds of driving)
   ok(w.st.speed > 2 and w.gear() ~= nil, "it drives, the panel shows: " .. w.kmh())
   ok(not w.logged("dev: perf") and not w.logged("a slow frame") and not w.logged("camera change"), "no measuring said")
+  ok(w.camOn() and #w.st.cams == 0, "the drift camera is the plugin's: no script camera")
   ok(not w.logged("stopped after an error"), "no error")
   fake.press("F12") w.step(3, 1)
   ok(w.label("Reset to config.lua"), "the menu is open")
@@ -128,14 +130,36 @@ test("the release's main.lua and dev.lua have none of the measuring tools, and t
   ok(click(w, "Developer >"), "clicked")
   ok(w.label(TITLE) and not w.label("Reset to config.lua"), "the page shows")
   for _, l in ipairs(ROWS) do ok(w.label(l), "on the Developer page: " .. l) end
-  -- (the rig's plugin is one from before the frame-by-frame camera: the classic one, and the page says why)
-  ok(w.has("Frame ") and w.label("Camera: classic (restart the game for the main one)"),
-    "what the camera does now is said")
+  ok(w.has("Frame ") and w.label("Drift camera: placed on every frame"), "what the camera does now is said")
+  for _, gone in ipairs({"Classic chase cam", "Blend length", "Look back when reversing", "Camera: classic"}) do
+    ok(not w.has(gone), "nothing of the chase cam that left the mod: " .. gone)
+  end
   onScreen("the Developer page")
   ok(click(w, "Main menu"), "Main menu")
   ok(w.label("Reset to config.lua") and not w.label(TITLE), "back on the main page")
   ok(click(w, "Close (F12)"), "Close clicked")
   ok(not w.label("Reset to config.lua"), "the menu closes")
+end)
+
+test("the release has no frame recorder: cam_debug = true in a config.lua kept from before does nothing", function()
+  fake.files["dev.lua"] = cut("mod/dev.lua")
+  local text = H.with({drift_cam = true}):gsub("return {", "return {\n  cam_debug = true,")
+  local w = H.sim({dir = releaseDir(), config = text})
+  fake.enter(w.car)
+  w.step(60 * 25, 1)
+  ok(w.st.speed > 2 and w.camOn(), "it drives, with the drift camera: " .. w.kmh())
+  for name in pairs(fake.files) do
+    ok(not tostring(name):find("camdebug", 1, true), "no record written: " .. tostring(name))
+  end
+  ok(not w.logged("camdebug") and not w.logged("cam_debug") and not w.logged("unknown setting"),
+    "and nothing is said about the setting")
+  -- nor do the files that ship name it
+  for _, path in ipairs({"mod/config.lua", "mod/README.md", "README.md"}) do
+    ok(not readFile(path):find("cam_debug", 1, true), path .. " doesn't name the recorder")
+    ok(not readFile(path):find("camdebug", 1, true), path .. " doesn't name its file")
+  end
+  -- (the developer's build has it: tests/test_one.lua)
+  ok(readFile("mod/main.lua"):find("function HAND.camRecord", 1, true), "(it is there in the developer's build)")
 end)
 
 test("the release runs no measuring of a dev.lua's own: the hook for it is cut", function()
@@ -224,31 +248,33 @@ local function near(a, b) return math.abs(a - b) < 0.0051 end
 test("the Developer page: a slider's step is kept and comes back with the game; Back to built-in clears it", function()
   local w = devWorld()
   eq(w.store():find('"dev"', 1, true), nil, "nothing kept before a change")
-  local was = shown(w, "Blend length (ms)")
-  hover(w, "Blend length (ms)")
+  local was = shown(w, "Dead point (deg)")
+  hover(w, "Dead point (deg)")
   press(w, "right") press(w, "right") press(w, "left")
-  ok(near(shown(w, "Blend length (ms)"), was + 10), "one step of 10 up in all: " .. shown(w, "Blend length (ms)"))
-  ok(w.logged("Vice Shift dev: BLEND_MS"), "said in the log")
+  ok(near(shown(w, "Dead point (deg)"), was + 0.5), "half a degree up in all: " .. shown(w, "Dead point (deg)"))
+  ok(w.logged("Vice Shift dev: DEAD"), "said in the log")
   local aim = shown(w, "Aim ease (1/s)")
   hover(w, "Aim ease (1/s)")
   press(w, "left")
   ok(near(shown(w, "Aim ease (1/s)"), aim - 0.5), "Aim ease half a step down: " .. shown(w, "Aim ease (1/s)"))
   local store = w.store()
-  ok(store:find('"dev"', 1, true) and store:find("BLEND_MS", 1, true) and store:find("EASE_AIM", 1, true),
+  ok(store:find('"dev"', 1, true) and store:find('"DEAD"', 1, true) and store:find("EASE_AIM", 1, true),
     "kept: " .. store)
-  ok(not store:find("NOSE_LAG", 1, true), "only what was changed is kept")
+  ok(not store:find("DEAD_IN", 1, true) and not store:find("LOOK_S", 1, true), "only what was changed is kept")
   -- the game started again with that store
   local w2 = devWorld(store)
-  ok(near(shown(w2, "Blend length (ms)"), was + 10), "Blend length is back: " .. shown(w2, "Blend length (ms)"))
+  ok(near(shown(w2, "Dead point (deg)"), was + 0.5), "Dead point is back: " .. shown(w2, "Dead point (deg)"))
   ok(near(shown(w2, "Aim ease (1/s)"), aim - 0.5), "Aim ease is back: " .. shown(w2, "Aim ease (1/s)"))
   ok(click(w2, "Back to built-in"), "Back to built-in")
-  ok(near(shown(w2, "Blend length (ms)"), was), "Blend length as built: " .. shown(w2, "Blend length (ms)"))
+  ok(near(shown(w2, "Dead point (deg)"), was), "Dead point as built: " .. shown(w2, "Dead point (deg)"))
   ok(near(shown(w2, "Aim ease (1/s)"), aim), "Aim ease as built: " .. shown(w2, "Aim ease (1/s)"))
-  ok(not w2.store():find("BLEND_MS", 1, true), "nothing kept any more: " .. w2.store())
+  ok(not w2.store():find('"DEAD"', 1, true), "nothing kept any more: " .. w2.store())
   ok(not w2.logged("stopped after an error"), "no error")
   -- a value from outside its range (a store edited by hand) is left out
-  local w3 = devWorld('{"dev":{"BLEND_MS":5000,"EASE_AIM":"fast"}}')
-  ok(near(shown(w3, "Blend length (ms)"), was) and near(shown(w3, "Aim ease (1/s)"), aim), "as built")
+  local w3 = devWorld('{"dev":{"DEAD":5000,"EASE_AIM":"fast","LOOK_S":-2}}')
+  ok(near(shown(w3, "Dead point (deg)"), was) and near(shown(w3, "Aim ease (1/s)"), aim), "as built")
+  ok(near(shown(w3, "Look swing (s)"), 0.3), "the look's swing as built, 0.3 s: " .. shown(w3, "Look swing (s)"))
+  ok(near(shown(w3, "Reverse view swing (s)"), 0.5), "the reverse view's, 0.5 s")
   ok(not w3.logged("stopped after an error"), "no error")
 end)
 

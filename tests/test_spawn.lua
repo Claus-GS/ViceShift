@@ -37,7 +37,7 @@ test("L1 + down held a second sets the spawn point; L1 + up takes the car back, 
   w.step(60 * 2, 1)
   w.st.fwd = {x = 1, y = 0}
   w.step(60, 1)
-  local cams, renders = #w.st.cams, w.st.renderOffs
+  local cams, renders = #w.st.cams, w.st.camOffs
   hold(w, {lb = true, up = true}, 33, 0)
   ok(math.abs(w.car.pos.x - at.x) < 3 and math.abs(w.car.pos.y - at.y) < 3,
     string.format("back where it was set: %.1f, %.1f against %.1f, %.1f", w.car.pos.x, w.car.pos.y, at.x, at.y))
@@ -46,11 +46,10 @@ test("L1 + down held a second sets the spawn point; L1 + up takes the car back, 
   eq(w.gear(), gear, "in the gear it had")
   eq(w.st.fixed, 1, "repaired once")
   eq(#w.st.cams, cams, "no camera made")
-  eq(w.st.renderOffs, renders, "the drift camera stayed on")
-  ok(w.st.rendering ~= nil, "and shows")
+  eq(w.st.camOffs, renders, "the drift camera stayed on")
+  ok(w.camOn(), "and shows")
   w.step(30, 1)
-  ok(math.abs(w.st.yawOf() - 90) < 15, "the view behind the car at once: " .. w.st.yawOf())
-  ok(not w.logged("cam change"), "no change of camera kind")
+  ok(math.abs(w.camYaw() - 90) < 15, "the view behind the car at once: " .. w.camYaw())
   ok(not w.logged("put back on the road"), "not taken for the game's own respawn")
   -- once for each hold
   hold(w, {lb = true, up = true}, 120, 0)
@@ -79,10 +78,10 @@ test("L1 held with an arrow isn't taken for the game's wheel: the drift camera s
   world(w)
   fake.enter(w.car)
   w.step(60 * 3, 1)
-  ok(w.st.rendering ~= nil, "showing")
+  ok(w.camOn(), "showing")
   hold(w, {lb = true, down = true}, 70, 1)
-  ok(w.st.rendering ~= nil, "still showing after the hold")
-  eq(w.st.renderOffs, 0, "never off")
+  ok(w.camOn(), "still showing after the hold")
+  eq(w.st.camOffs, 0, "never off")
 end)
 
 test("from the moment L1 is down, D-pad up and down are kept from the game (the phone), then given back",

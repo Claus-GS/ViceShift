@@ -16,10 +16,10 @@ end
 
 test("standing inside a building, the mod stands aside: the game's camera, no panel, Circle is the game's", function()
   local w = parked()
-  ok(w.st.rendering ~= nil, "the drift camera shows while standing outside")
+  ok(w.camOn(), "the drift camera shows while standing outside")
   fake.natives["INTERIOR::GET_INTERIOR_FROM_ENTITY"] = function() return 77 end
   w.step(60 * 2, 0)
-  eq(w.st.rendering, nil, "the drift camera is off")
+  ok(not w.camOn(), "the drift camera is off")
   eq(w.gear(), nil, "no gear panel")
   eq(w.st.hide, 0, "no button is kept from the game")
   ok(w.logged("standing inside a building"), "the log says why")
@@ -30,7 +30,7 @@ test("standing inside a building, the mod stands aside: the game's camera, no pa
   fake.natives["INTERIOR::GET_INTERIOR_FROM_ENTITY"] = function() return 0 end
   w.step(60 * 2, 1)
   ok(w.st.speed > 3, "driving: " .. w.kmh())
-  ok(w.st.rendering ~= nil, "the drift camera is back")
+  ok(w.camOn(), "the drift camera is back")
   eq(w.gear(), "1", "the panel is back, still in first")
   eq(w.st.hide, 6, "Circle and Square are kept again")
   ok(w.logged("driving again"), "logged")
@@ -42,12 +42,12 @@ test("a fade to black with the car standing: aside after it too, until the car d
   w.step(60, 0)
   fake.natives["CAM::IS_SCREEN_FADED_OUT"] = function() return false end
   w.step(60, 0)
-  eq(w.st.rendering, nil, "the drift camera stays off after the fade")
+  ok(not w.camOn(), "the drift camera stays off after the fade")
   eq(w.gear(), nil, "no panel")
   eq(w.st.hide, 0, "no button kept")
   ok(w.logged("standing after a fade"), "the log says why")
   w.step(60 * 2, 1)
-  ok(w.st.rendering ~= nil, "back once it drives")
+  ok(w.camOn(), "back once it drives")
   eq(w.st.hide, 6, "buttons kept again")
 end)
 
@@ -59,7 +59,7 @@ test("a fade at speed (a tunnel's cut, a mission's) doesn't stand the mod aside"
   w.step(30, 1)
   fake.natives["CAM::IS_SCREEN_FADED_OUT"] = function() return false end
   w.step(60, 1)
-  ok(w.st.rendering ~= nil, "the camera is back")
+  ok(w.camOn(), "the camera is back")
   ok(not w.logged("stands aside until the car drives off"), "not aside")
 end)
 
@@ -71,7 +71,7 @@ test("standing outside with the throttle out: the mod stays, and Circle and Squa
   eq(w.st.hide, 6, "kept at first")
   w.step(60 * 5, 0)
   eq(w.st.hide, 6, "and after five seconds at a standstill")
-  ok(w.st.rendering ~= nil, "the drift camera stays")
+  ok(w.camOn(), "the drift camera stays")
   eq(w.gear(), "1", "the panel stays")
   w.press("b")
   w.step(3, 0)
@@ -99,7 +99,7 @@ test("a respawn in a race (a fade, standing in a high gear): the throttle brings
   eq(w.gear(), "1", "the throttle brings the panel back at once, in first")
   w.step(60 * 2, 1)
   ok(w.st.speed > 5, "and the car pulls away: " .. w.kmh())
-  ok(w.st.rendering ~= nil, "the drift camera is back")
+  ok(w.camOn(), "the drift camera is back")
 end)
 
 test("a respawn without a fade (the car is put back on the road, standing): first gear, the mod never left", function()

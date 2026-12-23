@@ -25,9 +25,9 @@ return {
                              -- same gears (6th to 247 km/h at 1.0)
 
   -- Feel
-  race = false,              -- race mode, for grip driving: no extra pull below, wheelspin that reaches the
-                             -- limiter gains no more speed, and the game's own camera (the drift camera is for
-                             -- drift mode). Off (drift): in a slide the limiter only comes sooner
+  race = false,              -- race mode, for grip driving: no extra pull below (no drift torque), and wheelspin
+                             -- that reaches the limiter gains no more speed. The drift camera stays as it is
+                             -- set. Off (drift): in a slide the limiter only comes sooner
   low_gear_torque = 1.4,     -- extra pull of a short gear over the game's automatic, for holding revs in a drift
                              -- (1.0 = none, up to 2.5; drift mode only)
   lug = true,                -- too high a gear for the speed bogs
@@ -87,18 +87,11 @@ return {
                              -- (false: level in the world, so high over the road behind a car that climbs)
   cam_height = 1.6,          -- metres up (0.5 to 4), kept the same above the road on low and high cars
   cam_fov = 62.0,            -- field of view (40 to 100)
-  cam_one = true,            -- with "blend" and ViceShift.asi: the drift camera is the game's own camera, worked
-                             -- out and placed on every frame drawn (the smoothest). false: two script cameras
-                             -- blended, as before 1.6
-  cam_method = "blend",      -- "blend" (swings with the slide; the smoothest), "prop" (swings, on a hidden prop)
-                             -- or "fixed" (always straight behind)
-  cam_ride_with_car = true,  -- true: in a donut or a spin the camera turns with the car (one switch into it, one
-                             -- out of it); everywhere else it is steady in the world and never switches (only a
-                             -- look back or sideways cuts). false: steady in the world always, donuts too
+  cam_reverse = true,        -- backing up from a stop with the brake held, the view swings round to where the car
+                             -- goes, and back when it drives off (not after a hit, in a spin or rolling back).
+                             -- false: the view stays behind the nose; R3 looks back
   put_gun_away = true,       -- with the drift camera on, a weapon left out while driving is put away after a
                              -- second and a half (not while it is aimed or fired). false: left as the game has it
-  cam_third = false,         -- an experiment: true adds a third camera so one swing can hand over to the next at
-                             -- any moment without a jump. Untried in the game: leave it off unless asked
 
   -- In-car view (also in the menu, on its own page): the game's own first person while you drive a car, with your
   -- head leaning and looking into the slide as Assetto Corsa's NeckFX does. The drift camera waits meanwhile. The
@@ -154,6 +147,4 @@ return {
   hud_y = 0.80,
   hud_scale = 1.0,           -- the panel's size (0.5 to 2)
   perf_log = false,          -- the mod's time per frame in ViceHook.log, every 30 s of driving
-  cam_debug = false,         -- true: two minutes of the drift camera and the car each tick go to
-                             -- camdebug-<car>.csv here, once for each car
 }

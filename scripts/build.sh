@@ -73,14 +73,20 @@ cp build/ViceShift.asi "$STAGE/asi/"
 cp mod/config.lua mod/manifest.ini mod/README.md LICENSE NOTICE.md "$STAGE/scripts/vice-shift/"
 # main.lua and dev.lua (the menu's Developer page, part of the mod since 1.5.0) without the developer's own
 # measuring: the blocks between "-- >>> dev" and "-- <<< dev" (the frame-rate meter, the slow frame's split, the
-# count of camera changes) stay on the developer's PC. tests/test_release.lua drives the mod cut the same way.
+# camera's recorder: cam_debug) stay on the developer's PC. tests/test_release.lua drives the mod cut the same way.
+MEASURING='>>> dev|<<< dev|HAND\.lap|LAP_MS|kindSay|DEV\.frame|dev\.frame|dev: perf|a slow frame'
+RECORDER='camRecord|camdebug|HAND\.rec|cfg\.cam_debug|DEFAULTS\.cam_debug|GET_FINAL_RENDERED_CAM|write_file'
 for f in main.lua dev.lua; do
   sed '/^ *-- >>> dev/,/^ *-- <<< dev/d' "mod/$f" > "$STAGE/scripts/vice-shift/$f"
-  if grep -nE '>>> dev|<<< dev|HAND\.lap|LAP_MS|kindSay|DEV\.frame|dev\.frame|dev: perf|a slow frame' "$STAGE/scripts/vice-shift/$f"; then
+  if grep -nE "$MEASURING|$RECORDER" "$STAGE/scripts/vice-shift/$f"; then
     echo "the developer's measuring is still in the release's $f" >&2; exit 1
   fi
   "$LUA" -e "assert(loadfile('$STAGE/scripts/vice-shift/$f'))" < /dev/null
 done
+# (and nothing a release ships tells anyone to switch the recorder on)
+if grep -nE 'cam_debug|camdebug' "$STAGE/scripts/vice-shift/config.lua" "$STAGE/scripts/vice-shift/README.md"; then
+  echo "the release's config.lua or README.md names the camera's recorder" >&2; exit 1
+fi
 grep -q 'HAND.devLoad()' "$STAGE/scripts/vice-shift/main.lua" || { echo "the release's main.lua doesn't load dev.lua" >&2; exit 1; }
 find "$STAGE" -exec touch -h -d "@${SOURCE_DATE_EPOCH:-1797724800}" {} +
 mkdir -p dist

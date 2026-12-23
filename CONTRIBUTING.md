@@ -11,20 +11,25 @@ feels wrong or breaks. Please include:
 - the car (ViceHook.log names each car you get in: `Vice Shift: elegy, car, 6 gears, ...`);
 - your runner (VODKA, larp, ...) and its version, your ViceHook version, and your pad;
 - the `Vice Shift` and `ViceShift.asi` lines from `ViceHook.log` in the mods folder;
-- for the drift camera, `camdebug-<car>.csv`: set `cam_debug = true` in `config.lua`, save, drive for thirty
-  seconds, and attach the file it writes beside `config.lua`;
+- for the drift camera, a short clip, and what you were doing (speed, a slide, a look);
 - for performance, `perf_log = true` prints the mod's time per frame to `ViceHook.log` every 30 s of driving.
 
 "It feels twitchy at low speed in this car" is a useful report. Feel is the point.
 
 ## Changing the code
 
-- `mod/main.lua` is the Lua mod (gearbox, clutch, drift camera, panel, menu), `mod/config.lua` its settings.
-- `plugin/ViceShift.cpp` is the native plugin: it applies the speed cap and keeps buttons from the game.
+- `mod/main.lua` is the Lua mod (gearbox, clutch, panel, menu, and what the cameras are asked to do),
+  `mod/config.lua` its settings, `mod/dev.lua` the menu's Developer page.
+- `plugin/ViceShift.cpp` is the native plugin: it applies the speed cap, keeps buttons from the game, and places
+  the drift camera (`plugin/chasefx.h` is its rule) and the in-car view (`plugin/neckfx.h`) on every frame the game
+  draws.
 - `tests/` holds the offline tests, which run the mod in ViceHook's stand-in game (`tools/fake-game.lua`) with a small
   car model (`tests/support/sim.lua`). No game needed.
 - `docs/HOW-IT-WORKS.md` explains why things are done the way they are. Read its camera part before changing the
-  drift camera: a camera that a script moves while it shows makes the picture grainy under DLSS.
+  drift camera: a camera that a script moves while it shows makes the picture grainy under DLSS, which is why the
+  plugin places the game's own.
+- Lines between `-- >>> dev` and `-- <<< dev` are the developer's measuring tools (a frame-rate meter, a recorder of
+  the camera with `cam_debug = true`). `scripts/build.sh` cuts them out of the release.
 
 Build and test with `scripts/build.sh` (Lua 5.4, luacheck, MinGW-w64, zip), or just the Lua tests with
 `lua5.4 tools/test.lua`. GitHub Actions runs the same on every push and pull request.

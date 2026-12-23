@@ -1,4 +1,4 @@
-# Vice Shift 1.5.0
+# Vice Shift 1.6.0
 
 A sequential manual gearbox and a drift camera for GTA VI story mode. Needs ViceHook 0.24.0 or newer and
 `ViceShift.asi` in the mods folder beside `ViceHook.dll`. https://github.com/Claus-GS/ViceShift
@@ -8,9 +8,9 @@ A sequential manual gearbox and a drift camera for GTA VI story mode. Needs Vice
 | Circle (Xbox B) | Page Up | Shift up |
 | Square (Xbox X) | Page Down | Shift down |
 | L1 (Xbox LB), held | `key_clutch` | Clutch, when it's turned on in the menu |
-| L3 + R3 held half a second | F12 | Menu: on/off and every setting |
-| Right stick | | Look around (drift camera) |
-| R3, held | | Look behind (drift camera; it turns round by itself when you reverse) |
+| R1 + D-pad right held half a second | F12 | Menu: on/off and every setting |
+| Right stick, pushed left or right | | Look to that side (drift camera) |
+| R3, held | | Look behind (drift camera; it turns round by itself when you back up from a stop) |
 
 - Each gear has a real rev limiter: on it the car gains no more speed, its physics otherwise untouched. It buzzes
   the pad.
@@ -27,12 +27,15 @@ A sequential manual gearbox and a drift camera for GTA VI story mode. Needs Vice
 - Drift mode's score: a box above the gear panel counts points while the car slides (more angle and speed, more
   points), with a multiplier for changing sides and for long chains. A chain banks a moment after the slide ends; a
   hit, a spin or reversing loses it. Your best is kept.
-- Drift mode: short gears pull harder than the game's automatic, the wheels keep spinning on the limiter in a slide,
-  and the drift camera can be on. Race mode: the game's own grip and camera, and wheelspin is held at the limiter.
+- Drift mode: short gears pull harder than the game's automatic (drift torque), and the wheels keep spinning on the
+  limiter in a slide. Race mode: the game's own grip, no drift torque, and wheelspin is held at the limiter. The drift
+  camera works in both.
 - The clutch (optional): hold it to rev with no drive and shift without a gap; let it out with the revs up to kick.
 - While manual is on, Circle and Square (and L1 with the clutch on) are kept from the game, so they don't work the
   headlights or the door. A DualSense under VODKA needs Controls, Controller, PlayStation controller input: SDL.
-- The drift camera swings with the slide. It steps aside while the phone is open, and for cutscenes.
+- The drift camera swings with the slide. It is the game's own camera, placed by `ViceShift.asi` on every frame the
+  game draws, so it is as smooth as your frame rate; looks behind and to the sides are swung round the car, not cut.
+  It steps aside while the phone is open, and for cutscenes. It needs `ViceShift.asi` and game build 1.0.2.1.
 - The in-car view (*In-car view* in the menu, off as the mod comes; *In-car view settings >* under it): the game's
   own first person while you drive a car, with your head leaning and looking into the slide like Assetto Corsa's
   NeckFX. Driver's seat, hood or bumper view; presets from Steady to Drift sharp; NeckFX's options and more.

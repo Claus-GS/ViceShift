@@ -189,7 +189,7 @@ struct Spent {
     }
 };
 Spent g_spentGuard, g_spentQuick, g_spentCamera, g_spentScript;  // ViceHook's guarded reads, the quick page questions,
-                                                                 // the one camera's frame, the script's tick
+                                                                 // the cameras' work on a frame, the script's tick
 
 // Windows' quick question about pages, from kernel32 by name (Windows 7 on); without it everything goes the long way.
 using PagesFn = BOOL (WINAPI*)(HANDLE, PVOID, DWORD);
@@ -1050,7 +1050,9 @@ void leanCamera(uint8_t* cam) {
 
 VS_MS_ABI void onFirstPerson(uint8_t* cam) {
     if (!cam || g_headBusy.test_and_set(std::memory_order_acquire)) return;
+    const int64_t t0 = perfNow();
     leanCamera(cam);
+    g_spentCamera.add(perfNow() - t0);
     g_headBusy.clear(std::memory_order_release);
 }
 
@@ -1276,7 +1278,7 @@ struct ChaseView {  // the mod's word
     // anew (a respawn): the rule begins anew from the mod's yaw then.
     bool rule = false;
     chasefx::Settings set;
-    float look = 0, tvx = 0, tvy = 0;
+    float look = 0, looks = 0, tvx = 0, tvy = 0;  // (looks: seconds the view takes to swing round to a look; 0: a cut)
     int anew = 0;
     uint32_t ms = 0;  // the game's time when it came
 };
@@ -1306,6 +1308,7 @@ struct Chaser {  // (the thread the game works its camera out on)
     // the rule worked out here (ruleHere): its state, the game's time and the car's place on the frame before, and
     // the mod's count of new beginnings
     chasefx::Rule rule;
+    chasefx::Look look;  // the player's look on top of it, as far round as it has swung
     uint32_t ruleMs = 0;
     Packed was{};
     int anew = -1;
@@ -1327,26 +1330,51 @@ neckfx::Vec between(const Packed& from, const Packed& to) {
 // The view's direction in the world for this frame (radians), by the mod's rule worked out here from the car's place
 // now (chasefx.h). It begins where the mod's own swing is (its yaw, less a held look), with the car's travel as the
 // mod has it: on the first frame, after a break (another camera showed), and when the mod began its swing anew.
-// From then on nothing of the mod's frames is in it but the rule's numbers and the look.
+// From then on nothing of the mod's frames is in it but the rule's numbers. The player's look is not in it: that is
+// put on top (placeCamera). TOOK: how long the frame was for the rule, 0 when it didn't step (begun, or paused).
 constexpr uint32_t kRuleFreshMs = 150;  // the mod's word no older than this is of this moment
-float ruleHere(Chaser& k, const ChaseView& v, const Pose& car, uint32_t ms, float step) {
+float ruleHere(Chaser& k, const ChaseView& v, const Pose& car, uint32_t ms, float step, float* took) {
     const neckfx::Vec f = car.forward.vec();
     if (f.x * f.x + f.y * f.y > 0.01f) k.nose = std::atan2(f.y, f.x);  // (not of a car on its nose or its tail)
     const uint32_t gap = ms - k.ruleMs;
+    *took = 0;
     if (!k.rule.begun() || gap > 350 || v.anew != k.anew) {
         k.anew = v.anew, k.ruleMs = ms, k.was = car.at;
         if (v.on && ms - v.ms <= kRuleFreshMs) k.rule.start(v.yaw - v.look, true, v.tvx, v.tvy);
         else k.rule.start(k.nose);
-        return k.rule.yaw() + v.look;
+        return k.rule.yaw();
     }
-    if (gap == 0) return k.rule.yaw() + v.look;  // the same frame again, or the game is paused: as it is
+    if (gap == 0) return k.rule.yaw();  // the same frame again, or the game is paused: as it is
     // the time since the last frame: the game's own step, or its timer when a frame was missed in between
     float dt = std::isfinite(step) && step >= 0.0005f && step <= 0.25f ? step : float(gap) * 0.001f;
     if (float(gap) > dt * 1500.f + 1.5f) dt = float(gap) * 0.001f;
     k.ruleMs = ms;
     const neckfx::Vec m = between(k.was, car.at);
     k.was = car.at;
-    return k.rule.step(k.nose, m.x, m.y, dt, v.set) + v.look;
+    *took = dt;
+    return k.rule.step(k.nose, m.x, m.y, dt, v.set);
+}
+
+// The player's look on top of the rule's direction RULE (behind, to a side; the view behind while backing up): how
+// far round it is on this frame. It is no cut: swung round to on every drawn frame (chasefx::Look), in about the
+// seconds the mod says ("looks"; none: at once, as before Dec 23). While the view is whole it goes to the look
+// asked for. Coming from the game's own view it starts where that view looks (behind the car, or behind as well:
+// the game's own look behind) and waits there until the view is whole; going back to the game's own view (the mod
+// stands aside, or is silent) it swings to where that view looks first.
+float lookHere(Chaser& k, const ChaseView& v, const Pose& game, float rule, float dt, bool wanted, bool begins) {
+    const neckfx::Vec g = game.forward.vec();
+    const auto along = [&g](float yaw) { return g.x * std::cos(yaw) + g.y * std::sin(yaw); };
+    const bool gameLooks = v.look != 0 && along(rule + v.look) > along(rule);  // (the game's own view looks that way too)
+    float to = v.look;
+    if (!wanted) {
+        to = gameLooks ? v.look : 0.f;
+    } else if (!(k.w >= 1)) {
+        if (begins) k.look.set(gameLooks ? v.look : 0.f);
+        to = k.look.at();
+    }
+    if (!(v.looks > 0)) return k.look.set(to), k.look.at();
+    // (straight across with nothing else to go by, the look goes on round the side the view already leans to)
+    return dt > 0 ? k.look.step(to, v.looks, dt, chasefx::wrap(rule - k.nose)) : k.look.at();
 }
 
 void placeCamera(uint8_t* cam) {
@@ -1360,7 +1388,7 @@ void placeCamera(uint8_t* cam) {
     memcpy(&ms, base + kGameMs, 4), memcpy(&step, base + kGameStep, 4);
     const bool wanted = v.on && car && ms - v.ms <= kChaseStaleMs;
     const auto none = [&k] {
-        k.w = 0, k.has = false;
+        k.w = 0, k.has = false, k.look.set(0);  // (a look begins from the game's own view, behind the car)
         g_chaseWeight.store(0.f, std::memory_order_relaxed);
     };
     if (!car || (!wanted && !(k.w > 0))) return none();
@@ -1375,15 +1403,22 @@ void placeCamera(uint8_t* cam) {
     Pose game, p;
     if (!peek(atCamera, cam + 0x20, &game, sizeof(game)) || !sound(game)) return;
     if (k.has && memcmp(&game, &k.wrote, sizeof(Pose)) == 0) return;  // ours already: the second call of a frame
-    if (ms - k.ms > kChaseBreakMs) k.w = 0, k.rule.reset();
+    if (ms - k.ms > kChaseBreakMs) k.w = 0, k.rule.reset(), k.look.set(0);
     k.ms = ms;
+    const bool begins = !(k.w > 0);
     const float dt = step > 0 ? std::min(step, 0.1f) : 0.f;
     k.w = std::clamp(k.w + (wanted ? dt : -dt) / kChaseEase, 0.f, 1.f);
     if (!(k.w > 0) || !peek(atCar, car + 0x40, &p, sizeof(p)) || !sound(p)) return none();
     // where the mod's rule has the camera: behind the view's direction, in the world's axes, from the car's place now
-    const float age = std::min(float(ms - v.ms) / 1000.f, kChaseAhead);
-    const float yaw = v.rule ? ruleHere(k, v, p, ms, step) : v.yaw + v.rate * age, d = v.dist;
-    if (!v.rule) k.rule.reset();
+    const float age = std::min(float(ms - v.ms) / 1000.f, kChaseAhead), d = v.dist;
+    float yaw = v.yaw + v.rate * age;
+    if (v.rule) {
+        float took = 0;
+        yaw = ruleHere(k, v, p, ms, step, &took);
+        yaw += lookHere(k, v, game, yaw, took, wanted, begins);
+    } else {
+        k.rule.reset(), k.look.set(0);
+    }
     g_chaseRule.store(v.rule, std::memory_order_relaxed);
     neckfx::Vec off{-d * std::cos(yaw), -d * std::sin(yaw), 0};
     off.z = v.height + std::clamp(v.gx * off.x + v.gy * off.y, -kChaseGrade * d, kChaseGrade * d);
@@ -1394,8 +1429,10 @@ void placeCamera(uint8_t* cam) {
         g_chaseFarOff.fetch_add(1, std::memory_order_relaxed);
         return none();
     }
+    // Coming and going is eased between the game's own view and ours. Not while the two look opposite ways (a look
+    // behind): there is nothing to ease between them, so ours stays whole until the look has swung back.
     float e = k.w * k.w * (3 - 2 * k.w);
-    if (neckfx::dot(game.forward.vec(), f) < -0.5f) e = 1, k.w = 1;  // (a look behind as it starts: nothing to ease)
+    if (neckfx::dot(game.forward.vec(), f) < -0.5f) e = 1, k.w = 1;
     if (e < 1) f = neckfx::unit(game.forward.vec() * (1 - e) + f * e);
     const neckfx::Vec right = neckfx::unit(neckfx::cross(f, neckfx::Vec{0, 0, 1}));
     Pose out = game;
@@ -1602,7 +1639,7 @@ void sayHello() {
     char json[192];
     snprintf(json, sizeof(json),
              "{\"version\":%d,\"build\":\"%s\",\"hooked\":%s,\"native\":true,\"inside\":true,\"gate\":true,"
-             "\"back\":true,\"chase\":true,\"rule\":true}", kProtocol,
+             "\"back\":true,\"chase\":true,\"rule\":true,\"looks\":true}", kProtocol,
              MG_VERSION_STR, g_hooked.load() ? "true" : "false");
     if (pEmit) pEmit("viceshift:plugin", json);
 }
@@ -1670,7 +1707,7 @@ void onChase(const char*, const char* json, void*) {
     v.set.deadStraight = number("straight", built.deadStraight, 0.f, 1.f);
     v.set.deadOff = number("doff", built.deadOff, 0.f, 1.f);
     v.set.farthest = number("far", built.farthest, 0.5f, 3.1416f);
-    v.look = number("look", 0, -3.2f, 3.2f);
+    v.look = number("look", 0, -3.2f, 3.2f), v.looks = number("looks", 0, 0.f, 3.f);
     v.tvx = number("tvx", 0, -200.f, 200.f), v.tvy = number("tvy", 0, -200.f, 200.f);
     v.anew = static_cast<int>(number("anew", 0, 0.f, 1e6f));
     if (pGameBase) memcpy(&v.ms, static_cast<uint8_t*>(pGameBase()) + kGameMs, 4);
@@ -1679,7 +1716,8 @@ void onChase(const char*, const char* json, void*) {
         const ChaseView was = g_chaseView;
         v.yaw = was.yaw, v.rate = 0, v.dist = was.dist, v.height = was.height, v.aim = was.aim;
         v.gx = was.gx, v.gy = was.gy, v.lens = was.lens;
-        v.rule = was.rule, v.set = was.set, v.look = was.look, v.tvx = was.tvx, v.tvy = was.tvy, v.anew = was.anew;
+        v.rule = was.rule, v.set = was.set, v.look = was.look, v.looks = was.looks;
+        v.tvx = was.tvx, v.tvy = was.tvy, v.anew = was.anew;
     }
     g_chaseView = v;
     g_chaseLock.clear(std::memory_order_release);

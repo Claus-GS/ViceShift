@@ -15,8 +15,8 @@ test("with the down arrow held the right stick and R3 cut to no look; let go, th
   local w = H.sim({config = CAM})
   fake.enter(w.car)
   w.step(60 * 2, 1)
-  local function off() return ((w.st.yawOf() - 90) + 180) % 360 - 180 end  -- the view, from behind the car
-  local cuts, cams = w.st.cuts or 0, #w.st.cams
+  local function off() return ((w.camYaw() - 90) + 180) % 360 - 180 end  -- the view, from behind the car
+  local cams = #w.st.cams
   fake.pad_state.down = true
   w.step(2, 1)
   for _, x in ipairs({1, -1, 1}) do
@@ -31,13 +31,13 @@ test("with the down arrow held the right stick and R3 cut to no look; let go, th
   fake.pad_state.rx = -1
   w.step(20, 1)
   ok(math.abs(off()) < 3, "both: still behind the car: " .. off())
-  eq(w.st.cuts or 0, cuts, "no cut")
+  eq(w.st.chase.look, 0, "no look asked of the plugin")
   eq(#w.st.cams, cams, "no camera made")
-  eq(w.st.renderOffs, 0, "the drift camera never off")
+  eq(w.st.camOffs, 0, "the drift camera never off")
   fake.pad_state.rs, fake.pad_state.rx = false, 0
   fake.pad_state.down = false
   w.step(3, 1)
-  eq(w.st.cuts or 0, cuts, "the arrow let go with nothing held: no cut either")
+  eq(w.st.chase.look, 0, "the arrow let go with nothing held: no look either")
   fake.pad_state.rx = 1
   w.step(2, 1)
   ok(math.abs(math.abs(off()) - 90) < 3, "then the stick looks to the side as before: " .. off())
@@ -52,7 +52,7 @@ test("a look held as the arrow goes down ends there, and comes back when the arr
   local w = H.sim({config = CAM})
   fake.enter(w.car)
   w.step(60 * 2, 1)
-  local function off() return ((w.st.yawOf() - 90) + 180) % 360 - 180 end
+  local function off() return ((w.camYaw() - 90) + 180) % 360 - 180 end
   fake.pad_state.rs = true
   w.step(3, 1)
   ok(math.abs(off()) > 175, "looking behind: " .. off())
@@ -112,7 +112,7 @@ test("L1 first, then the arrow, is the spawn point's as before", function()
   ok(fake.noted("Spawn point set"), "the spawn point is set")
   eq(w.st.hide & UPDOWN, UPDOWN, "the arrows kept all the while")
   -- and with the stick over meanwhile, the look is the mod's (it is no Quick Navigation)
-  local function off() return ((w.st.yawOf() - 90) + 180) % 360 - 180 end
+  local function off() return ((w.camYaw() - 90) + 180) % 360 - 180 end
   fake.pad_state.rx = 1
   w.step(2, 1)
   ok(math.abs(math.abs(off()) - 90) < 3, "a side look: " .. off())
@@ -152,8 +152,7 @@ test("the left or the right arrow held: no look from the stick or R3 either, and
     local w = H.sim({config = CLUTCH})
     fake.enter(w.car)
     w.step(60 * 2, 1)
-    local function off() return ((w.st.yawOf() - 90) + 180) % 360 - 180 end
-    local cuts = w.st.cuts or 0
+    local function off() return ((w.camYaw() - 90) + 180) % 360 - 180 end
     fake.pad_state[arrow] = true
     w.step(2, 1)
     eq(w.st.hide & (L1 | R1 | R3), 0, arrow .. ": L1, R1 and R3 are the game's")
@@ -171,8 +170,8 @@ test("the left or the right arrow held: no look from the stick or R3 either, and
     fake.pad_state.rs = true
     w.step(20, 1)
     ok(math.abs(off()) < 3, arrow .. ", R3: still behind the car: " .. off())
-    eq(w.st.cuts or 0, cuts, arrow .. ": no cut")
-    eq(w.st.renderOffs, 0, arrow .. ": the drift camera never off")
+    eq(w.st.chase.look, 0, arrow .. ": no look asked of the plugin")
+    eq(w.st.camOffs, 0, arrow .. ": the drift camera never off")
     fake.pad_state[arrow] = false
     w.step(3, 1)
     ok(math.abs(off()) > 175, arrow .. " let go with R3 held: looking behind: " .. off())
@@ -199,7 +198,7 @@ test("the clutch held first stays the clutch through an arrow (no clutch let out
   local w = H.sim({config = CLUTCH})
   fake.enter(w.car)
   w.step(60 * 2, 1)
-  local function off() return ((w.st.yawOf() - 90) + 180) % 360 - 180 end
+  local function off() return ((w.camYaw() - 90) + 180) % 360 - 180 end
   fake.pad_state.lb = true
   w.step(20, 0)
   ok(w.label("CLUTCH"), "the clutch is in")

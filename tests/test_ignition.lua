@@ -395,8 +395,8 @@ test("with ignition off nothing changes: no engine calls", function()
   ok(w.st.speed > 2, "drives away")
 end)
 
--- (his rule: no camera added and no new change of camera kind anywhere: the key must cost the drift camera none)
-test("the key costs the drift camera nothing: the same cameras, cuts and changes as without it", function()
+-- (his rule: no camera added and no camera switch anywhere: the key must cost the drift camera none)
+test("the key costs the drift camera nothing: it starts, shows and looks as without it", function()
   local function drive(ignition)
     fake.reset()
     local w = H.sim({config = H.with({ignition = ignition, drift_cam = true})})
@@ -413,16 +413,14 @@ test("the key costs the drift camera nothing: the same cameras, cuts and changes
     w.step(60, 0)
     w.step(60 * 6, 1)
     ok(w.st.speed > 10, "driving: " .. w.kmh())
-    return {cams = #w.st.cams, cuts = w.st.cuts or 0, interps = w.st.interps or 0, starts = w.starts(),
-            offs = w.st.renderOffs, touched = w.st.touchedShowing}
+    return {cams = #w.st.cams, starts = w.starts(), offs = w.st.camOffs, on = w.camOn(), look = w.st.chase.look}
   end
   local with, without = drive(true), drive(false)
-  eq(with.cams, without.cams, "cameras made")
-  eq(with.cuts, without.cuts, "cuts")
+  eq(with.cams, 0, "no script camera with the key") eq(without.cams, 0, "nor without it")
   eq(with.starts, without.starts, "camera starts")
-  eq(with.offs, without.offs, "times the script camera was turned off")
-  eq(with.touched, without.touched, "times the showing camera was touched")
-  ok(math.abs(with.interps - without.interps) <= 2, "blends: " .. with.interps .. " against " .. without.interps)
+  eq(with.offs, without.offs, "times the drift camera went off")
+  ok(with.on and without.on, "the drift camera shows in both")
+  eq(with.look, without.look, "and looks the same way")
 end)
 
 -- his word (Dec 23, 12:59 AM): "let's add in gearing switchable on off for the ignition start"

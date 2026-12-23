@@ -3,7 +3,8 @@
 -- plugin/test/hook_test.cpp.)
 local H = dofile("tests/support/sim.lua")
 local YES, WAIT, NO = '{"ok":true,"first":true}', '{"ok":true,"first":false}', '{"ok":false,"why":"another mod has it"}'
-local PLUGIN = '{"version":2,"build":"1.5.0","hooked":true,"native":true,"inside":true}'
+local PLUGIN = '{"version":2,"build":"1.6.0","hooked":true,"native":true,"inside":true,"back":true,"chase":true,' ..
+  '"rule":true,"looks":true}'
 
 -- the "viceshift:neck" events since the test began
 local function asked()
@@ -41,7 +42,7 @@ test("the in-car view is off as the mod comes: the plugin is asked for nothing",
   fake.enter(w.car)
   drive(w, 300)
   eq(#asked(), 0, "nothing sent")
-  ok(w.st.rendering ~= nil, "the drift camera shows")
+  ok(w.camOn(), "the drift camera shows")
 end)
 
 test("the in-car view on: first person asked for while driving, with NeckFX's own values, given back outside",
@@ -67,10 +68,10 @@ test("the in-car view on: first person asked for while driving, with NeckFX's ow
   eq(#asked(), n, "said once")
 end)
 
-test("the drift camera waits while the in-car view is there, and is straight back when it is switched off", function()
+test("the drift camera waits while the in-car view is there, and is back when it is switched off", function()
   local w = start()
   drive(w, 200, YES)
-  eq(w.st.rendering, nil, "no script camera: the game's own first person shows")
+  ok(not w.camOn(), "no script camera: the game's own first person shows")
   ok(w.starts() <= 1, "the drift camera didn't come and go: " .. w.starts())
   local starts = w.starts()
   fake.press("F12")
@@ -82,13 +83,15 @@ test("the drift camera waits while the in-car view is there, and is straight bac
   ok(not w.label("In-car view settings >"), "and the settings' row is gone")
   w.step(20, 1)
   eq(last()["in"], 0, "given back")
-  ok(w.st.rendering ~= nil and w.starts() == starts + 1, "the drift camera is back at once")
+  fake.event("viceshift:view", '{"ok":true,"first":false,"back":true}')
+  w.step(3, 1)
+  ok(w.camOn() and w.starts() == starts + 1, "the drift camera is back as soon as the game is in third person")
 end)
 
 -- his report, Dec 23, 12:28 AM: "For some reason, I'm stuck on first person." The drift camera had come on before the
 -- game was out of first person, and the game stayed in it underneath.
 test("switched off, the drift camera waits for the plugin's word that the game is in third person again", function()
-  local w = start(nil, {pluginJson = PLUGIN:gsub("}$", ',"back":true}')})
+  local w = start()
   drive(w, 200, YES)
   local starts = w.starts()
   fake.press("F12")
@@ -97,20 +100,20 @@ test("switched off, the drift camera waits for the plugin's word that the game i
   ok(w.click("In-car view"), "switched off")
   w.step(20, 1)
   eq(last()["in"], 0, "given back")
-  ok(w.st.rendering == nil and w.starts() == starts, "no drift camera yet: the game's own view shows")
+  ok(not w.camOn() and w.starts() == starts, "no drift camera yet: the game's own view shows")
   fake.event("viceshift:view", '{"ok":true,"first":false,"back":true}')
   w.step(3, 1)
-  ok(w.st.rendering ~= nil and w.starts() == starts + 1, "the plugin says third person: the drift camera is back")
+  ok(w.camOn() and w.starts() == starts + 1, "the plugin says third person: the drift camera is back")
   -- a plugin that never says so: a second at most
   ok(w.click("In-car view"), "on again")
   drive(w, 60, YES)
-  eq(w.st.rendering, nil, "the in-car view again")
+  ok(not w.camOn(), "the in-car view again")
   fake.event("viceshift:view", YES)
   ok(w.click("In-car view"), "and off")
   w.step(30, 1)
-  eq(w.st.rendering, nil, "half a second: still waiting")
+  ok(not w.camOn(), "half a second: still waiting")
   w.step(45, 1)
-  ok(w.st.rendering ~= nil, "after a second the drift camera comes all the same")
+  ok(w.camOn(), "after a second the drift camera comes all the same")
 end)
 
 -- his words, Dec 23: "different cameras, like one front hood mounted, like Gran Turismo maybe, and then another like in
@@ -273,7 +276,7 @@ end)
 test("the plugin can't: the drift camera carries on, and the player is told why, once", function()
   local w = start()
   drive(w, 600, NO)
-  ok(w.st.rendering ~= nil, "the drift camera shows")
+  ok(w.camOn(), "the drift camera shows")
   eq(w.starts(), 1, "without a break")
   eq(w.count("the in-car view isn't there: another mod has it"), 1, "one line in the log")
   ok(fake.noted("no in-car view: another mod has it"), "and on the screen")
@@ -283,27 +286,35 @@ test("the plugin can't: the drift camera carries on, and the player is told why,
   ok(w.label("Not working: ViceHook.log says why"), "the page says so too")
 end)
 
-test("an older ViceShift.asi, and none at all", function()
+-- (Both views are the plugin's since 1.6.0: without it, or with an older one, the game's own camera shows.)
+test("an older ViceShift.asi, and none at all: the game's own camera, and the log says why, once", function()
   local w = start(nil, {pluginJson = '{"version":2,"build":"1.4.0","hooked":true}'})
   drive(w, 400)
-  ok(w.st.rendering ~= nil and w.starts() == 1, "the drift camera, without a break")
+  ok(not w.camOn() and w.starts() == 0, "neither view: the game's own camera")
+  eq(#w.st.cams, 0, "and no script camera")
   eq(w.count("older than the script"), 1, "says the plugin is old")
+  eq(w.count("no drift camera (the ViceShift.asi in the game's memory is an older one: start the game again)"), 1,
+    "and why there is no drift camera, once")
   fake.reset()
   w = start(nil, {plugin = false})
   drive(w, 400)
-  ok(w.st.rendering ~= nil, "no plugin: the drift camera")
+  ok(not w.camOn() and #w.st.cams == 0, "no plugin: the game's own camera")
+  drive(w, 1700)  -- (the plugin is asked for over half a minute)
+  ok(not w.camOn() and #w.st.cams == 0, "and it stays the game's own")
+  eq(w.count("ViceShift.asi didn't answer: no drift camera, no in-car view"), 1, "the log says what is missing")
+  eq(w.count("no drift camera (ViceShift.asi is missing)"), 1, "and why there is no drift camera, once")
 end)
 
 test("the game stays in third person: the drift camera is back after four seconds, and waits again once it's there",
   function()
   local w = start()
   drive(w, 180, WAIT)
-  eq(w.st.rendering, nil, "waiting for first person")
+  ok(not w.camOn(), "waiting for first person")
   drive(w, 180, WAIT)
-  ok(w.st.rendering ~= nil, "the drift camera is back")
+  ok(w.camOn(), "the drift camera is back")
   eq(w.count("the game stays in third person"), 1, "said once")
   drive(w, 30, YES)
-  eq(w.st.rendering, nil, "first person after all: the drift camera waits")
+  ok(not w.camOn(), "first person after all: the drift camera waits")
 end)
 
 test("the head doesn't turn with the phone out or while aiming; L1 as the clutch isn't aiming", function()
@@ -407,5 +418,5 @@ test("the game paused: the in-car view is still asked for, so it is there when t
   ok(#asked() >= n + 5 and last()["in"] == 1, "asked for all through it")
   run(5)
   eq(last()["in"], 1, "and after it")
-  eq(w.st.rendering, nil, "and no drift camera in between")
+  ok(not w.camOn(), "and no drift camera in between")
 end)

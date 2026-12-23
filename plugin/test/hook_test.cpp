@@ -1305,6 +1305,164 @@ static void chaseTests() {
         rule(0, 20);
         frame(20);
         CHECK(ours(noseYaw(d)), "and back at once");
+        // His word (Dec 23, 3:35 AM): "make sure there is no more camera switches ... the reverse camera is still a
+        // switch ... make sure they aren't switches, and it is using the new frame by frame method". With "looks"
+        // (seconds) in the mod's word, a look is swung round the car on every drawn frame, and back.
+        {
+            const double kPi = 3.14159265358979;
+            const char* quick = ",\"looks\":0.3";
+            // how far the view has gone round the car since MARK (degrees, + = counter-clockwise), frame by frame
+            double round = 0, before = 0, mostStep = 0, least = 0;
+            bool good = true;
+            const auto mark = [&] { round = mostStep = least = 0, good = true, before = viewYaw() - noseYaw(d); };
+            const auto look = [&](double to, const char* more, int frames, double v = 20, double slide = 0) {
+                for (int i = 0; i < frames; i++) {
+                    rule(to, v, more), frame(v, slide);
+                    const double now = viewYaw() - noseYaw(d), step = std::remainder(now - before, 2 * kPi) * kRad;
+                    before = now, round += step;
+                    mostStep = std::max(mostStep, std::fabs(step)), least = std::min(least, step);
+                    good = good && looksAtCar();
+                }
+            };
+            settle(20);
+            mark();
+            look(kPi, quick, 1);
+            const double first = round;
+            look(kPi, quick, 17);
+            CHECK(first > 0.5 && first < 8 && round > 169 && round < 180 && mostStep < 18 && least > -1e-3 && good,
+                  "a look behind is swung round the car: begun softly, under 18 degrees in any frame, never back, on the car "
+                  "on every frame, and all but there in 0.3 s");
+            look(kPi, quick, 60);
+            CHECK(std::fabs(round - 180) < 0.02 && ours(noseYaw(d) + kPi) && looksAtCar(), "then exactly behind, and at rest there");
+            mark();
+            look(0, quick, 18);
+            const double back = round;
+            look(0, quick, 60);
+            CHECK(back < -169 && mostStep < 18 && std::fabs(round + 180) < 0.02 && ours(noseYaw(d)) && good,
+                  "let go: swung back the way it came, to exactly behind the nose");
+            // to a side and on: the short way round each time
+            mark();
+            look(kPi / 2, quick, 80);
+            const double side = round;
+            look(kPi, quick, 80);
+            const double behind = round;
+            look(-kPi / 2, quick, 80);
+            const double other = round;
+            look(0, quick, 80);
+            CHECK(std::fabs(side - 90) < 0.05 && std::fabs(behind - 180) < 0.05 && std::fabs(other - 270) < 0.05 &&
+                  std::fabs(round - 360) < 0.05 && mostStep < 9 && good && ours(noseYaw(d)),
+                  "to a side, on to behind, on to the other side, let go: a quarter turn each, the short way, never 9 degrees a frame");
+            // one side straight to the other (the stick thrown across): back past the view behind the car
+            mark();
+            look(kPi / 2, quick, 80);
+            look(-kPi / 2, quick, 80);
+            const double across = round;
+            look(0, quick, 80);
+            CHECK(std::fabs(across + 90) < 0.05 && std::fabs(round) < 0.05, "from one side to the other: through the view behind the car");
+            // let go of a tenth of a second in: it turns back from where it has got to
+            mark();
+            look(kPi, quick, 6);
+            const double part = round;
+            look(0, quick, 4);
+            const double on = round;
+            look(0, quick, 80);
+            CHECK(part > 60 && part < 110 && on > part - 30 && on < part + 15 && mostStep < 18 && std::fabs(round) < 0.05 && good,
+                  "let go of a tenth of a second in: no jump back, the view turns round from where it has got to");
+            // pressed again as it comes back: on round to behind from there
+            mark();
+            look(kPi, quick, 80);
+            look(0, quick, 6);
+            look(kPi, quick, 80);
+            CHECK(std::fabs(round - 180) < 0.05 && mostStep < 18, "pressed again on its way back: round to behind again from there");
+            look(0, quick, 80);
+            // the same swing at 30 and at 120 frames a second
+            double at[2] = {0, 0};
+            int n = 0;
+            for (int rate : {30, 120}) {
+                settle(20);
+                for (int i = 0; i < rate / 5; i++) {
+                    rule(kPi, 20, quick);
+                    d.frame(20, 0, 0, 1.0 / rate), gameFollow(d), tick(), finalizeAt(kFollowCallA);
+                }
+                at[n++] = std::remainder(viewYaw() - noseYaw(d), 2 * kPi) * kRad;
+            }
+            CHECK(at[0] > 140 && at[0] < 155 && std::fabs(at[0] - at[1]) < 0.3, "the same swing at 30 and at 120 frames a second");
+            // the reversing view's own pace
+            settle(20);
+            mark();
+            look(kPi, ",\"looks\":0.5", 30);
+            const double half = round;
+            look(kPi, ",\"looks\":0.5", 90);
+            CHECK(half > 169 && half < 180 && mostStep < 11 && std::fabs(round - 180) < 0.02 && good,
+                  "at half a second (the view behind when backing up): all but there in half a second, under 11 degrees a frame");
+            // which way round: on round the side the view already leans to (in a slide), else counter-clockwise
+            double way[2] = {0, 0};
+            n = 0;
+            for (double slide : {30.0, -30.0}) {
+                settle(20);
+                for (int i = 0; i < 300; i++) rule(0, 20), frame(20, slide, 0);
+                mark();
+                look(kPi, quick, 5, 20, slide);
+                way[n++] = round;
+            }
+            CHECK(way[0] < -20 && way[1] > 20, "in a slide the look goes on round the side the view leans to");
+            // The mod stands aside (the phone, the game's wheel) or falls silent with the view behind: the look swings
+            // back first, then the view is eased to the game's own. Never a cut, and it doesn't stay behind.
+            for (int silent = 0; silent < 2; silent++) {
+                settle(20);
+                look(kPi, quick, 80);
+                mark();
+                if (!silent) chase("{\"on\":0}");
+                bool whole = true;
+                for (int i = 0; i < 150; i++) {
+                    frame(20);
+                    const double now = viewYaw() - noseYaw(d), step = std::remainder(now - before, 2 * kPi) * kRad;
+                    before = now, mostStep = std::max(mostStep, std::fabs(step));
+                    whole = whole && sound(followPose());
+                }
+                d.frame(20, 0, 0), gameFollow(d);
+                const Pose game = followPose();
+                tick();
+                finalizeAt(kFollowCallA);
+                CHECK(mostStep < 18 && whole && same(game, followPose()),
+                      silent ? "the mod silent with the view behind: swung back, then the game's own camera, no cut"
+                             : "switched off with the view behind: swung back, then the game's own camera, no cut");
+            }
+            // a look held as the camera comes, the game's own view behind the car: the view comes first (a third of
+            // a second), then the look is swung round from there
+            g_chaser = Chaser();
+            for (int i = 0; i < 40; i++) frame(20);
+            mark();
+            look(kPi, quick, 20);
+            const double start = round;
+            look(kPi, quick, 100);
+            CHECK(std::fabs(start) < 1 && mostStep < 18 && ours(noseYaw(d) + kPi) && looksAtCar(),
+                  "a look held as the camera comes: no cut to it, swung round once the view is whole");
+            look(0, quick, 80);
+            // the game's own view looks behind as well (its own look behind): ours comes looking that way, no swing
+            const auto gameBehind = [&](bool word) {
+                if (word) rule(kPi, 20, quick);
+                d.frame(20, 0, 0), gameFollow(d, 6.5, 1.9, 180), tick(), finalizeAt(kFollowCallA);
+            };
+            for (int i = 0; i < 40; i++) frame(20);  // (the mod's word of before has gone stale)
+            g_chaser = Chaser();
+            for (int i = 0; i < 10; i++) gameBehind(false);
+            double jump = 0;
+            for (int i = 0; i < 60; i++) {
+                const neckfx::Vec was = fromCar();
+                gameBehind(true);
+                const neckfx::Vec now = fromCar(), moved = now + was * -1.f;
+                jump = std::max(jump, double(std::sqrt(neckfx::dot(moved, moved))));
+            }
+            CHECK(jump < 0.2 && ours(noseYaw(d) + kPi) && looksAtCar(),
+                  "the game's own view behind as well: ours comes looking that way, eased from it, no swing");
+            for (int i = 0; i < 40; i++) rule(0, 20, quick), frame(20);
+            CHECK(has(g_helloJson, "\"looks\":true"), "the hello says the plugin swings the looks");
+            chase("{\"on\":1,\"yaw\":0,\"rule\":1,\"looks\":99}");
+            CHECK(g_chaseView.looks == 3, "a swing of 99 seconds is held to 3");
+            chase("{\"on\":1,\"yaw\":0,\"rule\":1,\"looks\":-1}");
+            CHECK(g_chaseView.looks == 0, "and one under nothing is none");
+        }
         // the game paused: its clock stands, the view stays
         for (int i = 0; i < 120; i++) rule(0, 20), frame(20, 30, 0);
         const double held = turned();
@@ -1339,6 +1497,40 @@ static void chaseTests() {
         CHECK(g_chaseView.set.swing == built.swing && g_chaseView.set.lag == built.lag && g_chaseView.set.dead == built.dead &&
               g_chaseView.set.farthest == built.farthest, "and the ones not said are main.lua's as built");
         CHECK(has(g_helloJson, "\"rule\":true"), "the hello says the plugin can");
+    }
+    // the look by itself (chasefx.h)
+    {
+        chasefx::Look l;
+        const float dt = 1 / 60.f, pi = chasefx::kPi;
+        CHECK(l.at() == 0 && l.step(pi, 0, dt) == chasefx::wrap(pi) && l.step(0.5f, 0.01f, dt) == 0.5f,
+              "no time for the swing (0, or under a fiftieth of a second): there at once");
+        l.set(0);
+        const float one = l.step(pi, 0.3f, dt);
+        CHECK(one > 0.01f && one < 0.15f && l.step(pi, 0.3f, 0) == one && l.step(pi, 0.3f, 5) == one && l.step(pi, 0.3f, NAN) == one,
+              "a frame of no length, of five seconds or of no number: the look as it was");
+        CHECK(std::isfinite(l.step(NAN, 0.3f, dt)) && std::isfinite(l.step(pi, NAN, dt)), "no number for the look or its time: still a number");
+        // straight on with no lean: counter-clockwise; with a lean the other way: clockwise
+        l.set(0);
+        const float ccw = l.step(pi, 0.3f, dt, 0);
+        l.set(0);
+        const float cw = l.step(pi, 0.3f, dt, -0.2f);
+        CHECK(ccw > 0 && cw < 0 && std::fabs(ccw + cw) < 1e-6f, "straight across with nothing else to go by: by the lean");
+        // a second of a quarter-second swing at 240 frames a second: never past the look, and there in the end
+        l.set(0);
+        bool within = true;
+        for (int i = 0; i < 240; i++) within = within && l.step(pi / 2, 0.25f, 1 / 240.f) <= pi / 2 + 1e-5f;
+        CHECK(within && l.at() == pi / 2, "from rest it never swings past the look, and ends exactly on it");
+        // one long frame (a quarter of a second) can't overshoot either
+        l.set(0);
+        const float lump = l.step(pi / 2, 0.3f, 0.25f);
+        CHECK(lump > 1.2f && lump <= pi / 2, "one long frame: most of the way, not past it");
+        // round and round: the look stays within half a turn each way
+        l.set(0);
+        bool held = true;
+        const float asks[] = {pi / 2, pi, -pi / 2, 0, -pi / 2, -pi, pi / 2, pi, 0};
+        for (float to : asks)
+            for (int i = 0; i < 90; i++) held = held && std::fabs(l.step(to, 0.3f, dt)) <= pi + 2e-3f;
+        CHECK(held && l.at() == 0, "looks round and round: the angle stays within half a turn, and ends on none");
     }
     // the rule by itself (chasefx.h): the car's travel
     {

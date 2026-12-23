@@ -1,62 +1,78 @@
 # Changelog
 
-## Next (not released)
+## 1.6.0 (2026-12-23)
 
-- **The drift camera is worked out frame by frame.** With `ViceShift.asi`, the drift camera is now the game's own
-  third-person camera, which the plugin places on every frame the game draws, and the plugin works the view out
-  itself on each of those frames, from where the car is on that frame, the way it does the in-car view. The rule is
-  the same as before, number for number (the swing into a slide, the dead point, the lag behind the nose, the
-  looks), with the same angle, distance, height and field of view; the menu's and the Developer page's numbers
-  apply to it as before. There are no script cameras and no blends, which is where the small twitches in slow
-  driving came from: the mod's script is run on fewer and less even frames than the game draws, and each blend
-  between them ended a few milliseconds off its frame. Coming and going (the phone, getting out) is eased over a
-  third of a second instead of a cut. The camera as it was, two blended script cameras, is kept as it is: it is
-  used without the plugin, on another game build or with another mod on that camera (`ViceHook.log` says why), with
-  `cam_one = false` in `config.lua`, and with the Developer page's *Classic chase cam* switch ticked, to
-  compare the two. The follow camera's addresses are from
-  [FirstPersonRealism](https://github.com/watafoki/FirstPersonRealism) by watafoki (MIT).
+**The drift camera is reworked.** It is one camera now, worked out and placed anew on every frame the game draws:
+as smooth as your frame rate at every speed, with no cut anywhere and no frame rate lost. An in-car view joins it.
+Both are the work of `ViceShift.asi`, so copy in the new one with the scripts and restart the game.
+
+- **One drift camera, frame by frame.** The drift camera is the game's own third-person camera, which
+  `ViceShift.asi` places on every frame the game draws, from where the car is on that very frame. The rule is the
+  one you know, number for number (the swing into a slide, the dead point, the lag behind the nose), with the same
+  angle, distance, height and field of view, and the menu's settings apply as before. There are no script cameras
+  and no blends any more, which is where the small twitches in slow driving, in donuts and at a slide's start came
+  from: the mod's script is run on fewer and less even frames than the game draws, and every blend between two
+  cameras ended a few milliseconds off its frame. Coming and going (the phone, getting in and out) is eased over a
+  third of a second.
+- **No camera cuts.** Looking behind (R3) and to the sides (the right stick) swings the view round the car in about
+  a third of a second, and back the way it came, instead of cutting. From one side to the other it passes behind
+  the car.
+- **The reverse view is back, as a swing.** Backing up from a stop with the brake held, the view turns round to
+  where the car goes in half a second, and back once you drive off. It doesn't come after a hit or in a spin. R3
+  looks the other way meanwhile. *Reverse view* on the Drift camera settings page turns it off (`cam_reverse`).
+- **No frame rate lost.** The plugin's work for the drift camera is about a hundredth of a millisecond a frame. The
+  in-car view and the game's own gearbox read the game's memory the same quick way now: asked through ViceHook's
+  guarded read on every frame, which is slow in ViceHook up to 0.30, the in-car view cost about 5 ms a frame.
+- **Race mode keeps the drift camera.** Race mode is the game's own grip without the drift torque, as before; the
+  drift camera and its settings now work there too.
+- **The two blended cameras are gone.** 1.5.0's drift camera, its donut camera and their settings
+  (`cam_ride_with_car`, `cam_method`, `cam_third`) have left the mod; a `config.lua` kept from before may still
+  have those lines, and they do nothing. The drift camera needs `ViceShift.asi` and game build 1.0.2.1: without
+  the plugin, on another build or with another mod on that camera, the game's own camera shows, the menu's row
+  says why (*Drift camera (restart the game)*, *Drift camera (needs ViceShift.asi)*) and `ViceHook.log` says it in
+  full. The follow camera's addresses are from [FirstPersonRealism](https://github.com/watafoki/FirstPersonRealism)
+  by watafoki (MIT).
+- **An in-car view that swings with the slide, like Assetto Corsa's NeckFX.** *In-car view* on the main page (off
+  as the mod comes) puts you in the game's own first person while you drive a car: your head turns to where the
+  car slides, leans with the push of the corner, and is left behind a little under power and braking. The view
+  starts straight ahead. The right stick looks round as always, and your head waits while you do, while you aim
+  and while the phone is out. The drift camera waits meanwhile. *In-car view settings >* under it has:
+  - **View**: driver's seat, hood or bumper (the hood and bumper views are the game's own first person moved onto
+    the car's middle line, fixed to the car);
+  - **Preset**: Steady, Race, Standard, Rally, Drift, Drift sharp, from a fixed view to the fastest look into a
+    slide. Standard is NeckFX's own. What you change is kept as that preset's own, marked "(yours)", and is there
+    again when you come back to it; *Reset presets to default*, pressed twice, puts every preset back as it came;
+  - *Following >*: slide, track and steering following, each with its amount and its speed, and from how small a
+    slide the look starts. Track following looks into the bend you are on: GTA VI has no racing line to look
+    along. NeckFX's own look is about half a second behind a fast change of direction: slide speed 250 % or 400 %
+    (the Drift presets) keeps up with it;
+  - *Head and position >*: lean in corners, head tilt, braking and power, bumps (each from 0 to 200 % of NeckFX's
+    own), and each view's height and forward.
+
+  Cars only, game build 1.0.2.1; `ViceHook.log` says why if it can't.
+- **Nothing of the mod's stays over the pause menu or the map.** The menu, from any page, the gear panel, the key's
+  dial and the drift score's box leave the screen the moment Options (pause) or Share (map) is pressed, and come
+  back when you are in the game again; the menu stays shut. The game stops running mods while those screens are up
+  and the mod loader keeps showing a mod's last picture, so the fix in 1.5.0 could never act. `ViceShift.asi` now
+  holds the press back for a frame or two until the picture is gone.
 - **Back keeps your place in the menu.** Back, Circle or Escape out of a page leaves the cursor on the row that
   opened it, instead of the page's top row. Opening a page still starts on its first row.
 - **Ignition start is a switch.** *Ignition start* on the Gearing page turns the key start on and off (`ignition`):
   off, a stall bogs the engine as before and nothing has to be turned; an engine that was off is running again
   at once.
+- **Each car's own gear count** is a switch on the main page, under Manual gears (it was on the Gearing page), and
+  **Game's own gearbox** moved to the Developer page. That switch could cost frame rate on some PCs (*Help wanted*
+  in 1.5.0). Its reads of the game's memory are the quick ones now, which may well have been the cause: not yet
+  confirmed, so reports are welcome.
+- **The Developer page** has the camera rule's numbers: the aim's ease, the dead point with its catch-up and settle
+  times, and how long a look and the reverse view take to swing round. The sliders for blends are gone with the
+  blends.
 - **Lighter on slow PCs.** The first seconds in a car no longer freeze for about half a second (and the mod loader
   no longer warns "takes 15 ms a frame" there): the loader's one-time set-up for the phone now runs while the game
   loads. Each frame asks the loader for the pad, the phone, the game's clock and the screen's size once instead of
   two to four times.
-- **More on the In-car view page.** Lean in corners, head tilt, braking and power, bumps (each from 0 to 200 % of
-  NeckFX's own), and seat height and seat forward to move the head off the roof or the driver. The view now starts
-  straight ahead when the in-car view comes on, wherever the game's camera looked before.
-- **In-car view: presets, hood and bumper views, follow speeds.** The *In-car view* switch is on the main page now,
-  with *In-car view settings >* under it, as the drift camera has. There: **View** (driver's seat, hood, bumper:
-  the hood and bumper views are the game's own first person moved onto the car's middle line, fixed to the car),
-  **Preset** (Steady, Race, Standard, Rally, Drift, Drift sharp: from a fixed view to the fastest look into a slide;
-  Standard is NeckFX's own; what you change on the two pages below is kept as that preset's own, marked
-  "(yours)", and is there again when you come back to it; *Reset presets to default* at the bottom, pressed twice,
-  puts every preset back as it came), and two pages, *Following >* (slide, track and steering
-  following, each with its amount and now its **speed**, and from how small a slide the look starts) and *Head and
-  position >* (lean, tilt, braking and power, bumps, and each view's height and forward). NeckFX's own look is about
-  half a second behind a fast change of direction: slide speed 250 % or 400 % (the Drift presets) keeps up with it.
-- **Fixed: stuck in first person after the in-car view was switched off.** The drift camera came on before the game
-  was back in third person, and the game stayed in first person underneath, to be seen as soon as the drift camera
-  was unticked or stood aside. The drift camera now waits for the plugin's word that the game is in third person
-  again, a second at most. And when something else keeps switching the view while the in-car view asks for first
-  person, the in-car view stands back instead of fighting it (the log says so).
-- **Each car's own gear count** is a switch on the main page, under Manual gears (it was on the Gearing page), and
-  **Game's own gearbox** moved to the Developer page.
-- **Nothing of the mod's stays over the pause menu or the map.** The menu, from any page, the gear panel, the key's
-  dial and the drift score's box leave the screen the moment Options (pause) or Share (map) is pressed, and come
-  back when you are in the game again; the menu stays shut. The game stops running mods while those screens are up
-  and the mod loader keeps showing a mod's last picture, so the fix in 1.5.0 could never act. The new
-  `ViceShift.asi` holds the press back for a frame or two until the picture is gone (restart the game).
-- **An in-car view that swings with the slide, like Assetto Corsa's NeckFX.** *In-car view >* in the menu has the
-  switch (off as the mod comes) and NeckFX's own options under it: slide following and its amount, track following
-  with its amount and distance, and steering following for when track following is off. With it on you drive in the
-  game's own first person: your head turns to where the car slides, leans with the push of the corner, and is left
-  behind a little under power and braking. The right stick looks round as always, and your head waits while you do,
-  while you aim and while the phone is out. The drift camera waits meanwhile, and is as it was with the switch off.
-  Track following looks into the bend you are on: GTA VI has no racing line to look along. Cars only. Needs the new
-  `ViceShift.asi` (restart the game) and game build 1.0.2.1; `ViceHook.log` says why if it can't.
+- **No recorder in the release.** `cam_debug` (the camera's recording for bug reports) is a developer's tool now and
+  does nothing in a release. For a camera problem a short clip says the most.
 
 ## 1.5.0 (2026-12-22)
 
