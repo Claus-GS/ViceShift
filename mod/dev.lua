@@ -108,15 +108,40 @@ end
 -- many frames ran long (over one and a half of the usual), how many frames the mod was run on, the mod's own time a
 -- frame, and which gearbox was in use. Read-only: it sums the frame clock's numbers and changes nothing.
 local function fresh()
-  return {ms = 0, frames = 0, ticks = 0, long = 0, speed = 0, native = 0, ft = {},
+  return {ms = 0, frames = 0, ticks = 0, long = 0, speed = 0, native = 0, ft = {}, view = {},
           word = {ms = 0, n = 0}, after = {ms = 0, n = 0}, rest = {ms = 0, n = 0}}
 end
 local P = fresh()
+-- The plugin's own time (his report, Dec 23, 2:49 AM: "with the frame by frame chase cam, I lose about 20 FPS"; his
+-- log: 35 frames a second against 49 on the two cameras, the mod's own time the same). Asked for once a second, and
+-- ViceShift.asi says once a second what its work took ("viceshift:spent", microseconds: the one camera's frame, its
+-- script's tick, its guarded reads of the game's memory, and how often the game set a field of view). Summed here
+-- for the ten seconds' line, which also says which camera showed.
+local function plugin() return {cam = 0, camN = 0, camMost = 0, tick = 0, tickN = 0, tickMost = 0, guard = 0,
+                                guardN = 0, guardMost = 0, lensN = 0} end
+local Q, askedAt = plugin(), 0
+vh.on("viceshift:spent", function(_, v)
+  if type(v) ~= "table" then return end
+  for _, k in ipairs({"cam", "tick", "guard"}) do
+    local n = tonumber(v[k .. "N"]) or 0
+    Q[k], Q[k .. "N"] = Q[k] + (tonumber(v[k]) or 0) * n, Q[k .. "N"] + n
+    Q[k .. "Most"] = math.max(Q[k .. "Most"], tonumber(v[k .. "Most"]) or 0)
+  end
+  Q.lensN = Q.lensN + (tonumber(v.lensN) or 0)
+end)
 local wordAt, wordTick  -- the plugin's last word about the game's gearbox, and whether this tick is the one after it
 function DEV.frame()
   local ms = (S.camDt or 0) * 1000
   if ms <= 0 or S.paused then return end
+  local clock = vh.ticks()
+  if clock - askedAt >= 1000 then
+    askedAt = clock
+    vh.emit("viceshift:meter", {on = 1})
+  end
   P.ms, P.frames, P.ticks = P.ms + ms, P.frames + (S.tickFrames or 1), P.ticks + 1
+  local view = S.one and "frame by frame" or ((S.cam or S.ring) and "two cameras") or
+    (HAND.IN.ok and HAND.IN.first and "in-car") or "the game's own"
+  P.view[view] = (P.view[view] or 0) + 1
   local ft = S.frameTime
   if ft then
     P.ft[#P.ft + 1] = ft
@@ -161,6 +186,15 @@ function DEV.frame()
     end
     L.sum = {}
   end
+  local views = {}
+  for k, n in pairs(P.view) do views[#views + 1] = string.format("%s %.0f %%", k, n / P.ticks * 100) end
+  table.sort(views)
+  local function per(k) return Q[k .. "N"] > 0 and Q[k] / Q[k .. "N"] or 0 end
+  vh.log(string.format("Vice Shift dev: perf, the plugin, camera %s: its camera work %.2f us a call (%.0f at most, " ..
+    "%d calls), its script %.2f us a tick (%.0f at most, %d ticks), %d guarded reads of %.0f us (%.0f at most), " ..
+    "the game set a field of view %d times", table.concat(views, ", "), per("cam"), Q.camMost, Q.camN, per("tick"),
+    Q.tickMost, Q.tickN, Q.guardN, per("guard"), Q.guardMost, Q.lensN))
+  Q = plugin()
   P = fresh()
 end
 -- <<< dev

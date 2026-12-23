@@ -89,6 +89,7 @@ local function down(w) fake.key("DOWN", true) w.step(1, 1) fake.key("DOWN", fals
 
 -- the measuring tools' words: none of them in a file of the release
 local MEASURING = {">>> dev", "<<< dev", "HAND.lap", "LAP_MS", "kindSay", "DEV.frame", "dev.frame", "dev: perf",
+  "viceshift:meter", "viceshift:spent",
   "a slow frame"}
 -- the Developer page's rows, as mod/dev.lua names them
 local ROWS = {"Blend length (ms)", "Blend most turn (deg)", "Full length from (deg/s)", "Aim ease (1/s)",

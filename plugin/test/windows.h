@@ -55,4 +55,13 @@ inline void* GetProcAddress(HMODULE m, const char* name) {
     return m == g_testSdl && strcmp(name, "SDL_GetGamepadButton") == 0 ? g_testButtonFn : nullptr;
 }
 inline BOOL DisableThreadLibraryCalls(HMODULE) { return TRUE; }
+// (the plugin's own timers: 100 ns ticks, as on Windows)
+typedef struct { LONG64 QuadPart; } LARGE_INTEGER;
+inline BOOL QueryPerformanceCounter(LARGE_INTEGER* t) {
+    timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    t->QuadPart = ts.tv_sec * 10000000LL + ts.tv_nsec / 100;
+    return TRUE;
+}
+inline BOOL QueryPerformanceFrequency(LARGE_INTEGER* f) { return f->QuadPart = 10000000, TRUE; }
 inline void Sleep(DWORD) {}

@@ -89,8 +89,11 @@ static int fakeHookInstall(HMODULE, void* target, void*, void** original, const 
     return 5;
 }
 static BOOL fakeHookRemove(int id) { return g_removes += id == 5, TRUE; }
+static int g_asks;         // ViceHook's guarded reads so far
+static bool g_refuseRead;  // the memory asked about isn't there
 static BOOL fakeMemRead(const void* at, void* out, size_t n) {
-    if (!at) return FALSE;
+    g_asks++;
+    if (!at || g_refuseRead) return FALSE;
     memcpy(out, at, n);
     return TRUE;
 }
@@ -108,13 +111,14 @@ static int fakeBuildName(char* out, int cap) {
     snprintf(out, cap, "%s", g_buildName);
     return static_cast<int>(strlen(g_buildName));
 }
-static char g_json[256], g_viewJson[256], g_chasedJson[256], g_helloJson[256], g_logged[4096];
-static int g_viewSaid, g_chasedSaid;
+static char g_json[256], g_viewJson[256], g_chasedJson[256], g_helloJson[256], g_spentJson[400], g_logged[4096];
+static int g_viewSaid, g_chasedSaid, g_spentSaid;
 static BOOL fakeEmit(const char* name, const char* json) {
     if (strcmp(name, "viceshift:gearbox") == 0) snprintf(g_json, sizeof(g_json), "%s", json);
     if (strcmp(name, "viceshift:view") == 0) snprintf(g_viewJson, sizeof(g_viewJson), "%s", json), g_viewSaid++;
     if (strcmp(name, "viceshift:chased") == 0) snprintf(g_chasedJson, sizeof(g_chasedJson), "%s", json), g_chasedSaid++;
     if (strcmp(name, "viceshift:plugin") == 0) snprintf(g_helloJson, sizeof(g_helloJson), "%s", json);
+    if (strcmp(name, "viceshift:spent") == 0) snprintf(g_spentJson, sizeof(g_spentJson), "%s", json), g_spentSaid++;
     return TRUE;
 }
 static void fakeLog(const char* line) {
@@ -1286,6 +1290,95 @@ static void chaseTests() {
         const float was = r.yaw();
         CHECK(r.step(0.3f, 1, 1, 0, set) == was && r.step(NAN, 1, 1, dt, set) == was && r.step(0.3f, 1, 1, 5, set) == was &&
               std::isfinite(r.step(0, NAN, 0, dt, set)), "a frame of no length, or with no number in it, changes nothing");
+    }
+    // His report (Dec 23, 2:49 AM): "with the frame by frame chase cam, I lose about 20 FPS". ViceHook's guarded read
+    // asks Windows about the pages on every call; six of them on every frame were the loss. A place that reads asks
+    // once, then reads what is there.
+    {
+        static uint8_t pages[3 * 4096];
+        uint64_t cell = 0x1122334455667788ull, got = 0;
+        Peek k;
+        g_asks = 0;
+        CHECK(peek(k, &cell, &got, 8) && got == cell && g_asks == 1, "the first read at a place asks ViceHook");
+        cell = 7;
+        bool read = true;
+        for (int i = 0; i < 100; i++) g_testNow += 16, read = read && peek(k, &cell, &got, 8);
+        CHECK(read && got == 7 && g_asks == 1, "the next ones, 1.6 s of frames, read what is there now and ask nothing");
+        g_testNow += kPeekMs + 8 * kPeekApart;
+        CHECK(peek(k, &cell, &got, 8) && g_asks == 2, "asked again once two seconds or so have gone");
+        CHECK(peek(k, &cell, &got, 8) && g_asks == 2, "and then not again");
+        memset(pages, 0x5A, sizeof(pages));
+        CHECK(peek(k, pages + 100, &got, 8) && g_asks == 3 && got == 0x5A5A5A5A5A5A5A5Aull, "the block on another page: asked");
+        CHECK(peek(k, pages + 200, &got, 8) && g_asks == 3, "elsewhere on the same page: not asked");
+        const size_t edge = 4096 - (reinterpret_cast<uintptr_t>(pages) & 4095);  // the first byte of the buffer's next page
+        CHECK(peek(k, pages + edge - 4, &got, 8) && g_asks == 4, "a block that ends on the next page: asked");
+        CHECK(peek(k, pages + edge - 2, &got, 8) && g_asks == 4, "(the same two pages: not asked)");
+        CHECK(peek(k, pages + edge, &got, 8) && g_asks == 5, "(the second of them alone: asked)");
+        g_refuseRead = true;
+        g_testNow += kPeekMs + 8 * kPeekApart;
+        got = 1;
+        CHECK(!peek(k, pages + edge, &got, 8) && got == 1 && g_asks == 6, "memory that has gone: found when asked again, nothing read");
+        g_refuseRead = false;
+        CHECK(peek(k, pages + edge, &got, 8) && g_asks == 7 && peek(k, pages + edge, &got, 8) && g_asks == 7,
+              "and what was known about the place is forgotten: asked anew, once");
+        CHECK(!peek(k, nullptr, &got, 8) && !peek(k, reinterpret_cast<void*>(0x4000), &got, 8) && !peek(k, &cell, &got, 0) &&
+              !peek(k, reinterpret_cast<void*>(~uintptr_t(3)), &got, 8) && g_asks == 7,
+              "no address, a small one, no length, or one past the end of memory: no, and nothing read");
+
+        // the one camera's own frames
+        int placed = 0, askedIn = 0;  // frames the one camera placed, and frames with a guarded read in them
+        const auto drive = [&](int frames) {
+            for (int i = 0; i < frames; i++) {
+                const int before = g_asks;
+                chaseYaw(noseYaw(d)), frame(10);
+                placed += g_chaseWroteAt.load() == g_testNow, askedIn += g_asks > before;
+            }
+        };
+        drive(40);
+        placed = 0, g_asks = 0;
+        drive(60);
+        CHECK(placed == 60, "(the one camera places every frame)");
+        CHECK(g_asks == 0, "a second of the one camera's frames: the game's memory isn't asked about once");
+        g_asks = 0;
+        drive(600);  // 9.6 s
+        CHECK(g_asks >= 15 && g_asks <= 30, "ten seconds of them: each of its five places asks every two seconds or so");
+        // the same frames by the guarded read alone would have asked six times on each
+        // the script thread holds (the pause menu, the map): nobody says that the car is still there
+        drive(2);
+        g_asks = 0;
+        g_testNow += kVouchMs + 1;
+        int asked = 0;
+        for (int i = 0; i < 8; i++) {
+            const int before = g_asks;
+            d.frame(10, 0, 0), gameFollow(d), finalizeAt(kFollowCallA);
+            asked += g_asks > before;
+        }
+        CHECK(asked == 8, "the script thread silent: the car is asked about on every frame of the camera, as before");
+        drive(3);
+        askedIn = 0;
+        drive(30);
+        CHECK(askedIn <= 5, "it runs again: read as it is again (at most each place's own asking in half a second)");
+
+        // what it took, for the developer's meter alone
+        g_spentSaid = 0;
+        for (int i = 0; i < 130; i++) drive(1), spentTick(g_testNow);
+        CHECK(g_spentSaid == 0, "nobody asked what the plugin's work takes: nothing is said");
+        for (int i = 0; i < 200; i++) {
+            if (i % 60 == 0) onMeter("viceshift:meter", "{\"on\":1}", nullptr);
+            drive(1), g_spentScript.add(perfNow() - perfNow()), spentTick(g_testNow);
+        }
+        CHECK(g_spentSaid == 2 || g_spentSaid == 3, "the meter asks: said once a second (the first, of the time before, is left out)");
+        CHECK(has(g_spentJson, "\"cam\":") && has(g_spentJson, "\"camMost\":") && has(g_spentJson, "\"tick\":") &&
+              has(g_spentJson, "\"guard\":") && has(g_spentJson, "\"guardN\":") && has(g_spentJson, "\"lensN\":"),
+              "the camera's frame, the script's tick, the guarded reads and the lens are in it");
+        const double camN = field(g_spentJson, "camN", 0), tickN = field(g_spentJson, "tickN", 0);
+        CHECK(camN >= 55 && camN <= 70 && tickN >= 55 && tickN <= 70, "a second's worth of each: about sixty");
+        CHECK(field(g_spentJson, "cam", -1) >= 0 && field(g_spentJson, "cam", -1) < 200 &&
+              field(g_spentJson, "camMost", -1) >= field(g_spentJson, "cam", 0), "in microseconds: an average and the most");
+        const int said = g_spentSaid;
+        g_testNow += 3100;
+        for (int i = 0; i < 130; i++) drive(1), spentTick(g_testNow);
+        CHECK(g_spentSaid == said, "the meter gone for three seconds: nothing more is said");
     }
     // a reload: everything as the game had it
     onUnload();

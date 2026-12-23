@@ -133,6 +133,81 @@ void log(const char* fmt, ...) {
     pLog(line);
 }
 
+// ---- the game's memory, read on every frame -------------------------------------------------------------------------
+// ViceHook's guarded read (memRead) asks Windows about the pages on every call: a system call or two, and where the
+// game keeps its things (regions of gigabytes) that can take up to a millisecond. Six of them on every frame were the
+// frame rate: his report, Dec 23, 2:49 AM ("with the frame by frame chase cam, I lose about 20 FPS"), and his log
+// (41 frames a second against 45 with the two cameras, the mod's own time the same; ViceHook: "plugin ViceShift.asi
+// takes 5.0 ms a frame").
+// So a place in this code that reads the same block again and again asks once: when the block is first read there,
+// when it is on other pages than the last time, and again every kPeekMs (each place a little apart from the others,
+// kPeekApart, so that no frame waits for several). In between it is copied as it is. What the guarded read is for
+// stays: memory that isn't there (another build, the game still loading) is found on the first read, and what the
+// game takes away later within kPeekMs. The car is the one thing a camera reads that the game can take away while
+// the camera runs: see carVouched().
+// For the one camera only so far (his word, Dec 23, 3:08 AM: "it also has to be done for the neck effects once it's
+// figured out and fixed for Chase Cam. But let's do the testing on Chase Cam first"): the in-car view's frame and the
+// game's own gearbox, which ask on every frame and ten times a second, still ask every time.
+constexpr ULONGLONG kPeekMs = 2000, kPeekApart = 170;
+struct Peek {  // one place in this code that reads; one thread at a time
+    uintptr_t first = 0, last = 0;  // the pages found readable
+    ULONGLONG at = 0;               // and when
+};
+
+// Time spent at a place, summed by the thread that spends it; read and emptied by the script thread for the mod's
+// developer page and log (the timer's own ticks: 100 ns on Windows).
+int64_t g_perfHz = 0;
+inline int64_t perfNow() {
+    LARGE_INTEGER t;
+    QueryPerformanceCounter(&t);
+    return t.QuadPart;
+}
+struct Spent {
+    std::atomic<int64_t> sum{0}, most{0};
+    std::atomic<uint32_t> n{0};
+    void add(int64_t t) {
+        sum.fetch_add(t, std::memory_order_relaxed), n.fetch_add(1, std::memory_order_relaxed);
+        int64_t m = most.load(std::memory_order_relaxed);
+        while (t > m && !most.compare_exchange_weak(m, t, std::memory_order_relaxed)) {}
+    }
+    // microseconds: the average and the most since the last call, and how many
+    void take(double* avg, double* top, uint32_t* count) {
+        const uint32_t c = n.exchange(0, std::memory_order_relaxed);
+        const int64_t s = sum.exchange(0, std::memory_order_relaxed), m = most.exchange(0, std::memory_order_relaxed);
+        if (g_perfHz <= 0) {
+            LARGE_INTEGER f;
+            if (QueryPerformanceFrequency(&f)) g_perfHz = f.QuadPart;
+        }
+        const double us = g_perfHz > 0 ? 1e6 / double(g_perfHz) : 0.0;
+        *avg = c ? double(s) * us / double(c) : 0.0, *top = double(m) * us, *count = c;
+    }
+};
+Spent g_spentGuard, g_spentCamera, g_spentScript;  // the guarded reads, the one camera's frame, the script's tick
+
+// ViceHook's guarded read, its time counted
+bool ask(const void* from, void* out, size_t n) {
+    const int64_t t0 = perfNow();
+    const bool ok = pMemRead(from, out, n);
+    g_spentGuard.add(perfNow() - t0);
+    return ok;
+}
+bool peek(Peek& k, const void* from, void* out, size_t n) {
+    const auto a = reinterpret_cast<uintptr_t>(from);
+    if (a < 0x10000 || !n || a + n < a) return false;
+    const uintptr_t first = a >> 12, last = (a + n - 1) >> 12;
+    const ULONGLONG now = GetTickCount64();
+    // (each place asks again at its own pace, so that no frame has to wait for several of them)
+    const ULONGLONG every = kPeekMs + kPeekApart * ((reinterpret_cast<uintptr_t>(&k) / sizeof(Peek)) % 8);
+    if (first == k.first && last == k.last && now - k.at < every) {
+        memcpy(out, from, n);
+        return true;
+    }
+    const bool ok = ask(from, out, n);
+    if (ok) k.first = first, k.last = last, k.at = now;
+    else k = Peek{};
+    return ok;
+}
+
 // ---- natives, by the ids in ViceHook's natives.h. Script thread only.
 
 Ent playerPed() {
@@ -611,13 +686,13 @@ uint8_t* gearboxOf(Ent car, const char** why) {
     auto* base = static_cast<uint8_t*>(pGameBase());
     auto* vehicle = static_cast<uint8_t*>(reinterpret_cast<GuidToVehicleFn>(base + kGuidToVehicle)(&car));
     uint32_t ecs = 0;
-    if (!vehicle || !pMemRead(vehicle + 0x9C, &ecs, 4) || !ecs)
+    if (!vehicle || !ask(vehicle + 0x9C, &ecs, 4) || !ecs)
         return *why = "this car has no gearbox the mod can find", nullptr;
     auto* c10 = static_cast<uint8_t*>(reinterpret_cast<VehicleToC10Fn>(base + kVehicleToC10)(ecs));
     if (!c10) return *why = "this car has no gearbox the mod can find", nullptr;
     uint8_t* gb = c10 + 0x10;
     uint8_t f[0x100];
-    if (!pMemRead(gb, f, sizeof(f))) return *why = "this car's gearbox can't be read", nullptr;
+    if (!ask(gb, f, sizeof(f))) return *why = "this car's gearbox can't be read", nullptr;
     const int32_t count = i32(f, kCount), first = i32(f, kFirst), reverse = i32(f, kReverse);
     const int32_t engaged = i32(f, kEngaged), hi = i32(f, kHighest), lo = i32(f, kLowest);
     uint64_t ratios;
@@ -655,9 +730,9 @@ void nativeTick(Ent car, bool driving, ULONGLONG now) {
         snprintf(json, sizeof(json), "{\"ok\":false,\"why\":\"%s\"}", why);
     } else {
         int32_t count = 0, first = 0;
-        pMemRead(gb + kCount, &count, 4), pMemRead(gb + kFirst, &first, 4);
+        ask(gb + kCount, &count, 4), ask(gb + kFirst, &first, 4);
         int engaged = g_engagedSeen.load();
-        if (engaged < 0) pMemRead(gb + kEngaged, &engaged, 4);
+        if (engaged < 0) ask(gb + kEngaged, &engaged, 4);
         const float red = g_redline.load(), eng = g_engine.load();
         const double rpm = red > 1.f ? eng / red : 0.0;
         if (said) log("the game's own gearbox: found, %d forward gears", count - first), said = nullptr;
@@ -720,6 +795,12 @@ std::atomic<int> g_optView{0};                                                  
 std::atomic<float> g_neckUp{0.f}, g_neckFwd{0.f};                                              // the head from the seat, m
 std::atomic<ULONGLONG> g_neckAt{0};                      // and when
 std::atomic<uint8_t*> g_neckCar{nullptr};                // the player's CVehicle while the view is wanted
+// When the script thread last handed a car to a camera's thread (GetTickCount64): the game was running then and the
+// car was there. A camera reads the car as it is only while that is no older than kVouchMs; with the script thread
+// held up (a loading screen, the pause menu) it asks first, as before.
+constexpr ULONGLONG kVouchMs = 150;
+std::atomic<ULONGLONG> g_carVouchedAt{0};
+inline bool carVouched() { return GetTickCount64() - g_carVouchedAt.load(std::memory_order_relaxed) < kVouchMs; }
 std::atomic<uint32_t> g_neckFrames{0};                   // for the log: frames worked on, the furthest look and lean
 std::atomic<float> g_neckTurn{0.f}, g_neckLean{0.f};
 bool g_neckIn;                                           // the call goes through our thunk (script thread)
@@ -881,8 +962,8 @@ void leanCamera(uint8_t* cam) {
     if (!car) return g_centre = Centre(), g_head.reset();
     struct { uint64_t vtable; uint8_t between[0x18]; Pose pose; } c;
     Pose p;
-    if (!pMemRead(cam, &c, sizeof(c)) || c.vtable != reinterpret_cast<uint64_t>(base + kFirstPersonVtable)) return;
-    if (!pMemRead(car + 0x40, &p, sizeof(p)) || !sound(p) || !sound(c.pose)) return g_head.reset();
+    if (!ask(cam, &c, sizeof(c)) || c.vtable != reinterpret_cast<uint64_t>(base + kFirstPersonVtable)) return;
+    if (!ask(car + 0x40, &p, sizeof(p)) || !sound(p) || !sound(c.pose)) return g_head.reset();
     uint32_t ms;
     float step;
     memcpy(&ms, base + kGameMs, 4), memcpy(&step, base + kGameStep, 4);
@@ -890,8 +971,8 @@ void leanCamera(uint8_t* cam) {
     bool look = g_neckLook.load(std::memory_order_relaxed);
     uint64_t helper = 0;
     struct { uint32_t at; uint8_t now; } looked{};
-    const bool known = pMemRead(cam + kLookHelper, &helper, 8) &&
-                       helper == reinterpret_cast<uint64_t>(base + kLookVtable) && pMemRead(cam + kLookedAt, &looked, 5);
+    const bool known = ask(cam + kLookHelper, &helper, 8) &&
+                       helper == reinterpret_cast<uint64_t>(base + kLookVtable) && ask(cam + kLookedAt, &looked, 5);
     if (look && known) look = !looked.now && !(looked.at && ms - looked.at < kLookRestMs);
     const bool centred = centreView(c.pose, p, !g_neckLook.load(std::memory_order_relaxed) || (known && looked.now), step);
 
@@ -1012,7 +1093,8 @@ uint8_t* viewState() {
     auto* base = static_cast<uint8_t*>(pGameBase());
     auto* v = reinterpret_cast<uint8_t* (*)()>(base + kViewState)();
     uint64_t vtable = 0;
-    return v && pMemRead(v, &vtable, 8) && vtable == reinterpret_cast<uint64_t>(base + kViewStateVtable) ? v : nullptr;
+    static Peek at;
+    return v && peek(at, v, &vtable, 8) && vtable == reinterpret_cast<uint64_t>(base + kViewStateVtable) ? v : nullptr;
 }
 
 bool g_viewOurs;          // our request is in the component (script thread)
@@ -1021,7 +1103,7 @@ ULONGLONG g_viewBackBy;   // giving it back: third person asked for until then
 
 void requestView(uint8_t* view, int32_t mode) {
     int32_t now;
-    if (pMemRead(view + kViewRequest, &now, 4) && now != mode) pMemWrite(view + kViewRequest, &mode, 4);
+    if (ask(view + kViewRequest, &now, 4) && now != mode) pMemWrite(view + kViewRequest, &mode, 4);
 }
 
 // Each tick after the view was ours: third person first (the game's own "no request" never switches back), then the
@@ -1036,7 +1118,7 @@ void giveViewBack(ULONGLONG now) {
     }
     uint8_t* view = viewState();
     int32_t mode = kThird;
-    if (view && !pMemRead(view + kViewMode, &mode, 4)) view = nullptr;
+    if (view && !ask(view + kViewMode, &mode, 4)) view = nullptr;
     if (view && mode != kThird && now < g_viewBackBy) return requestView(view, kThird);
     if (view) requestView(view, g_viewWas);
     // (his report, Dec 23, 12:28 AM: "I'm stuck on first person", with the in-car view off and the drift camera
@@ -1081,12 +1163,12 @@ void neckTick(Ent car, bool driving, ULONGLONG now) {
                                                                        kGuidToVehicle)(&car));
         if (!g_viewOurs) {
             int32_t was = kNoRequest;
-            pMemRead(view + kViewRequest, &was, 4);
+            ask(view + kViewRequest, &was, 4);
             g_viewWas = was == kThird || was == kFirstPerson ? kNoRequest : was;  // (a request some mod left there)
         }
         g_viewOurs = true, g_viewBackBy = 0;
         requestView(view, kFirstPerson);
-        pMemRead(view + kViewMode, &mode, 4);
+        ask(view + kViewMode, &mode, 4);
     }
     g_neckCar.store(body, std::memory_order_release);
     const bool first = mode == kFirstPerson;
@@ -1163,6 +1245,7 @@ std::atomic<uint8_t*> g_chaseCar{nullptr};               // the player's CVehicl
 std::atomic<uint32_t> g_chaseFrames{0}, g_chaseCalls{0}, g_chaseFarOff{0};
 std::atomic<float> g_chaseWeight{0.f}, g_chaseLens{0.f}, g_gameLens{0.f};
 std::atomic<bool> g_chaseRule{false};  // (for the log: the view is worked out here)
+std::atomic<uint32_t> g_lensCalls{0};  // (for the meter: how often the game sets a field of view)
 struct CallSite {
     uintptr_t rva;
     const uint8_t* bytes;  // as the game has them
@@ -1241,18 +1324,20 @@ void placeCamera(uint8_t* cam) {
     if (!car || (!wanted && !(k.w > 0))) return none();
     // only the camera the game shows (not in a cutscene, not the other follow camera)
     uint64_t director = 0, active = 0;
-    if (!pMemRead(base + kDirector, &director, 8) || director < 0x10000 ||
-        !pMemRead(reinterpret_cast<uint8_t*>(director) + kDirectorActive, &active, 8) ||
+    static Peek atActive, atCamera, atCar;  // (one thread at a time: onFollow's guard)
+    if (!carVouched()) atCar = Peek{};
+    memcpy(&director, base + kDirector, 8);  // (a cell of the game's own image, read when the hooks went in)
+    if (director < 0x10000 || !peek(atActive, reinterpret_cast<uint8_t*>(director) + kDirectorActive, &active, 8) ||
         active != reinterpret_cast<uint64_t>(cam))
         return;
     Pose game, p;
-    if (!pMemRead(cam + 0x20, &game, sizeof(game)) || !sound(game)) return;
+    if (!peek(atCamera, cam + 0x20, &game, sizeof(game)) || !sound(game)) return;
     if (k.has && memcmp(&game, &k.wrote, sizeof(Pose)) == 0) return;  // ours already: the second call of a frame
     if (ms - k.ms > kChaseBreakMs) k.w = 0, k.rule.reset();
     k.ms = ms;
     const float dt = step > 0 ? std::min(step, 0.1f) : 0.f;
     k.w = std::clamp(k.w + (wanted ? dt : -dt) / kChaseEase, 0.f, 1.f);
-    if (!(k.w > 0) || !pMemRead(car + 0x40, &p, sizeof(p)) || !sound(p)) return none();
+    if (!(k.w > 0) || !peek(atCar, car + 0x40, &p, sizeof(p)) || !sound(p)) return none();
     // where the mod's rule has the camera: behind the view's direction, in the world's axes, from the car's place now
     const float age = std::min(float(ms - v.ms) / 1000.f, kChaseAhead);
     const float yaw = v.rule ? ruleHere(k, v, p, ms, step) : v.yaw + v.rate * age, d = v.dist;
@@ -1284,13 +1369,16 @@ void placeCamera(uint8_t* cam) {
 
 VS_MS_ABI void onFollow(uint8_t* cam) {
     if (!cam || g_chaseBusy.test_and_set(std::memory_order_acquire)) return;
+    const int64_t t0 = perfNow();
     placeCamera(cam);
+    g_spentCamera.add(perfNow() - t0);
     g_chaseBusy.clear(std::memory_order_release);
 }
 
 // The lens: the game's own field of view for the frame, on its way into the frame. While the camera is placed here
 // it is the mod's (cam_fov), eased with the camera's place; otherwise it goes through as it comes.
 VS_MS_ABI float onLens(float fov) {
+    g_lensCalls.fetch_add(1, std::memory_order_relaxed);
     const float e = g_chaseWeight.load(std::memory_order_relaxed);
     if (!(e > 0) || !(fov > 1 && fov < 170)) return fov;
     if (GetTickCount64() - g_chaseWroteAt.load(std::memory_order_relaxed) > 150) return fov;
@@ -1442,9 +1530,11 @@ void chaseTick(Ent car, bool driving, ULONGLONG now) {
         body = static_cast<uint8_t*>(reinterpret_cast<GuidToVehicleFn>(static_cast<uint8_t*>(pGameBase()) +
                                                                        kGuidToVehicle)(&car));
         int32_t mode = kThird;
+        static Peek atMode;
         if (uint8_t* view = viewState())
-            if (pMemRead(view + kViewMode, &mode, 4) && mode == kFirstPerson) first = true, body = nullptr;
+            if (peek(atMode, view + kViewMode, &mode, 4) && mode == kFirstPerson) first = true, body = nullptr;
     }
+    if (body) g_carVouchedAt.store(now, std::memory_order_relaxed);
     g_chaseCar.store(body, std::memory_order_release);
     if (sentAt && now - sentAt < 500) return;
     sentAt = now;
@@ -1553,6 +1643,27 @@ void onChase(const char*, const char* json, void*) {
     g_chaseLock.clear(std::memory_order_release);
     g_chaseAt.store(GetTickCount64(), std::memory_order_relaxed);
 }
+// The developer's meter (dev.lua, not in the release) asks once a second; while it does, the plugin says once a second
+// what its own work took: the one camera's frame, the script thread's tick, and the guarded reads (microseconds: the
+// average, the most, how many). Nothing is said to a mod that doesn't ask.
+std::atomic<ULONGLONG> g_meterAt{0};
+void onMeter(const char*, const char*, void*) { g_meterAt.store(GetTickCount64(), std::memory_order_relaxed); }
+void spentTick(ULONGLONG now) {
+    static ULONGLONG sentAt;
+    if (now - g_meterAt.load(std::memory_order_relaxed) >= 3000 || now - sentAt < 1000) return;
+    double c, cm, t, tm, g, gm;
+    uint32_t cn, tn, gn;
+    g_spentCamera.take(&c, &cm, &cn), g_spentScript.take(&t, &tm, &tn), g_spentGuard.take(&g, &gm, &gn);
+    const uint32_t lens = g_lensCalls.exchange(0, std::memory_order_relaxed);
+    const bool first = now - sentAt > 5000;  // (what gathered while nobody asked isn't of this second)
+    sentAt = now;
+    if (first || !pEmit) return;
+    char json[320];
+    snprintf(json, sizeof(json), "{\"cam\":%.2f,\"camMost\":%.1f,\"camN\":%u,\"tick\":%.2f,\"tickMost\":%.1f,"
+             "\"tickN\":%u,\"guard\":%.1f,\"guardMost\":%.1f,\"guardN\":%u,\"lensN\":%u}",
+             c, cm, cn, t, tm, tn, g, gm, gn, lens);
+    pEmit("viceshift:spent", json);
+}
 void onShown(const char*, const char* json, void*) {
     if (!json) return;
     g_shown.store(field(json, "on", 0) > 0, std::memory_order_relaxed);
@@ -1595,10 +1706,13 @@ void scriptMain() {
         pSubscribe(g_module, "viceshift:neck", onNeck, nullptr);
         pSubscribe(g_module, "viceshift:shown", onShown, nullptr);
         pSubscribe(g_module, "viceshift:chase", onChase, nullptr);
+        pSubscribe(g_module, "viceshift:meter", onMeter, nullptr);
     }
     if (pUnloadHandlerRegister) pUnloadHandlerRegister(g_module, onUnload);
     const uint32_t hv = pHookVersion ? pHookVersion() : 0;
     log("%s loaded, under ViceHook %u.%u.%u", MG_VERSION_STR, (hv >> 16) & 0xFF, (hv >> 8) & 0xFF, hv & 0xFF);
+    log("the game's memory is asked about once where it is read, then read as it is (asked again every %u ms)",
+        static_cast<unsigned>(kPeekMs));
     sayHello();
     Ent refused{};      // a car whose cap couldn't be set
     float applied = 0;  // the cap on g_capped
@@ -1607,6 +1721,7 @@ void scriptMain() {
     bool gaveUp = false;
     for (;;) {
         const ULONGLONG now = GetTickCount64();
+        const int64_t began = perfNow();
         if (now >= nextLook) {
             nextLook = now + (g_hooked.load() ? 2000 : 500);
             if (g_hooked.load() && !stillHooked()) {
@@ -1648,6 +1763,8 @@ void scriptMain() {
                 if (pEmit) pEmit("viceshift:cap_refused", "{}");
             }
         }
+        g_spentScript.add(perfNow() - began);
+        spentTick(now);
         pWait(0);
     }
 }

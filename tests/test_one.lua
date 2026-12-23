@@ -417,3 +417,44 @@ test("the recorder (cam_debug) writes with the one camera too: the view asked fo
     "the clock, the view shown, the frame")
   ok(not w.logged("failed"), "no game call failed")
 end)
+
+-- his report (Dec 23, 2:49 AM): "with the frame by frame chase cam, I lose about 20 FPS. What is the reason for that?"
+-- The plugin's own time is in the developer's log from now on, with the camera it was measured on.
+test("the developer's meter asks the plugin once a second, and its ten seconds' line has the plugin's numbers and " ..
+     "the camera that showed", function()
+  fake.files["dev.lua"] = assert(io.open("mod/dev.lua", "rb")):read("a")
+  local w = H.sim({config = H.with({drift_cam = true}), pluginJson = CHASE})
+  fake.enter(w.car)
+  local spent = '{"cam":0.40,"camMost":3.0,"camN":50,"tick":2.50,"tickMost":9.0,"tickN":50,"guard":800.0,' ..
+    '"guardMost":1300.0,"guardN":2,"lensN":50}'
+  for i = 1, 700 do
+    if i % 30 == 1 then fake.event("viceshift:chased", PLACED) end
+    if i % 60 == 0 then fake.event("viceshift:spent", spent) end
+    w.step(1, 1)
+  end
+  local asked = 0
+  for _, e in ipairs(fake.emitted) do if e.name == "viceshift:meter" then asked = asked + 1 end end
+  ok(asked >= 10 and asked <= 13, "asked about once a second in 11.7 s: " .. asked)
+  local line
+  for _, l in ipairs(fake.logs) do
+    if tostring(l):find("Vice Shift dev: perf, the plugin, camera", 1, true) then line = tostring(l) end
+  end
+  ok(line, "the plugin's line is written with the meter's")
+  ok(line:find("camera frame by frame", 1, true), "it says which camera showed: " .. line)
+  ok(line:find("its camera work 0.40 us a call (3 at most,", 1, true), "the camera's time, the calls weighed: " .. line)
+  ok(line:find("its script 2.50 us a tick (9 at most,", 1, true), "the script's: " .. line)
+  ok(line:find("guarded reads of 800 us (1300 at most)", 1, true), "and the guarded reads: " .. line)
+end)
+
+test("the meter's line names the two cameras when they show, and the game's own with the drift camera off", function()
+  fake.files["dev.lua"] = assert(io.open("mod/dev.lua", "rb")):read("a")
+  local w = H.sim({config = H.with({drift_cam = true}), plugin = false})
+  fake.enter(w.car)
+  w.step(700, 1)
+  ok(w.logged("the plugin, camera two cameras"), "the two script cameras")
+  fake.logs = {}
+  local v = H.sim({config = H.with({drift_cam = false}), plugin = false})
+  fake.enter(v.car)
+  v.step(700, 1)
+  ok(v.logged("the plugin, camera the game's own 100 %"), "no camera of the mod's")
+end)
