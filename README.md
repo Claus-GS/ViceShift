@@ -131,13 +131,14 @@ open, the d-pad and face buttons steer it and are kept from the game, so they do
 lights. What you change there is kept and survives updates. **Reset to config.lua** drops it again.
 
 It's a short main page and a page each for the gears, the brakes and the two cameras (a button opens each; **Back**,
-Esc or Circle goes back to the main page):
+Esc or Circle goes back, with the cursor on the row that opened the page):
 
 - main page: everything on/off, manual gears on/off, **Each car's own gear count** (as many gears as the car has in
   the game), whether the plugin's limiter and button hiding are working and each gear's top speed, race mode, the
   drift camera on/off, the in-car view on/off, the pad's shift rumble, the gear panel, the drift score, fixing the car on respawn;
 - **Gearing**: the number of gears, gear spread (lower = shorter, punchier low gears), gear length,
-  drift torque, shift time, the bog and the stall, rev-matched downshifts, the clutch and its kick;
+  drift torque, shift time, the bog and the stall, the ignition start (turn the key after a stall) on/off,
+  rev-matched downshifts, the clutch and its kick;
 - **Braking**: brake strength, engine braking, the handbrake drift assist;
 - **Drift camera settings**: swing, swing speed, distance, height, field of view (drift mode only);
 - **In-car view settings**: the game's own first person while you drive a car, with your head leaning and looking

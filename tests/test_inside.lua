@@ -172,7 +172,7 @@ test("the view (seat, hood, bumper), the presets and the follow speeds are kept 
   ok(w.click("Back"), "back")
   w.step(2, 1)
   ok(w.label("Preset: Custom"), "the player's own values: Custom")
-  key("DOWN") key("RIGHT")
+  key("UP") key("RIGHT")  -- (Back left the cursor on "Following >", the row under Preset)
   ok(w.label("Preset: Steady"), "a step right from Custom: the first preset")
   ok(w.store():find('"neck_slide":false', 1, true), "and its values: " .. w.store())
 end)

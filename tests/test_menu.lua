@@ -93,8 +93,10 @@ test("on a page the pad's Circle (or Escape) goes back to the main page; on the 
   ok(w.label("Manual gears") and not w.label("Brake strength"), "Circle: the main page again, the menu still open")
   eq(w.gear(), "1", "and no shift")
   enter(w)
-  ok(fake.noted("Vice Shift OFF"), "the cursor is on the main page's top row")
-  enter(w)
+  ok(w.label("Brake strength") and not fake.noted("Vice Shift OFF"),
+     "the cursor is on the row that opened the page: Enter opens it again")
+  w.press("b")
+  w.step(3, 1)
   ok(w.click("Gearing >"), "on the gears' page")
   fake.key("ESCAPE", true) w.step(1, 1) fake.key("ESCAPE", false) w.step(3, 1)
   ok(w.label("Manual gears") and not w.label("Gear spread"), "Escape: the main page again")
@@ -610,6 +612,52 @@ test("every row of every page has a short description at the page's foot, for th
     ok(w.click("Back"), "back from " .. p[1])
     w.step(2, 1)
   end
+end)
+
+-- His word (Dec 23, 12:57 AM): "once you hit back out of a sub menu, make sure it stays on the same that you were as
+-- before and it doesn't put you to the top".
+test("Back leaves the cursor on the row that opened the page: every page, with Back, Circle and Escape", function()
+  local w = H.sim({config = H.with({drift_cam = true, cam_inside = true})})
+  fake.enter(w.car)
+  w.step(10, 1)
+  open(w)
+  local function esc() fake.key("ESCAPE", true) w.step(1, 1) fake.key("ESCAPE", false) w.step(3, 1) end
+  for _, row in ipairs({"Gearing >", "Braking >", "Drift camera settings >", "In-car view settings >"}) do
+    for _, how in ipairs({"Back", "Circle", "Escape"}) do
+      ok(w.click(row), row .. " opened")
+      w.step(2, 1)
+      ok(not w.label("Manual gears"), "on its page")
+      down(w, 2)  -- (the cursor moved on the page)
+      if how == "Back" then ok(w.click("Back"), "Back") w.step(3, 1)
+      elseif how == "Circle" then w.press("b") w.step(3, 1)
+      else esc() end
+      ok(w.label("Manual gears"), how .. " from " .. row .. ": the main page")
+      eq(hot(), row, how .. " from " .. row .. ": the cursor on its row")
+      eq(tip(w) ~= nil, true, "with its description")
+    end
+  end
+  -- a page inside a page
+  ok(w.click("In-car view settings >"), "the in-car view's page")
+  w.step(2, 1)
+  for _, row in ipairs({"Following >", "Head and position >"}) do
+    ok(w.click(row), row .. " opened")
+    w.step(2, 1)
+    down(w, 3)
+    w.press("b")
+    w.step(3, 1)
+    eq(hot(), row, "back from " .. row .. ": the cursor on its row")
+  end
+  ok(w.click("Back"), "back to the main page")
+  w.step(3, 1)
+  eq(hot(), "In-car view settings >", "and on the row that opened the in-car view's page")
+  -- into a page again: its top row, as ever; and the menu opened anew: the main page's top row
+  enter(w)
+  eq(hot(), "View: Driver's seat", "a page opens with the cursor on its top row")
+  open(w)
+  w.step(3, 1)
+  open(w)
+  w.step(2, 1)
+  eq(hot(), "Vice Shift (everything)", "the menu opened again: the top row")
 end)
 
 test("the description follows the cursor, and a row's own words pick it", function()

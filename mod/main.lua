@@ -166,7 +166,7 @@ local CHOICES = {units = {kmh = true, mph = true}, cam_method = {blend = true, p
 local MENU_KEYS = {
   mod_on = true,
   enabled = true, gears = true, bike_gears = true, spacing = true, top_speed_scale = true, shift_time = true,
-  lug = true, stall = true, protect_downshift = true, rev_match = true, handbrake_assist = true,
+  lug = true, stall = true, ignition = true, protect_downshift = true, rev_match = true, handbrake_assist = true,
   block_buttons = true, hud = true, units = true,
   hud_scale = true, hud_x = true, hud_y = true, low_gear_torque = true, engine_braking = true, drift_cam = true,
   cam_swing = true, cam_lag = true, cam_distance = true, cam_height = true, cam_fov = true,
@@ -2539,6 +2539,7 @@ HAND.TIPS = {
   {"Shift time", "How long a shift cuts the drive"},
   {"Bog in too high a gear", "Too high a gear pulls weakly, like a real car"},
   {"Stall in too high a gear", "Far too high a gear at a crawl kills the engine"},
+  {"Ignition start", "Engine off after a stall: turn the stick to start"},
   {"Rev-match downshifts", "Downshifts blip the throttle: no jolt"},
   {"Clutch kick", "How hard the car kicks as the clutch comes up"},
   {"Clutch", "Hold to free the engine, let go for a kick"},
@@ -4415,10 +4416,46 @@ end
 HAND.PAGES = {gearing = "GEARING", braking = "BRAKING", camera = "DRIFT CAMERA", inside = "IN-CAR VIEW",
   inside_follow = "IN-CAR VIEW: FOLLOWING", inside_head = "IN-CAR VIEW: HEAD AND POSITION"}
 HAND.PARENT = {inside_follow = "inside", inside_head = "inside"}
-HAND.PAGE_ROWS = {main = 19, gearing = 11, braking = 4, camera = 6, inside = 7, inside_follow = 10, inside_head = 8,
+HAND.PAGE_ROWS = {main = 19, gearing = 12, braking = 4, camera = 6, inside = 7, inside_follow = 10, inside_head = 8,
   dev = 22}  -- about what's under
+-- Into a page, the cursor on its top row (menuTop, in menu). Back out of it, the cursor on the row that opened it:
+-- his word (Dec 23, 12:57 AM), "once you hit back out of a sub menu, make sure it stays on the same that you were as
+-- before and it doesn't put you to the top". ViceHook keeps the cursor as a count of the window's rows (labels and
+-- lines too) and has no call to read or move it, so the mod counts the rows as it draws them: the count at the
+-- moment a page's button says it was pressed is that button's row.
+-- A row can come or go while he is on the page under it (a warning line, a switch's own rows): so the button's words
+-- are kept too, and the first frame the page is drawn again says where that button is now. Elsewhere than the
+-- cursor was put: the cursor is put once more, on it.
+HAND.ROWS = {n = 0, from = {}, name = {}}
+function HAND.rowsCounted()
+  local R = HAND.ROWS
+  if R.on ~= nil then return R.on end
+  R.on = pcall(function()
+    for _, name in ipairs({"label", "button", "checkbox", "slider", "separator"}) do
+      local real = vh.ui[name]
+      if type(real) ~= "function" then error("vh.ui." .. name) end
+      vh.ui[name] = function(...)  -- luacheck: ignore 122
+        R.n = R.n + 1
+        if name == "button" then
+          R.btn = (...)
+          if R.watch == 2 and R.want == R.btn then R.found = R.n end
+        end
+        return real(...)
+      end
+    end
+  end)
+  return R.on
+end
 function HAND.menuGo(page)
-  S.page, S.menuTop = page, true  -- (the cursor on the page's top row: menuTop, in menu)
+  HAND.ROWS.from[page], HAND.ROWS.name[page] = HAND.ROWS.n, HAND.ROWS.btn
+  S.page, S.menuTop, S.menuAt = page, true, nil
+end
+function HAND.menuBack()
+  local from = S.devPage and "dev" or S.page
+  S.devPage = false
+  S.page = from and HAND.PARENT[from] or nil
+  S.menuTop, S.menuAt = true, from and HAND.ROWS.on and HAND.ROWS.from[from] or nil
+  HAND.ROWS.want, HAND.ROWS.watch = S.menuAt and HAND.ROWS.name[from] or nil, nil
 end
 -- A page's rows. Says whether the gears are to be spread again.
 -- "Game's own gearbox", a row of the Developer page (his word, Dec 23, 12:29 AM: "I wanted each car's own gears
@@ -4441,6 +4478,8 @@ function HAND.menuPage(page)
     slider("shift_time", "Shift time")
     checkbox("lug", "Bog in too high a gear")
     if cfg.lug then checkbox("stall", "Stall in too high a gear") end
+    -- (his word, Dec 23, 12:59 AM: "let's add in gearing switchable on off for the ignition start")
+    checkbox("ignition", "Ignition start")
     checkbox("rev_match", "Rev-match downshifts")
     local where = cfg.pad_clutch ~= "" and PAD_NAME[cfg.pad_clutch] or (cfg.key_clutch ~= "" and cfg.key_clutch)
     if checkbox("clutch", "Clutch" .. (where and " on " .. where or ": no button set")) then claimClutch() end
@@ -4504,7 +4543,7 @@ function HAND.menuPage(page)
     slider("cam_height", "Height")
     slider("cam_fov", "Field of view")
   end
-  if vh.ui.button("Back") then HAND.menuGo(HAND.PARENT[page]) end
+  if vh.ui.button("Back") then HAND.menuBack() end
   HAND.tip(page == "inside" and HAND.PRESET_TIPS or nil)
   return regear
 end
@@ -4514,6 +4553,7 @@ end
 -- What is set once and left (the bikes' gears, mph, the panel's size, hiding the buttons) is in config.lua only.
 local function menu()
   local regear, tinted = false, 0
+  HAND.rowsCounted()
   if HAS.tint then
     for name, c in pairs(HAND.UI.MENU) do vh.ui.push_color(name, c) tinted = tinted + 1 end
   end
@@ -4522,9 +4562,26 @@ local function menu()
     -- can't be stood on moves to the next row that can: so the first frame of each opening has the top row and
     -- empty rows below it, and the cursor is on the top row.
     -- (the same on going to a page and back from it: a page's first frame is one row that can be stood on)
+    local R = HAND.ROWS
+    if R.watch == 2 then  -- the frame before drew the page he came back to: is the button where the cursor was put?
+      if R.found and R.found ~= R.placed and not S.menuTop then S.menuTop, S.menuAt = true, R.found end
+      R.watch, R.want, R.found = nil, nil, nil
+    elseif R.watch == 1 then
+      R.watch, R.found = 2, nil
+    end
+    R.n = 0
     if S.menuTop then
       S.menuTop = false
       local dev = S.devPage and HAND.dev
+      local at = S.menuAt
+      S.menuAt = nil
+      if at and at >= 1 then  -- back from a page: the one row that can be stood on is the row that opened it
+        if R.want then R.placed, R.watch = at, 1 end
+        for _ = 1, at - 1 do vh.ui.label("") end
+        vh.ui.button(" ")
+        for _ = at, HAND.PAGE_ROWS[dev and "dev" or S.page or "main"] do vh.ui.label("") end
+        return
+      end
       if S.page or dev then vh.ui.button(" ") else vh.ui.checkbox("Vice Shift (everything)", cfg.mod_on) end
       -- (empty rows, so the window keeps about its length for that frame: the page's rows and its foot)
       for _ = 1, HAND.PAGE_ROWS[dev and "dev" or S.page or "main"] + 1 do vh.ui.label("") end
@@ -4619,7 +4676,10 @@ local function menu()
       vh.notify(TAG .. ": back to config.lua's values")
     end
     -- the Developer page (dev.lua, beside main.lua: HAND.devLoad), a row of its own above Close
-    if HAND.dev and vh.ui.button("Developer >") then S.devPage, S.menuTop = true, true end
+    if HAND.dev and vh.ui.button("Developer >") then
+      S.devPage, S.menuTop, S.menuAt = true, true, nil
+      HAND.ROWS.from.dev, HAND.ROWS.name.dev = HAND.ROWS.n, HAND.ROWS.btn
+    end
     if vh.ui.button("Close (" .. (cfg.key_menu ~= "" and cfg.key_menu or "Esc") .. ")") then S.closeMenu = true end
     HAND.tip()
   end)
@@ -4629,8 +4689,7 @@ local function menu()
   if not open and (S.page or S.devPage) and not S.closeMenu then
     -- backed out of a page (Escape, Backspace, the pad's Circle): the page it is in, or the main page, again, the
     -- menu still open
-    S.devPage = false
-    HAND.menuGo(S.page and HAND.PARENT[S.page] or nil)
+    HAND.menuBack()
     vh.ui.focus(MENU)
   elseif not open or S.closeMenu then
     S.menuOpen, S.closeMenu = false, false
@@ -4642,7 +4701,8 @@ local function toggleMenu()
   if not HAS.ui then return vh.notify(TAG .. ": this ViceHook has no in-game windows (needs 0.12 or newer)") end
   if (S.paused or S.shy) and not S.menuOpen then return end  -- (not over the pause menu or the map: HAND.menuShut)
   S.menuOpen = not S.menuOpen
-  S.menuTop, S.page = S.menuOpen, nil  -- the main page, the cursor on its top row, every time
+  S.menuTop, S.page, S.menuAt = S.menuOpen, nil, nil  -- the main page, the cursor on its top row, every time
+  HAND.ROWS.watch, HAND.ROWS.want = nil, nil
   S.devPage = false  -- (the main page first, every time)
   vh.ui.focus(S.menuOpen and MENU or nil)
 end

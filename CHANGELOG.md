@@ -11,6 +11,11 @@
   as before, and `ViceHook.log` says why; `cam_one = false` in `config.lua` or the Developer page's *One camera*
   switch keeps them too. The follow camera's addresses are from
   [FirstPersonRealism](https://github.com/watafoki/FirstPersonRealism) by watafoki (MIT).
+- **Back keeps your place in the menu.** Back, Circle or Escape out of a page leaves the cursor on the row that
+  opened it, instead of the page's top row. Opening a page still starts on its first row.
+- **Ignition start is a switch.** *Ignition start* on the Gearing page turns the key start on and off (`ignition`):
+  off, a stall bogs the engine as before and nothing has to be turned; an engine that was off is running again
+  at once.
 - **Lighter on slow PCs.** The first seconds in a car no longer freeze for about half a second (and the mod loader
   no longer warns "takes 15 ms a frame" there): the loader's one-time set-up for the phone now runs while the game
   loads. Each frame asks the loader for the pad, the phone, the game's clock and the screen's size once instead of

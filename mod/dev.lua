@@ -215,7 +215,9 @@ function DEV.page()
     vh.store.set("dev", {})
     vh.log("Vice Shift dev: back to the built-in values")
   end
-  if vh.ui.button("Main menu") then S.devPage, S.menuTop = false, true end
+  if vh.ui.button("Main menu") then
+    if HAND.menuBack then HAND.menuBack() else S.devPage, S.menuTop = false, true end
+  end
   if vh.ui.button("Close") then S.closeMenu = true end
   if HAND.tip then HAND.tip(TIPS) end
 end
