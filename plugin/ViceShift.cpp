@@ -709,6 +709,9 @@ static_assert(sizeof(Pose) == 0x40, "three axes and a packed place");
 
 std::atomic<bool> g_neckWant{false}, g_neckLook{false};  // what the mod asked for
 std::atomic<float> g_neckSlide{0.5f}, g_neckTrack{0.7f}, g_neckSteer{0.f}, g_neckFar{20.f};  // NeckFX's options
+std::atomic<float> g_optLean{1.f}, g_optTilt{1.f}, g_optPush{1.f}, g_optBumps{1.f};  // ours: shares of NeckFX's own
+std::atomic<float> g_optUp{0.f}, g_optFwd{0.f};                                      // the head from the seat's place, m
+std::atomic<float> g_neckUp{0.f}, g_neckFwd{0.f};                                              // the head from the seat, m
 std::atomic<ULONGLONG> g_neckAt{0};                      // and when
 std::atomic<uint8_t*> g_neckCar{nullptr};                // the player's CVehicle while the view is wanted
 std::atomic<uint32_t> g_neckFrames{0};                   // for the log: frames worked on, the furthest look and lean
@@ -821,10 +824,40 @@ void raise(std::atomic<float>& most, float v) {
     if (v > most.load(std::memory_order_relaxed)) most.store(v, std::memory_order_relaxed);
 }
 
+// The view straight ahead when the in-car view starts (his word, Dec 23: "once you start in car, start it centered").
+// The game's first person comes up looking wherever its camera looked before, sideways out of a slide. From the
+// first frame the view is turned round the car's up axis onto the nose, by as much as the game's view is off it,
+// until the game's own view has come round to the nose (within 2 degrees) or the player looks round himself; then
+// what is left of it is let go over 0.3 s. Nothing is written while there is nothing to turn.
+struct Centre {
+    bool armed = true, on = false;
+    float share = 0;
+} g_centre;
+neckfx::Vec turnedRound(neckfx::Vec v, neckfx::Vec axis, float angle) {  // (Rodrigues; AXIS a unit vector)
+    const float c = std::cos(angle), s = std::sin(angle);
+    return v * c + neckfx::cross(axis, v) * s + axis * (neckfx::dot(axis, v) * (1 - c));
+}
+// Turns POSE's axes; true when it changed them.
+bool centreView(Pose& pose, const Pose& car, bool looking, float step) {
+    Centre& k = g_centre;
+    const neckfx::Vec f = pose.forward.vec();
+    const float off = std::atan2(neckfx::dot(f, car.right.vec()), neckfx::dot(f, car.forward.vec()));
+    if (k.armed) k.armed = false, k.on = true, k.share = 1;
+    if (k.on && (looking || std::fabs(off) < 0.035f)) k.on = false;
+    if (!k.on) k.share = std::max(0.f, k.share - std::clamp(step, 0.f, 0.1f) / 0.3f);
+    const float angle = off * k.share;  // (about the car's up axis, from its right towards its nose)
+    if (!(std::fabs(angle) > 1e-5f)) return false;
+    const neckfx::Vec up = car.up.vec();
+    pose.forward.set(neckfx::unit(turnedRound(f, up, angle)));
+    pose.right.set(neckfx::unit(turnedRound(pose.right.vec(), up, angle)));
+    pose.up.set(neckfx::unit(turnedRound(pose.up.vec(), up, angle)));
+    return true;
+}
+
 void leanCamera(uint8_t* cam) {
     auto* base = static_cast<uint8_t*>(pGameBase());
     uint8_t* car = g_neckCar.load(std::memory_order_acquire);
-    if (!car) return g_head.reset();
+    if (!car) return g_centre = Centre(), g_head.reset();
     struct { uint64_t vtable; uint8_t between[0x18]; Pose pose; } c;
     Pose p;
     if (!pMemRead(cam, &c, sizeof(c)) || c.vtable != reinterpret_cast<uint64_t>(base + kFirstPersonVtable)) return;
@@ -836,22 +869,30 @@ void leanCamera(uint8_t* cam) {
     bool look = g_neckLook.load(std::memory_order_relaxed);
     uint64_t helper = 0;
     struct { uint32_t at; uint8_t now; } looked{};
-    if (look && pMemRead(cam + kLookHelper, &helper, 8) && helper == reinterpret_cast<uint64_t>(base + kLookVtable) &&
-        pMemRead(cam + kLookedAt, &looked, 5))
-        look = !looked.now && !(looked.at && ms - looked.at < kLookRestMs);
+    const bool known = pMemRead(cam + kLookHelper, &helper, 8) &&
+                       helper == reinterpret_cast<uint64_t>(base + kLookVtable) && pMemRead(cam + kLookedAt, &looked, 5);
+    if (look && known) look = !looked.now && !(looked.at && ms - looked.at < kLookRestMs);
+    const bool centred = centreView(c.pose, p, !g_neckLook.load(std::memory_order_relaxed) || (known && looked.now), step);
 
     neckfx::Settings s;
     s.slideLook = g_neckSlide.load(std::memory_order_relaxed), s.roadLook = g_neckTrack.load(std::memory_order_relaxed);
     s.steerLook = g_neckSteer.load(std::memory_order_relaxed);
+    s.lean = g_optLean.load(std::memory_order_relaxed), s.tilt = g_optTilt.load(std::memory_order_relaxed);
+    s.push = g_optPush.load(std::memory_order_relaxed), s.bumps = g_optBumps.load(std::memory_order_relaxed);
+    s.seatUp = g_optUp.load(std::memory_order_relaxed), s.seatForward = g_optFwd.load(std::memory_order_relaxed);
     const neckfx::Lean l = g_head.at(p, ms, step, look, s, g_neckFar.load(std::memory_order_relaxed));
     g_neckFrames.fetch_add(1, std::memory_order_relaxed);
     const float most = std::max({std::fabs(l.lookSide), std::fabs(l.lookUp), std::fabs(l.tiltSide),
                                  std::fabs(l.moveSide), std::fabs(l.moveUp), std::fabs(l.moveForward)});
-    if (!(most > 1e-6f)) return;  // nothing to add (standing), or not a number
-    neckfx::Vec right, forward = c.pose.forward.vec(), up = c.pose.up.vec(), shift;
-    neckfx::apply(l, p.right.vec(), p.up.vec(), p.forward.vec(), right, forward, up, shift);
-    c.pose.right.set(right), c.pose.forward.set(forward), c.pose.up.set(up);
-    c.pose.at = moved(c.pose.at, shift);
+    const bool leaning = most > 1e-6f;
+    if (!leaning && !centred) return;  // nothing to add (standing), or not a number
+    neckfx::Vec shift;
+    if (leaning) {
+        neckfx::Vec right, forward = c.pose.forward.vec(), up = c.pose.up.vec();
+        neckfx::apply(l, p.right.vec(), p.up.vec(), p.forward.vec(), right, forward, up, shift);
+        c.pose.right.set(right), c.pose.forward.set(forward), c.pose.up.set(up);
+        c.pose.at = moved(c.pose.at, shift);
+    }
     if (!sound(c.pose)) return;
     memcpy(cam + 0x20, &c.pose, sizeof(Pose));  // (the camera the game is working on: alive and its own)
     raise(g_neckTurn, std::fabs(l.lookSide));
@@ -1049,6 +1090,9 @@ void onNeck(const char*, const char* json, void*) {
     };
     option(g_neckSlide, "slide", 0.5, 0.f, 1.f), option(g_neckTrack, "track", 0.7, 0.f, 1.f);
     option(g_neckSteer, "steer", 0, 0.f, 2.f), option(g_neckFar, "far", 20, 10.f, 40.f);
+    option(g_optLean, "lean", 1, 0.f, 2.f), option(g_optTilt, "tilt", 1, 0.f, 2.f);
+    option(g_optPush, "push", 1, 0.f, 2.f), option(g_optBumps, "bumps", 1, 0.f, 2.f);
+    option(g_optUp, "up", 0, -0.15f, 0.15f), option(g_optFwd, "fwd", 0, -0.2f, 0.3f);
     g_neckAt.store(GetTickCount64(), std::memory_order_relaxed);
 }
 void onShown(const char*, const char* json, void*) {

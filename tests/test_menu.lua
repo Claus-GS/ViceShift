@@ -55,7 +55,7 @@ test("a short main page in one column that fits a 16:9 screen; the gears, the br
   ok(rows <= 16, "a short page: " .. rows .. " rows with words (it had 27)")
   -- the gears' page
   ok(w.click("Gearing >"), "Gearing clicked")
-  for _, l in ipairs({"GEARING", "Each car's own gear count", "Gears", "Gear spread", "Gear length", "Drift torque",
+  for _, l in ipairs({"GEARING", "Gears", "Gear spread", "Gear length", "Drift torque",
     "Shift time",
     "Bog in too high a gear", "Stall in too high a gear", "Rev-match downshifts", "Clutch on L1", "Clutch kick",
     "Back"}) do
@@ -202,25 +202,28 @@ test("a slider moved in the menu is kept, rounded, and regears the car", functio
   down(w, 4)  -- to Gearing
   enter(w)
   ok(w.label("Gears"), "the gears' page")
-  down(w, 1)  -- (past the car's own gear count, to Gears)
   fake.key("RIGHT", true) w.step(1, 1) fake.key("RIGHT", false) w.step(1, 1)
   ok(w.store():find('"gears":7', 1, true), "seven kept: " .. w.store())
   w.step(3, 1)
   ok(w.logged("banshee, car, 7 gears"), "regeared")
 end)
 
-test("Each car's own gear count is a switch on the gears' page: kept, and the Gears slider gives it its place",
+test("Each car's own gear count is a switch on the Developer page: kept, and the Gears slider gives way to it",
   function()
+  fake.files["dev.lua"] = assert(io.open("mod/dev.lua", "rb")):read("a")
   local w = H.sim()
   fake.enter(w.car)
   w.step(12, 1)
   open(w)
   ok(w.click("Gearing >"), "the gears' page")
-  ok(w.label("Gears"), "the slider is there")
+  ok(w.label("Gears") and not w.label("Each car's own gear count"), "the slider is there, the switch isn't")
+  ok(w.click("Back"), "back")
+  w.step(3, 1)
+  ok(w.click("Developer >"), "the Developer page")
+  w.step(3, 1)
   ok(w.click("Each car's own gear count"), "ticked")
   ok(w.store():find('"car_gears":true', 1, true), "kept: " .. w.store())
-  ok(not w.label("Gears"), "the slider is gone: the count is the car's")
-  onScreen("the gears' page")
+  onScreen("the Developer page")
   -- the plugin is asked at once (the gears are spread again), and answers
   local four = '{"ok":true,"count":4,"gear":1,"rpm":0.2}'
   for _ = 1, 3 do fake.event("viceshift:gearbox", four) w.step(1, 0.5) end
@@ -229,7 +232,6 @@ test("Each car's own gear count is a switch on the gears' page: kept, and the Ge
   ok(w.click("Each car's own gear count"), "unticked")
   ok(w.store():find('"car_gears":false', 1, true), "kept: " .. w.store())
   w.step(3, 0.5)
-  ok(w.label("Gears"), "the slider again")
   ok(w.count("banshee, car, 6 gears") > sixes, "and the menu's six gears")
 end)
 
@@ -353,9 +355,8 @@ test("closing the menu with the combo puts back what its arrow moved in that hal
   fake.pad_state.rb, fake.pad_state.right = false, false
   w.step(3, 1)
   ok(w.label("Manual gears"), "open")
-  down(w, 4)  -- to Gearing, and in: the cursor on its top row, Gears the next
+  down(w, 4)  -- to Gearing, and in: the cursor on its top row, Gears
   enter(w)
-  down(w, 1)
   fake.key("RIGHT", true) w.step(1, 1) fake.key("RIGHT", false) w.step(1, 1)
   local before = w.store()
   ok(before:find("gears", 1, true), "on the gears slider: " .. before)
@@ -600,7 +601,6 @@ test("the description follows the cursor, and a row's own words pick it", functi
   eq(tip(w), "You shift. Off: the game shifts for you", "the next row's")
   ok(w.click("Gearing >"), "the gears' page")
   w.step(2, 1)
-  down(w, 1)
   eq(hot(), "Gears", "on Gears")
   eq(tip(w), "How many gears every car gets", "Gears, not Gear spread or Gear length")
   local says

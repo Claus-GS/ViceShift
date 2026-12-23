@@ -27,6 +27,9 @@ struct Settings {
     float slideLook = 0.5f;  // "Slide following amount"
     float roadLook = 0.7f;   // "Track following amount"
     float steerLook = 0;     // "Steering following", 0.7 there; NeckFX only uses it with its "Track following" off
+    // Ours, not NeckFX's: its body movement as shares of its own (1 = as NeckFX), and the head's place from the seat's.
+    float lean = 1, tilt = 1, push = 1, bumps = 1;
+    float seatUp = 0, seatForward = 0;  // metres
 };
 
 // The car this frame. "Side" is the car's right (either side would do, as long as it is the same one throughout).
@@ -101,13 +104,15 @@ public:
 
         if (c.teleported || c.speed < 3) pushX_ = pushY_ = pushZ_ = headX_ = headZ_ = moveX_ = moveZ_ = 0;
 
+        // (the shares are put on what comes out, not on the movement itself: at 1 it is NeckFX's to the last bit)
+        const float mx = moveX_ * s.lean, mz = moveZ_ * s.push, b = bob * s.bumps;
         Lean l;
-        l.lookSide = (turn - moveX_ / 2) * c.lookMix;
-        l.lookUp = -moveZ_ / (2 + std::fabs(headZ_) * 2) - bob / 3;
-        l.tiltSide = moveX_;
-        l.moveSide = moveX_;
-        l.moveUp = bob - (moveZ_ + std::fabs(moveX_)) * 0.1f;
-        l.moveForward = moveZ_;
+        l.lookSide = (turn - mx / 2) * c.lookMix;
+        l.lookUp = -mz / (2 + std::fabs(headZ_) * 2) - b / 3;
+        l.tiltSide = mx * s.tilt;
+        l.moveSide = mx;
+        l.moveUp = b - (mz + std::fabs(mx)) * 0.1f + s.seatUp;
+        l.moveForward = mz + s.seatForward;
         return l;
     }
     void reset() { *this = Neck(); }

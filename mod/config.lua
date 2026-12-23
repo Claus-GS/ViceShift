@@ -107,6 +107,12 @@ return {
   neck_track_amount = 0.7,   -- how far (0.3 to 1)
   neck_track_distance = 20,  -- how many metres ahead it looks (10 to 40)
   neck_steering = 0.7,       -- steering following: with the front wheels (0 to 2), when track following is off
+  neck_lean = 1,             -- how far the head is pushed sideways in a corner (0 to 2; 1 is NeckFX's own)
+  neck_tilt = 1,             -- how much the view tilts with that lean (0 to 2)
+  neck_push = 1,             -- how far the head goes forward and back under braking and power (0 to 2)
+  neck_bumps = 1,            -- how much the head bobs over bumps (0 to 2)
+  neck_seat_height = 0,      -- the head higher (+) or lower (-) than the game's seat view, metres (-0.15 to 0.15)
+  neck_seat_forward = 0,     -- the head forward (+) or back (-), metres (-0.2 to 0.3)
 
   -- Keys and buttons (pad: b = Circle, x = Square, y = Triangle, a = Cross, lb = L1, rb = R1, ls = L3, rs = R3,
   -- up / down / left / right = the d-pad; "" for none)

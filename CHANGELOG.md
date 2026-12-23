@@ -2,6 +2,10 @@
 
 ## Next (not released)
 
+- **More on the In-car view page.** Lean in corners, head tilt, braking and power, bumps (each from 0 to 200 % of
+  NeckFX's own), and seat height and seat forward to move the head off the roof or the driver. The view now starts
+  straight ahead when the in-car view comes on, wherever the game's camera looked before.
+- **Each car's own gear count** moved from the Gearing page to the Developer page.
 - **Nothing of the mod's stays over the pause menu or the map.** The menu, from any page, the gear panel, the key's
   dial and the drift score's box leave the screen the moment Options (pause) or Share (map) is pressed, and come
   back when you are in the game again; the menu stays shut. The game stops running mods while those screens are up

@@ -100,6 +100,10 @@ local DEFAULTS = {
   neck_track_amount = 0.7,
   neck_track_distance = 20,  -- metres ahead
   neck_steering = 0.7,       -- "Steering following", with track following off (as in NeckFX)
+  -- The body's movement, each as a share of NeckFX's own (1): his word, Dec 23, "a more detailed menu for the
+  -- in-car view". And where the head sits, in metres from the game's own seat view.
+  neck_lean = 1, neck_tilt = 1, neck_push = 1, neck_bumps = 1,
+  neck_seat_height = 0, neck_seat_forward = 0,
   put_gun_away = true,       -- config only: with the drift camera on, a weapon left out while driving is put away
   cam_swing = 0.9,           -- how far the camera follows the slide instead of the car's nose (0 to 1)
   cam_lag = 5.0,             -- how quickly it swings round: lower is lazier
@@ -136,6 +140,8 @@ local RANGES = {
   cam_height = {0.5, 4}, cam_fov = {40, 100}, clutch_kick = {0, 3}, launch_boost = {1, 3},
   left_foot_brake = {0, 8}, brake_strength = {0.5, 2},
   neck_slide_amount = {0.1, 1}, neck_track_amount = {0.3, 1}, neck_track_distance = {10, 40}, neck_steering = {0, 2},
+  neck_lean = {0, 2}, neck_tilt = {0, 2}, neck_push = {0, 2}, neck_bumps = {0, 2},
+  neck_seat_height = {-0.15, 0.15}, neck_seat_forward = {-0.2, 0.3},
   buzz_strength = {0.25, 3}, buzz_peak = {1, 255},
   hud_x = {0, 0.95}, hud_y = {0, 0.95}, hud_scale = {0.5, 2}, hud_style = {1, 6},
 }
@@ -153,6 +159,8 @@ local MENU_KEYS = {
   spawn_fix = true, brake_strength = true, hud_style = true, native_gears = true, car_gears = true,
   cam_inside = true, neck_slide = true, neck_slide_amount = true, neck_track = true, neck_track_amount = true,
   neck_track_distance = true, neck_steering = true,
+  neck_lean = true, neck_tilt = true, neck_push = true, neck_bumps = true, neck_seat_height = true,
+  neck_seat_forward = true,
 }
 
 -- SDL_GamepadButton numbers, for the plugin (which buttons to keep from the game), and winuser.h's VK_GAMEPAD_*
@@ -1534,7 +1542,8 @@ function HAND.insideTick(now)
     I.look, I.sentAt = look, now
     vh.emit("viceshift:neck", {["in"] = 1, look = look, slide = cfg.neck_slide and cfg.neck_slide_amount or 0,
       track = cfg.neck_track and cfg.neck_track_amount or 0, steer = cfg.neck_track and 0 or cfg.neck_steering,
-      far = cfg.neck_track_distance})
+      far = cfg.neck_track_distance, lean = cfg.neck_lean, tilt = cfg.neck_tilt, push = cfg.neck_push,
+      bumps = cfg.neck_bumps, up = cfg.neck_seat_height, fwd = cfg.neck_seat_forward})
   end
   if I.ok and I.first then
     I.goodAt, I.told = now, nil
@@ -2345,6 +2354,12 @@ HAND.TIPS = {
   {"Track following", "The head turns into the bend you are on"},
   {"Track amount", "How far the head turns into a bend"},
   {"Track distance", "How many metres ahead it looks"},
+  {"Lean in corners %", "How far the head is pushed sideways in a corner"},
+  {"Head tilt %", "How much the view tilts with that lean"},
+  {"Braking and power %", "How far the head goes forward and back"},
+  {"Bumps %", "How much the head bobs over bumps"},
+  {"Seat height", "The head higher or lower, in metres"},
+  {"Seat forward", "The head forward or back, in metres"},
   {"Steering following", "How far the head turns with the front wheels"},
   {"Shift rumble", "The pad buzzes when it is time to shift. 0 is off"},
   {"Gear panel", "The look of the gear display. 0 hides it"},
@@ -4160,7 +4175,8 @@ end
 local STEPS = {
   gears = 1, bike_gears = 1, spacing = 0.05, top_speed_scale = 0.05, low_gear_torque = 0.1, shift_time = 0.02,
   engine_braking = 0.25, cam_swing = 0.05, cam_lag = 0.5, cam_distance = 0.25, cam_height = 0.1, cam_fov = 1,
-  neck_track_distance = 5, hud_scale = 0.05, hud_x = 0.01, hud_y = 0.01, clutch_kick = 0.1, brake_strength = 0.1,
+  neck_track_distance = 5, neck_seat_height = 0.01, neck_seat_forward = 0.01, hud_scale = 0.05, hud_x = 0.01,
+  hud_y = 0.01, clutch_kick = 0.1, brake_strength = 0.1,
 }
 local DIM, GOOD, WARN, BAD = 0xE8BFD4FF, 0x7DF5B0FF, 0xFFB000FF, 0xFF6B5BFF
 local claimClutch  -- (below, with the keys) says the clutch's button and key are this mod's while the clutch is on
@@ -4221,18 +4237,23 @@ end
 -- switches and a button for each page; a page has its settings and Back. Escape, Backspace or the pad's Circle on a
 -- page go back to the main page as well (on the main page they close the menu).
 HAND.PAGES = {gearing = "GEARING", braking = "BRAKING", camera = "DRIFT CAMERA", inside = "IN-CAR VIEW"}
-HAND.PAGE_ROWS = {main = 18, gearing = 12, braking = 4, camera = 6, inside = 8, dev = 20}  -- about what's under the top
+HAND.PAGE_ROWS = {main = 18, gearing = 11, braking = 4, camera = 6, inside = 14, dev = 21}  -- about what's under
 function HAND.menuGo(page)
   S.page, S.menuTop = page, true  -- (the cursor on the page's top row: menuTop, in menu)
 end
 -- A page's rows. Says whether the gears are to be spread again.
+-- "Each car's own gear count", a row of the Developer page (his word, Dec 23: "Put each car's own gears in the
+-- Developer tab"): the same switch as it was on the Gearing page, kept with the menu's values.
+function HAND.carGearsRow()
+  if checkbox("car_gears", "Each car's own gear count") then S.ready = false end  -- (the gears are spread again)
+end
 function HAND.menuPage(page)
   local regear = false
   vh.ui.label(HAND.PAGES[page], HAND.UI.SUN)
   if page == "gearing" then
     if cfg.native_gears then vh.ui.label("The game's own gearbox is on: its gears", DIM) end
     -- (his ask, Dec 22, 4:09 AM: the mod's gears, as many as the car has of its own. The slider is for the others)
-    regear = checkbox("car_gears", "Each car's own gear count") or regear
+    -- ("Each car's own gear count" is on the Developer page: HAND.carGearsRow)
     if not cfg.car_gears then regear = slider("gears", "Gears") or regear end
     regear = slider("spacing", "Gear spread") or regear
     regear = slider("top_speed_scale", "Gear length") or regear
@@ -4260,6 +4281,12 @@ function HAND.menuPage(page)
     else
       HAND.percent("neck_steering", "Steering following")
     end
+    HAND.percent("neck_lean", "Lean in corners %")
+    HAND.percent("neck_tilt", "Head tilt %")
+    HAND.percent("neck_push", "Braking and power %")
+    HAND.percent("neck_bumps", "Bumps %")
+    slider("neck_seat_height", "Seat height")
+    slider("neck_seat_forward", "Seat forward")
   else
     slider("cam_swing", "Swing")
     slider("cam_lag", "Swing speed")

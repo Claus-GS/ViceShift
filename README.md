@@ -136,8 +136,7 @@ Esc or Circle goes back to the main page):
 - main page: everything on/off, manual gears on/off, **Game's own gearbox** (each car's own gears, shifted by hand),
   whether the plugin's limiter and button hiding are working and each gear's top speed, race mode, the drift camera
   on/off, the pad's shift rumble, the gear panel, the drift score, fixing the car on respawn;
-- **Gearing**: **Each car's own gear count** (the mod's gears, as many as the car has of its own in the game; off:
-  the number on the **Gears** slider for every car), gear spread (lower = shorter, punchier low gears), gear length,
+- **Gearing**: the number of gears, gear spread (lower = shorter, punchier low gears), gear length,
   drift torque, shift time, the bog and the stall, rev-matched downshifts, the clutch and its kick;
 - **Braking**: brake strength, engine braking, the handbrake drift assist;
 - **Drift camera settings**: swing, swing speed, distance, height, field of view (drift mode only);

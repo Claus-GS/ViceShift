@@ -38,9 +38,21 @@ local PAGES = {
     {"Slide amount %", 10, 100, 5, key = "neck_slide_amount", share = true},
     {"Track amount %", 30, 100, 5, key = "neck_track_amount", share = true},
     {"Track distance", 10, 40, 5, key = "neck_track_distance"},
+    {"Lean in corners %", 0, 200, 5, key = "neck_lean", share = true},
+    {"Head tilt %", 0, 200, 5, key = "neck_tilt", share = true},
+    {"Braking and power %", 0, 200, 5, key = "neck_push", share = true},
+    {"Bumps %", 0, 200, 5, key = "neck_bumps", share = true},
+    {"Seat height", -0.15, 0.15, 0.01, key = "neck_seat_height"},
+    {"Seat forward", -0.2, 0.3, 0.01, key = "neck_seat_forward"},
   }},
   {page = "In-car view >", with = {neck_track = false, neck_slide = false}, rows = {
     {"Steering following", 0, 200, 5, key = "neck_steering", share = true},
+    {"Lean in corners %", 0, 200, 5, key = "neck_lean", share = true},
+    {"Head tilt %", 0, 200, 5, key = "neck_tilt", share = true},
+    {"Braking and power %", 0, 200, 5, key = "neck_push", share = true},
+    {"Bumps %", 0, 200, 5, key = "neck_bumps", share = true},
+    {"Seat height", -0.15, 0.15, 0.01, key = "neck_seat_height"},
+    {"Seat forward", -0.2, 0.3, 0.01, key = "neck_seat_forward"},
   }},
 }
 

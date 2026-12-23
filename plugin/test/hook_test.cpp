@@ -625,6 +625,32 @@ static void inCarTests() {
     tick(), tick();
     CHECK(has(g_viewJson, "\"first\":true"), "and it works once it's there");
 
+    // the view straight ahead when the in-car view starts, though the game's own view comes up looking elsewhere
+    {
+        g_neckCar.store(nullptr);
+        finalize();  // (out of the car: the next start is a new one)
+        g_neckCar.store(g_vehicle);
+        const auto gameLooks = [&](double degrees) {  // the game's own view, DEGREES to the right of the nose
+            Drive v = d;
+            v.head += degrees / 57.29577951;
+            v.camera();
+        };
+        neck("{\"in\":1,\"look\":1}");
+        d.frame(0, 0, 0), gameLooks(70), finalize();
+        CHECK(std::fabs(turned()) < 0.1f, "the in-car view starts straight ahead with the game's view 70 degrees off");
+        CHECK(sound(camPose()), "its axes still square");
+        for (int i = 0; i < 30; i++) d.frame(0, 0, 0), gameLooks(70 - i * 2), finalize();
+        CHECK(std::fabs(turned()) < 0.1f, "and stays there while the game's own view comes round");
+        for (int i = 0; i < 40; i++) d.frame(0, 0, 0), gameLooks(1), finalize();
+        CHECK(std::fabs(turned() - 1) < 0.1f, "the game's view within 2 degrees of the nose: it is the game's again");
+        d.frame(0, 0, 0), gameLooks(50), finalize();
+        CHECK(std::fabs(turned() - 50) < 0.1f, "and a look away later is left alone");
+        d.frame(0, 0, 0);
+        Pose still = camPose();
+        finalize();
+        CHECK(same(still, camPose()), "nothing written with nothing to turn");
+    }
+
     // a reload: everything as the game had it
     onUnload();
     gameView();

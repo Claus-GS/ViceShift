@@ -37,6 +37,7 @@ local TIPS = {
   {"Frames after a look's cut", "Frames a camera rests after a look's cut"},
   {"Stick look speed", "How fast the right stick turns the view"},
   {"Look back when reversing", "The view turns behind as you back up"},
+  {"Each car's own gear count", "As many gears as the car has in the game"},
   {"Back to built-in", "Every value on this page back as built"},
   {"Main menu", "Back to the main page"},
   {"Close", "Closes the menu"},
@@ -162,6 +163,7 @@ function DEV.page()
     save()
     vh.log("Vice Shift dev: the view behind when reversing is " .. (back and "on" or "off"))
   end
+  if HAND.carGearsRow then HAND.carGearsRow() end
   vh.ui.separator()
   local ms = S.frameMs or 0
   vh.ui.label(string.format("Frame %.1f ms (%.0f fps), %d km/h", ms, ms > 0 and 1000 / ms or 0,
