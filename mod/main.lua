@@ -121,6 +121,9 @@ local DEFAULTS = {
   cam_height = 1.6,          -- metres up, from the middle of a car that sits at the usual height: on a lower or
                              -- higher car the camera keeps the same height above the road
   cam_fov = 62.0,            -- field of view, degrees
+  cam_one = true,            -- config only. true: with cam_method "blend" and ViceShift.asi, the drift camera is the
+                             -- game's own camera, placed on every frame drawn (no blends, nothing to twitch).
+                             -- false: the two blended script cameras, which are also what is used without the plugin
   cam_method = "blend",      -- "blend": two cameras on the car, the game blends between them for the swing;
                              -- "prop": rides on a hidden prop moved round the car; "fixed": no swing
   cam_third = false,         -- config only, an experiment: a third camera, so that one blend can hand over to the
@@ -764,6 +767,10 @@ local function camOff(leaveRender)
   if S.prop then clean = propGone(S.prop) and clean end
   S.cam, S.prop, S.propL, S.camYaw, S.camFov, S.camCheckAt, S.camFixed = nil, nil, nil, nil, nil, nil, false
   S.camZ, S.ring, S.swing = nil, nil, nil
+  if S.one then  -- (the one camera: the plugin eases back to the game's own)
+    S.one = nil
+    pcall(vh.emit, "viceshift:chase", {on = 0})
+  end
   -- (nothing of this camera is left for the next one: what a change of kind had still to ease in, and where the
   -- nose pointed when it was last looked at, which gave one tick's false turning speed as the camera came back
   -- after the phone or the weapon wheel)
@@ -1465,7 +1472,7 @@ HAND.LOOK_RATE = math.rad(200)  -- a second: how fast a look with the right stic
 -- the wheel again: 1:33 AM, "significantly" twitchier "since the last changes".
 HAND.DEAD_STRAIGHT, HAND.DEAD_OFF = math.rad(1), math.rad(1)
 function HAND.dead(aim, rate, dt, settled)
-  if not S.ring or not S.holdAt then
+  if not (S.ring or S.one) or not S.holdAt then
     S.holdAt, S.holdT, S.holdRef, S.holdStill = aim, nil, aim, 0
   end
   if not S.holdT then
@@ -1639,9 +1646,74 @@ function HAND.inside(now)
   return I.want and I.since ~= nil and I.ok == true and (I.first or now - (I.goodAt or I.since) < I.WAIT)
 end
 
+-- ---- the one camera ---------------------------------------------------------------------------------------------
+-- With ViceShift.asi (its hello says "chase") the drift camera is one camera: the game's own third-person camera,
+-- which the plugin places on every frame the game draws. His "Build it" (Dec 23, 12:15 AM) on the research's finding:
+-- every chase camera looked at moves one camera every drawn frame and none blends, while this mod's two script
+-- cameras are blended by the game and each blend ends a few milliseconds off its frame, which is the twitch that
+-- was left in slow driving. The rule is the one below, unchanged (the swing, the hold, the ease, the looks): only
+-- what it is shown with changes. This side works the view out as ever and says it on each of its frames
+-- ("viceshift:chase": the view's yaw and its turning speed, the distance, the height, the road's slope, the lens);
+-- there are no script cameras, no blends and no changes of camera kind. Same angle, distance and height: the plugin
+-- puts the camera where ringOffset puts a camera steady in the world, looking where POINT_CAM_AT_ENTITY looks.
+-- The plugin answers twice a second ("viceshift:chased"). When it can't (another game build, another mod on that
+-- camera), doesn't answer, or says for two seconds that it placed no frame while the game's own camera shows, the
+-- two blended script cameras are used as before, until the plugin says hello again; the log says why. cam_one =
+-- false (config only) keeps them too, and so does the Developer page's "One camera" switch (HAND.ONE.off).
+HAND.ONE = {WAIT = 2000}
+function HAND.oneOk()
+  local O = HAND.ONE
+  return cfg.cam_one ~= false and not O.off and not O.bad and S.pluginInfo ~= nil and S.pluginInfo.chase == true
+end
+-- SW: the swing (its yaw and turning speed); SNAP: a held look's angle, or nil. True: this frame is the one camera's.
+function HAND.one(now, sw, snap)
+  local O = HAND.ONE
+  if not HAND.oneOk() then
+    if not S.one then return false end
+    camOff()  -- (the swing starts anew for the script cameras, on the next frame)
+    return true
+  end
+  if S.ring or S.cam or S.prop then  -- script cameras from before the plugin said hello: gone first
+    camOff()
+    return true
+  end
+  if not S.one then
+    S.one, O.since, O.heard, O.idle, O.why = true, now, nil, 0, nil
+    if not O.said then
+      O.said = true
+      vh.log(TAG .. ": the drift camera is the game's own camera, placed by ViceShift.asi on every frame drawn")
+    end
+  end
+  local G = cfg.cam_follow_road and S.grade or nil
+  vh.emit("viceshift:chase", {on = 1, yaw = wrap(sw.y + (snap or 0)), rate = sw.v, dist = cfg.cam_distance,
+    height = camH(), aim = aimAt().z, gx = G and G.x or 0, gy = G and G.y or 0, fov = cfg.cam_fov})
+  local why = O.why
+  if not why and now - O.since >= O.WAIT then
+    if not O.heard or now - O.heard > 1500 then
+      why = "ViceShift.asi doesn't answer"
+    elseif O.idle >= 4 then
+      -- (no frame placed for two seconds. Another camera of the game's showing, a cutscene, is no fault)
+      local ok, g = call("CAM::IS_GAMEPLAY_CAM_RENDERING")
+      if ok and g == false then
+        O.idle = 0
+      else
+        why = string.format("the game's own camera wasn't reached: %s of its frames seen, %s too far off",
+          tostring(O.calls or "?"), tostring(O.far or "?"))
+      end
+    end
+  end
+  if why then
+    O.bad = why
+    vh.log(TAG .. ": the one camera can't be used (" .. why .. "): the drift camera is the two blended cameras, as " ..
+      "before")
+    camOff()
+  end
+  return true
+end
+
 local function camTick(car, pos, fv, dt, pad, now)
   if not (cfg.drift_cam and not cfg.race and S.camOk and pos and fv) then  -- race mode keeps the game's camera
-    if S.cam or S.prop then camOff() end
+    if S.cam or S.prop or S.one then camOff() end
     return
   end
   -- The phone (its map, its camera) and the game's wheel (L1 held, unless L1 is the clutch: weapons, healing,
@@ -1651,7 +1723,7 @@ local function camTick(car, pos, fv, dt, pad, now)
   if wheel then S.wheelSince = S.wheelSince or now else S.wheelSince = nil end
   local phone = HAND.phoneOpen()
   if phone or (S.wheelSince and now - S.wheelSince >= 150) then
-    if S.cam or S.prop or S.ring then
+    if S.cam or S.prop or S.ring or S.one then
       camOff()
       if phone and not S.phoneSaid then
         S.phoneSaid = true
@@ -1706,7 +1778,7 @@ local function camTick(car, pos, fv, dt, pad, now)
   local L = {x = W.x * fy - W.y * fx, y = W.x * fx + W.y * fy, z = W.z}  -- in the car's axes (x right, y ahead)
   local at = {x = pos.x + W.x, y = pos.y + W.y, z = pos.z + W.z}
   if cfg.cam_method == "blend" then
-    if not S.ring and not camAllowed(now) then return end
+    if not (S.ring or S.one) and not camAllowed(now) then return end
     -- where to look from (from a quick travel estimate: the spring smooths it), the right stick added
     local tw, slide, own = swingTarget(nose, S.tvx, S.tvy)
     local twRate = (S.noseRate or 0) * own  -- how fast the aim turns on while a blend runs
@@ -1756,7 +1828,7 @@ local function camTick(car, pos, fv, dt, pad, now)
     -- out of or across a slide starts and ends softly instead of jumping to its full turning speed: smoother to the
     -- eye, hardly later. Not at a crawl, where the aim is the nose itself: no lag is added there.
     local raw = tw
-    if not S.ring or not sw or not S.easedAim then
+    if not (S.ring or S.one) or not sw or not S.easedAim then
       S.easedAim = tw
     else
       S.easedAim = wrap(S.easedAim + wrap(tw - S.easedAim) * (1 - math.exp(-dt * HAND.EASE_AIM)))
@@ -1764,7 +1836,7 @@ local function camTick(car, pos, fv, dt, pad, now)
     local ease = clamp((tv - 4) / 8, 0, 1)
     ease = ease * ease * (3 - 2 * ease)
     tw = wrap(tw + wrap(S.easedAim - tw) * ease)
-    if not S.ring or not sw then
+    if not (S.ring or S.one) or not sw then
       sw = {y = tw, v = 0}
       S.swing = sw
     else
@@ -1772,6 +1844,8 @@ local function camTick(car, pos, fv, dt, pad, now)
       local far = wrap(tw - sw.y)  -- (HAND.FAR: carried along from there)
       if math.abs(far) > HAND.FAR then sw.y = wrap(tw - (far > 0 and HAND.FAR or -HAND.FAR)) end
     end
+    -- the one camera (HAND.one): the view goes to the plugin, and nothing below is needed
+    if HAND.one(now, sw, snap) then return end
     -- Below about 30 km/h the camera is carried in whichever frame its aim moves least in: turning with the car
     -- through a slow turn, a donut or at a crawl (the game carries it every frame it draws, whether the mod ran on
     -- that frame or not; the body's lean is taken out as it is attached: levelOffset); steady in the world where the
@@ -3935,7 +4009,7 @@ function HAND.gun(me, now, pad)
     return
   end
   S.gunOut = true
-  local showing = S.ring or S.cam or S.prop
+  local showing = S.ring or S.cam or S.prop or S.one
   if not showing and not S.gunHeldAt then
     S.gunHeldAt = now
     vh.log(TAG .. ": a weapon is out: the drift camera waits until it is put away")
@@ -4085,7 +4159,7 @@ local function tick(now, dt)
   if not cfg.mod_on then
     -- the menu's top switch: everything off, the game as it comes (the menu still opens, to turn it on again)
     release(S.car, now)
-    if S.cam or S.prop or S.ring then camOff() end
+    if S.cam or S.prop or S.ring or S.one then camOff() end
     if not S.allOff then
       S.allOff = true
       scoreReset()
@@ -4115,7 +4189,7 @@ local function tick(now, dt)
                   (S.ready or try("PED::IS_PED_SITTING_IN_ANY_VEHICLE", me) ~= false)
   if not driving then
     release(car, now)
-    if S.cam or S.prop then camOff() end
+    if S.cam or S.prop or S.one then camOff() end
     S.ready, S.wantUp, S.wantDown, S.camWait, S.yielded = false, false, false, nil, false
     S.afoot = true  -- (seen out of the driver's seat: the next car he drives is one he got into)
     scoreReset()
@@ -4213,9 +4287,9 @@ local function tick(now, dt)
     end
   end
   if S.faded or S.aside then
-    if S.cam or S.prop then camOff() end
+    if S.cam or S.prop or S.one then camOff() end
   elseif HAND.inside(now) then
-    if S.cam or S.prop or S.ring then camOff() end
+    if S.cam or S.prop or S.ring or S.one then camOff() end
     S.insideWas = true
   else
     if S.insideWas then S.insideWas, S.camWait, S.yielded = nil, nil, false end  -- the drift camera: straight back
@@ -4224,7 +4298,7 @@ local function tick(now, dt)
     -- >>> dev
     HAND.lap("reading the car")
     -- <<< dev
-    if not S.gunHold or S.ring or S.cam or S.prop then camTick(car, pos, fv, S.camDt or dt, pad, now) end
+    if not S.gunHold or S.ring or S.cam or S.prop or S.one then camTick(car, pos, fv, S.camDt or dt, pad, now) end
     -- >>> dev
     HAND.lap("the camera")
     -- <<< dev
@@ -4342,7 +4416,7 @@ HAND.PAGES = {gearing = "GEARING", braking = "BRAKING", camera = "DRIFT CAMERA",
   inside_follow = "IN-CAR VIEW: FOLLOWING", inside_head = "IN-CAR VIEW: HEAD AND POSITION"}
 HAND.PARENT = {inside_follow = "inside", inside_head = "inside"}
 HAND.PAGE_ROWS = {main = 19, gearing = 11, braking = 4, camera = 6, inside = 7, inside_follow = 10, inside_head = 8,
-  dev = 21}  -- about what's under
+  dev = 22}  -- about what's under
 function HAND.menuGo(page)
   S.page, S.menuTop = page, true  -- (the cursor on the page's top row: menuTop, in menu)
 end
@@ -5066,6 +5140,7 @@ vh.on("viceshift:plugin", function(_, v)
   local first, was = S.plugin ~= true, S.hooked
   local info = type(v) == "table" and v or {}
   S.plugin, S.pluginInfo, S.hooked = true, info, info.hooked == true
+  if first then HAND.ONE.bad = nil end  -- (a plugin just loaded: the one camera is tried again)
   if not first and S.hooked and not was then vh.log(TAG .. ": the shift buttons are kept from the game") end
   if first then
     local build = type(info.build) == "string" and " " .. info.build or ""
@@ -5081,6 +5156,14 @@ vh.on("viceshift:plugin", function(_, v)
   end
 end)
 vh.on("viceshift:cap_refused", function() S.capRefused = true end)
+vh.on("viceshift:chased", function(_, v)  -- (the one camera: HAND.one)
+  local O = HAND.ONE
+  if type(v) ~= "table" or not S.one then return end
+  O.heard = vh.ticks()
+  if v.ok ~= true then O.why = tostring(v.why or "?") return end
+  O.calls, O.far = tonumber(v.calls), tonumber(v.far)
+  if (tonumber(v.frames) or 0) > 0 or v.first == true then O.idle = 0 else O.idle = (O.idle or 0) + 1 end
+end)
 vh.on("viceshift:hold", function() S.shyAsk = true end)  -- (the plugin holds a pause or map press back: HAND.shy)
 vh.on("viceshift:view", function(_, v)
   local I = HAND.IN

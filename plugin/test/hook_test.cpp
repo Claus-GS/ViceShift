@@ -107,11 +107,13 @@ static int fakeBuildName(char* out, int cap) {
     snprintf(out, cap, "%s", g_buildName);
     return static_cast<int>(strlen(g_buildName));
 }
-static char g_json[256], g_viewJson[256], g_logged[4096];
-static int g_viewSaid;
+static char g_json[256], g_viewJson[256], g_chasedJson[256], g_helloJson[256], g_logged[4096];
+static int g_viewSaid, g_chasedSaid;
 static BOOL fakeEmit(const char* name, const char* json) {
     if (strcmp(name, "viceshift:gearbox") == 0) snprintf(g_json, sizeof(g_json), "%s", json);
     if (strcmp(name, "viceshift:view") == 0) snprintf(g_viewJson, sizeof(g_viewJson), "%s", json), g_viewSaid++;
+    if (strcmp(name, "viceshift:chased") == 0) snprintf(g_chasedJson, sizeof(g_chasedJson), "%s", json), g_chasedSaid++;
+    if (strcmp(name, "viceshift:plugin") == 0) snprintf(g_helloJson, sizeof(g_helloJson), "%s", json);
     return TRUE;
 }
 static void fakeLog(const char* line) {
@@ -751,6 +753,380 @@ static void inCarTests() {
     (void)edges;
 }
 
+// ---- the one camera: the game's third-person camera placed on every frame drawn
+
+static uint8_t g_fcam[0x100];      // the game's follow camera (the pose at +0x20)
+static uint8_t g_director[0x300];  // the gameplay director: the camera that shows at +0x238
+static uint8_t g_frame[0x80];      // what the lens is stored in (+0x50)
+static const double kRad = 57.29577951;
+
+// The game's own place for its follow camera: BACK metres behind the nose turned ROUND degrees, UP metres up, level.
+static void gameFollow(const Drive& d, double back = 6.5, double up = 1.9, double round = 0) {
+    Pose p{};
+    const double h = d.head + round / kRad;
+    const float s = float(std::sin(h)), c = float(std::cos(h));
+    p.right = {c, -s, 0, 0.25f}, p.forward = {s, c, 0, 0.5f}, p.up = {0, 0, 1, 0.75f};
+    const double px = d.x - back * s, py = d.y - back * c;
+    const int sx = int(std::floor(px / 32)), sy = int(std::floor(py / 32));
+    p.at = {float(px - 32.0 * sx), float(py - 32.0 * sy), float(d.z + up), int16_t(sx), int16_t(sy)};
+    memcpy(g_fcam + 0x20, &p, sizeof(p));
+}
+static Pose followPose() {
+    Pose p;
+    memcpy(&p, g_fcam + 0x20, sizeof(p));
+    return p;
+}
+static neckfx::Vec fromCar() { return between(carPose().at, followPose().at); }  // the camera from the car, metres
+static void chase(const char* json) { onChase("viceshift:chase", json, nullptr); }
+// the mod's word: the view's yaw in the mod's own measure (the world's x axis is 0, counter-clockwise), radians
+static void chaseYaw(double yaw, double rate = 0, const char* more = "") {
+    char json[256];
+    snprintf(json, sizeof(json), "{\"on\":1,\"yaw\":%.9g,\"rate\":%.9g,\"dist\":5.5,\"height\":1.6,\"aim\":0.7,\"gx\":0,\"gy\":0,"
+             "\"fov\":62%s}", yaw, rate, more);
+    chase(json);
+}
+static double noseYaw(const Drive& d) { return 1.5707963267948966 - d.head; }  // the nose, in the mod's measure
+static void finalizeAt(uintptr_t site) {
+    memset(&g_seen, 0, sizeof(g_seen));
+    go(&g_regs, g_image + site);
+}
+static bool passedOnAt(uintptr_t site) {
+    return memcmp(&g_seen, &g_regs, offsetof(Regs, rsp)) == 0 && memcmp(g_seen.xmm, g_regs.xmm, sizeof(g_regs.xmm)) == 0 &&
+           g_seen.rsp == g_goRsp - 8 && g_seen.back == reinterpret_cast<uint64_t>(g_image + site + 5) && (g_seen.flags & 1);
+}
+static float lensOf(float fov) {  // the game stores a field of view: what ends up in the frame
+    Regs r = g_regs;
+    r.rcx = reinterpret_cast<uint64_t>(g_frame);
+    memcpy(r.xmm[0], &fov, 4);
+    memset(g_frame, 0, sizeof(g_frame));
+    go(&r, g_image + kLensStore);
+    float got;
+    memcpy(&got, g_frame + 0x50, 4);
+    return got;
+}
+
+static void chaseTests() {
+    if (g_image == MAP_FAILED) return;
+    const Ent car{77, 0};
+    // five bytes changed while the game may run them: every place in an 8-byte cell
+    {
+        alignas(8) uint8_t code[24];
+        const uint8_t have[5] = {0xE8, 1, 2, 3, 4}, want[5] = {0xE9, 9, 8, 7, 6}, other[5] = {0xE8, 1, 2, 3, 5};
+        bool good = true;
+        for (size_t off = 0; off < 7; off++) {
+            for (size_t i = 0; i < sizeof(code); i++) code[i] = uint8_t(0xA0 + i);
+            uint8_t clean[24];
+            memcpy(code + off, have, 5), memcpy(clean, code, 24);
+            good = good && !swapFive(code + off, other, want) && memcmp(code, clean, 24) == 0;
+            good = good && swapFive(code + off, have, want) && memcmp(code + off, want, 5) == 0;
+            memcpy(code + off, have, 5);
+            good = good && memcmp(code, clean, 24) == 0;  // (nothing round the five bytes was touched)
+        }
+        CHECK(good, "five bytes are changed at any place in a cell, only where they are as expected, nothing round them");
+        memcpy(code + 7, have, 5);
+        CHECK(!swapFive(code + 7, have, want) && memcmp(code + 7, have, 5) == 0, "(the one place it can't: left as it is)");
+    }
+    uint8_t* const a = g_image + kFollowCallA;
+    uint8_t* const b = g_image + kFollowCallB;
+    uint8_t* const lens = g_image + kLensStore;
+    memcpy(a, kFollowBytesA, 5), memcpy(b, kFollowBytesB, 5), memcpy(lens, kLensBytes, 5);
+    farJump(a + 5, reinterpret_cast<void*>(&goBack)), farJump(b + 5, reinterpret_cast<void*>(&goBack));
+    farJump(lens + 5, reinterpret_cast<void*>(&goBack));
+    farJump(g_image + kFinalize, reinterpret_cast<void*>(&seenByGame));
+    absJump(g_image + kViewState, reinterpret_cast<void*>(&fakeViewState));
+    CHECK(i32(a, 1) + int64_t(kFollowCallA) + 5 == int64_t(kFinalize) && i32(b, 1) + int64_t(kFollowCallB) + 5 == int64_t(kFinalize),
+          "(both calls go to the function that finishes a camera, as the game has them)");
+    put(kDirector, reinterpret_cast<uint64_t>(g_director));
+    const auto shows = [](uint8_t* cam) {
+        const auto p = reinterpret_cast<uint64_t>(cam);
+        memcpy(g_director + kDirectorActive, &p, 8);
+    };
+    shows(g_fcam);
+    setI32(g_view, kViewMode, kThird), setI32(g_view, kViewRequest, kNoRequest);
+    g_regs.rsi = reinterpret_cast<uint64_t>(g_fcam);
+    uint8_t cleanA[16], cleanB[16], cleanL[16], now[16];
+    memcpy(cleanA, a - 3, 16), memcpy(cleanB, b - 3, 16), memcpy(cleanL, lens - 3, 16);
+    const auto untouched = [&] {
+        return memcmp(cleanA, a - 3, 16) == 0 && memcmp(cleanB, b - 3, 16) == 0 && memcmp(cleanL, lens - 3, 16) == 0;
+    };
+    Drive d;
+    d.x = 100, d.y = 200;
+    const auto tick = [&](bool driving = true) { g_testNow += 16, chaseTick(car, driving, g_testNow); };
+    // one frame of the game: the car moves, the game works out its own follow camera, the mod may speak, and the
+    // camera is finished through the first call
+    const auto frame = [&](double v = 0, double slide = 0, double turn = 0) {
+        d.frame(v, slide, turn);
+        gameFollow(d);
+        tick();
+        finalizeAt(kFollowCallA);
+    };
+    g_chasedSaid = 0;
+    for (int i = 0; i < 40; i++) frame(10);
+    Pose game = followPose();
+    gameFollow(d);
+    CHECK(untouched() && !g_chaseIn && !g_chasedSaid && same(game, followPose()),
+          "not asked for: the game's code and camera untouched, nothing said");
+    sayHello();
+    CHECK(has(g_helloJson, "\"chase\":true"), "the plugin's hello says it has the one camera");
+
+    // what keeps the hooks out
+    g_stamp = 123, g_buildName = "Xbox Series 1.0.3.0";
+    chaseYaw(noseYaw(d));
+    tick();
+    CHECK(untouched() && has(g_chasedJson, "\"ok\":false") && has(g_chasedJson, "isn't 1.0.2.1"),
+          "another game build: nothing changed, and the mod is told why");
+    CHECK(!strchr(g_chasedJson, '\\') && strlen(g_chasedJson) < 199, "the reason fits, as plain text inside the JSON");
+    g_stamp = 1794606036u, g_buildName = "";
+    const auto fresh = [] { return g_chaseWhy = nullptr, hookChase(); };
+    b[1] = 0x77;
+    CHECK(has(fresh(), "another mod") && b[1] == 0x77 && memcmp(cleanA, a - 3, 16) == 0 && !g_chaseIn,
+          "another mod has one of the calls: both left alone");
+    memcpy(b, kFollowBytesB, 5);
+    a[0] = 0x90;
+    CHECK(has(fresh(), "isn't where") && !g_chaseIn, "other code there: not hooked");
+    memcpy(a, kFollowBytesA, 5);
+    CHECK(hookChase() != nullptr && untouched(), "asked once a load: the answer stays");
+
+    // asked for: both calls go through the thunk, and the lens's store too
+    g_chaseWhy = nullptr, g_chasedJson[0] = 0, g_testNow += 600;
+    chaseYaw(noseYaw(d));
+    tick();
+    CHECK(g_chaseIn && g_lensIn && a[0] == 0xE8 && b[0] == 0xE8 && lens[0] == 0xE9, "hooked: still two calls, and a jump at the lens");
+    memcpy(now, a - 3, 16);
+    CHECK(memcmp(now, cleanA, 4) == 0 && memcmp(now + 8, cleanA + 8, 8) == 0 && memcmp(now + 4, cleanA + 4, 4) != 0,
+          "only the 4 bytes of where the first call goes changed");
+    memcpy(now, b - 3, 16);
+    CHECK(memcmp(now, cleanB, 4) == 0 && memcmp(now + 8, cleanB + 8, 8) == 0, "and of the second");
+    memcpy(now, lens - 3, 16);
+    CHECK(memcmp(now, cleanL, 3) == 0 && memcmp(now + 8, cleanL + 8, 8) == 0, "and the lens's five bytes");
+    CHECK(g_chaseCar.load() == g_vehicle && has(g_chasedJson, "\"ok\":true"), "the player's car is known, the mod is told");
+    d.frame(0, 0, 0), gameFollow(d);
+    finalizeAt(kFollowCallA);
+    CHECK(passedOnAt(kFollowCallA), "the first call: every register, the flags and the stack reach the game's function");
+    finalizeAt(kFollowCallB);
+    CHECK(passedOnAt(kFollowCallB), "the second call too");
+
+    // eased in from the game's own camera, then exactly where the mod's rule has it
+    const auto ours = [&](double yaw, double dist = 5.5, double height = 1.6) {
+        const neckfx::Vec c = fromCar();
+        return std::fabs(c.x + dist * std::cos(yaw)) < 2e-3 && std::fabs(c.y + dist * std::sin(yaw)) < 2e-3 &&
+               std::fabs(c.z - height) < 2e-3;
+    };
+    const auto looksAtCar = [&](double aim = 0.7) {  // down its forward axis: the car's middle, AIM up
+        const Pose p = followPose();
+        const neckfx::Vec c = fromCar();
+        const neckfx::Vec to = neckfx::unit(neckfx::Vec{-c.x, -c.y, float(aim) - c.z});
+        return neckfx::dot(to, p.forward.vec()) > 0.999999f && std::fabs(p.right.z) < 1e-5f && p.up.z > 0.5f && sound(p);
+    };
+    {
+        g_chaser = Chaser();
+        g_testNow += 16;
+        const double yaw = noseYaw(d) + 40 / kRad;  // the view 40 degrees round from behind the car
+        float step = 0, most = 0;
+        neckfx::Vec was{};
+        bool level = true;
+        for (int i = 0; i < 30; i++) {
+            chaseYaw(yaw);
+            frame(15);
+            const neckfx::Vec c = fromCar();
+            if (i == 0) {
+                const neckfx::Vec g{float(-6.5 * std::sin(d.head)), float(-6.5 * std::cos(d.head)), 1.9f};
+                step = std::sqrt(neckfx::dot(c + g * -1.f, c + g * -1.f));
+            } else {
+                most = std::max(most, std::sqrt(neckfx::dot(c + was * -1.f, c + was * -1.f)));
+            }
+            was = c;
+            level = level && std::fabs(followPose().right.z) < 1e-5f && sound(followPose());
+        }
+        CHECK(step < 0.1f, "the first frame: hardly off the game's own camera (no cut)");
+        CHECK(most < 0.5f && most > 0.05f, "then eased over, no more than half a metre a frame");
+        CHECK(level, "level and square all the way");
+        CHECK(ours(yaw) && looksAtCar(), "after a third of a second: 5.5 m behind the view's direction, 1.6 m up, looking at the car");
+        CHECK(std::fabs(followPose().right.pad - 0.25f) < 1e-6f, "(what else the game keeps in the camera's axes is left)");
+    }
+    // every frame from the car's place on that frame, the mod's word or not
+    {
+        const double yaw = noseYaw(d) + 40 / kRad;
+        bool good = true;
+        for (int i = 0; i < 40; i++) {
+            if (i % 3 == 0) chaseYaw(yaw);  // (the mod isn't run on two frames of three)
+            frame(30, 10, 25);
+            good = good && ours(yaw) && looksAtCar();
+        }
+        CHECK(good, "at 108 km/h in a bend, the mod run on one frame in three: on the car every frame, to the millimetre");
+        // the yaw carried on at its turning speed between the mod's words, for a tenth of a second at most
+        const uint32_t at = d.ms;  // (the game's time when the mod's word comes)
+        chaseYaw(yaw, 1.0);
+        frame(30);
+        for (int i = 0; i < 3; i++) frame(30);
+        const double carried = double(d.ms - at) / 1000;
+        CHECK(ours(yaw + carried) && carried > 0.04, "three frames with no word: the view turned on at its speed");
+        for (int i = 0; i < 12; i++) frame(30);
+        CHECK(ours(yaw + 0.1), "but no further than a tenth of a second's turn");
+        // twice in a frame (both calls for the same camera): the second changes nothing
+        chaseYaw(yaw);
+        frame(30);
+        const Pose once = followPose();
+        const uint32_t frames = g_chaseFrames.load();
+        finalizeAt(kFollowCallB);
+        CHECK(same(once, followPose()) && g_chaseFrames.load() == frames, "the second call in a frame changes nothing");
+        // the road's slope, as the mod's cameras had it: the camera rises with the road behind the car
+        chaseYaw(yaw, 0, ",\"gx\":0.1,\"gy\":0");
+        chase("{\"on\":1,\"yaw\":0,\"rate\":0,\"dist\":5.5,\"height\":1.6,\"aim\":0.7,\"gx\":0.1,\"gy\":0.05,\"fov\":62}");
+        frame(30);
+        CHECK(std::fabs(fromCar().z - (1.6 - 0.55)) < 2e-3, "a road falling away behind: the camera 0.55 m lower");
+        chase("{\"on\":1,\"yaw\":0,\"rate\":0,\"dist\":5.5,\"height\":1.6,\"aim\":0.7,\"gx\":-0.9,\"gy\":0,\"fov\":62}");
+        frame(30);
+        CHECK(std::fabs(fromCar().z - (1.6 + 0.6 * 5.5)) < 2e-3, "and no steeper than the mod's own limit");
+        // across the line between two of the game's 32 m squares
+        d.x = 129.0, d.y = 191.0;
+        chaseYaw(0.3);
+        frame(0);
+        const Pose c = followPose(), v = carPose();
+        CHECK(ours(0.3) && (c.at.sx != v.at.sx || c.at.sy != v.at.sy) && c.at.x >= 0 && c.at.x < 32 && c.at.y >= 0 && c.at.y < 32,
+              "the camera in the next square from the car's: placed right, kept as the game keeps a place");
+    }
+    // the lens
+    {
+        chaseYaw(0.3);
+        frame(0);
+        CHECK(std::fabs(lensOf(50) - 62) < 1e-4f, "the game's field of view of 50 is stored as the mod's 62");
+        CHECK(std::fabs(lensOf(0.5f) - 0.5f) < 1e-6f && lensOf(300) == 300, "what is no field of view goes through as it is");
+        g_testNow += 200;
+        CHECK(lensOf(50) == 50, "not placed for a moment (another camera's frame): the game's own");
+        chase("{\"on\":1,\"yaw\":0.3,\"rate\":0,\"dist\":5.5,\"height\":1.6,\"aim\":0.7,\"fov\":0}");
+        frame(0);
+        CHECK(lensOf(50) == 50, "no field of view asked for: the game's own");
+        Regs r = g_regs;
+        r.rcx = reinterpret_cast<uint64_t>(g_frame);
+        memset(&g_seen, 0, sizeof(g_seen));
+        go(&r, g_image + kLensStore);
+        CHECK(true, "(the store's thunk comes back)");
+    }
+    // the mod stops: eased back to the game's own camera, then nothing is written
+    {
+        chaseYaw(noseYaw(d) + 1.0);
+        for (int i = 0; i < 30; i++) chaseYaw(noseYaw(d) + 1.0), frame(20);
+        CHECK(ours(noseYaw(d) + 1.0), "(placed)");
+        chase("{\"on\":0}");
+        frame(20);
+        const neckfx::Vec first = fromCar();
+        CHECK(std::fabs(first.x + 5.5 * std::cos(noseYaw(d) + 1.0)) < 0.2 && std::fabs(first.z - 1.6) < 0.05,
+              "switched off: the first frame hardly off where it was (no cut)");
+        const float mid = lensOf(50);
+        for (int i = 0; i < 6; i++) frame(20);
+        CHECK(mid > 60 && lensOf(50) < mid && lensOf(50) > 50, "the lens eases back with it");
+        for (int i = 0; i < 30; i++) frame(20);
+        d.frame(20, 0, 0), gameFollow(d);
+        game = followPose();
+        tick();
+        finalizeAt(kFollowCallA);
+        CHECK(same(game, followPose()) && lensOf(50) == 50, "after a third of a second: the game's own camera and lens, untouched");
+        // the mod's word stays away (the phone, a menu): the same, after 0.4 s of the game's time
+        for (int i = 0; i < 30; i++) chaseYaw(noseYaw(d) + 1.0), frame(20);
+        CHECK(ours(noseYaw(d) + 1.0), "(placed again)");
+        for (int i = 0; i < 20; i++) g_chaseAt.store(g_testNow), frame(20);
+        CHECK(ours(noseYaw(d) + 1.0), "a third of a second without a word: still placed");
+        for (int i = 0; i < 40; i++) g_chaseAt.store(g_testNow), frame(20);
+        d.frame(20, 0, 0), gameFollow(d);
+        game = followPose();
+        finalizeAt(kFollowCallA);
+        CHECK(same(game, followPose()), "no word for longer: back to the game's own camera");
+        // the game paused (its clock stands still, the frames go on): the camera stays where it is
+        for (int i = 0; i < 30; i++) chaseYaw(0.5), frame(20);
+        const Pose held = followPose();
+        bool stays = true;
+        for (int i = 0; i < 90; i++) {
+            put(kGameStep, 0.f);
+            gameFollow(d);
+            g_testNow += 16;
+            finalizeAt(kFollowCallA);
+            stays = stays && same(held, followPose());
+        }
+        CHECK(stays, "paused for a second and a half: the camera stays put");
+    }
+    // only the camera that shows, only in third person, only while driving
+    {
+        for (int i = 0; i < 30; i++) chaseYaw(0.5), frame(20);
+        static uint8_t cutscene[0x100];
+        shows(cutscene);
+        chaseYaw(0.5);
+        d.frame(20, 0, 0), gameFollow(d);
+        game = followPose();
+        tick();
+        finalizeAt(kFollowCallA);
+        CHECK(same(game, followPose()), "another camera shows (a cutscene): the follow camera is left alone");
+        for (int i = 0; i < 30; i++) chaseYaw(0.5), frame(20);
+        shows(g_fcam);
+        chaseYaw(0.5);
+        frame(20);
+        const neckfx::Vec back = fromCar();
+        CHECK(std::fabs(back.x + 6.5 * std::sin(d.head)) < 0.2 && std::fabs(back.y + 6.5 * std::cos(d.head)) < 0.2,
+              "it shows again: eased in anew from the game's own place");
+        for (int i = 0; i < 30; i++) chaseYaw(0.5), frame(20);
+        CHECK(ours(0.5), "(and placed)");
+        setI32(g_view, kViewMode, kFirstPerson);
+        g_chasedJson[0] = 0;
+        for (int i = 0; i < 40; i++) chaseYaw(0.5), frame(20);
+        d.frame(20, 0, 0), gameFollow(d);
+        game = followPose();
+        finalizeAt(kFollowCallA);
+        CHECK(same(game, followPose()) && has(g_chasedJson, "\"first\":true"), "the game in first person: left alone, and the mod is told");
+        setI32(g_view, kViewMode, kThird);
+        for (int i = 0; i < 30; i++) chaseYaw(0.5), frame(20);
+        CHECK(ours(0.5), "(third person again: placed)");
+        chaseYaw(0.5);
+        d.frame(20, 0, 0), gameFollow(d);
+        game = followPose();
+        tick(false);
+        finalizeAt(kFollowCallA);
+        CHECK(same(game, followPose()) && g_chaseCar.load() == nullptr, "out of the driver's seat: left alone at once");
+        // a place that can't be right (the game's own camera 100 m from ours): nothing is written
+        for (int i = 0; i < 30; i++) chaseYaw(0.5), frame(20);
+        chaseYaw(0.5);
+        d.frame(20, 0, 0), gameFollow(d, 100);
+        game = followPose();
+        tick();
+        finalizeAt(kFollowCallA);
+        CHECK(same(game, followPose()) && g_chaseFarOff.load() == 1, "100 m from the game's own camera: nothing written");
+        // a look behind as it starts: no easing through the car
+        g_chaser = Chaser();
+        chaseYaw(noseYaw(d) + 3.14159265);
+        frame(20);
+        CHECK(ours(noseYaw(d) + 3.14159265) && looksAtCar(), "a look behind held as it starts: there at once");
+        // what the mod is told, twice a second
+        g_chasedSaid = 0;
+        g_chasedJson[0] = 0;
+        for (int i = 0; i < 125; i++) chaseYaw(0.5), frame(20);  // two seconds
+        CHECK(g_chasedSaid >= 3 && g_chasedSaid <= 5 && has(g_chasedJson, "\"ok\":true,\"frames\":3") && has(g_chasedJson, "\"lens\":true"),
+              "the mod is told twice a second how many frames were placed");
+        CHECK(has(g_logged, "the one camera places the view"), "and the log says once that it works");
+        // nonsense from the mod
+        chase("{\"on\":1,\"yaw\":\"x\"}");
+        CHECK(!g_chaseView.on, "no yaw: not on");
+        chase("{\"on\":1,\"yaw\":1e30,\"dist\":-4,\"height\":900,\"fov\":999}");
+        CHECK(!g_chaseView.on, "a yaw that is no angle: not on");
+        chase("{\"on\":1,\"yaw\":1,\"dist\":-4,\"height\":900,\"fov\":999,\"rate\":1e9}");
+        CHECK(g_chaseView.on && g_chaseView.dist == 1 && g_chaseView.height == 15 && g_chaseView.lens == 120 && g_chaseView.rate == 20,
+              "values out of range are held to it");
+        chase("garbage");
+        CHECK(!g_chaseView.on, "not JSON: off");
+    }
+    // a reload: everything as the game had it
+    onUnload();
+    CHECK(untouched() && !g_chaseIn && !g_lensIn && g_chaseCar.load() == nullptr, "unload: both calls and the lens as the game has them");
+    finalizeAt(kFollowCallA);
+    CHECK(passedOnAt(kFollowCallA) && lensOf(50) == 50, "and they go straight to the game's own code");
+    CHECK(fresh() == nullptr && g_chaseIn, "hooked again after a reload");
+    const int32_t later = 0x4321;
+    memcpy(a + 1, &later, 4);  // another mod took one after us
+    unhookChase();
+    CHECK(memcmp(a + 1, &later, 4) == 0 && memcmp(cleanB, b - 3, 16) == 0 && memcmp(cleanL, lens - 3, 16) == 0,
+          "someone else's call is left as it is, ours are put back");
+    unhookChase();
+    CHECK(true, "a second unhook is harmless");
+}
+
 // ---- the pause menu and the map: their buttons held back until the mod's picture is off the screen
 
 static char g_holdJson[64];
@@ -960,6 +1336,7 @@ int main() {
     gateTests(button);
     gearboxTests();
     inCarTests();
+    chaseTests();
     printf("%s: %d failed\n", g_failed ? "FAIL" : "PASS", g_failed);
     return g_failed ? 1 : 0;
 }

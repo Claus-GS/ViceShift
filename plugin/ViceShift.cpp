@@ -934,16 +934,16 @@ VS_MS_ABI void onFirstPerson(uint8_t* cam) {
     g_headBusy.clear(std::memory_order_release);
 }
 
-// Our thunk's code: keeps every register the call's target may read, hands the camera (in rsi there) to onFirstPerson,
+// Our thunk's code: keeps every register the call's target may read, hands the camera (in rsi there) to CALLBACK,
 // and jumps on to the game's function with the call's own return address still on the stack.
-size_t neckThunk(uint8_t* out, const void* target) {
+size_t neckThunk(uint8_t* out, const void* target, const void* callback) {
     uint8_t* p = out;
     const auto put = [&](std::initializer_list<uint8_t> bytes) { for (uint8_t b : bytes) *p++ = b; };
     const auto address = [&](const void* a) { memcpy(p, &a, 8), p += 8; };
     put({0x9C, 0x50, 0x51, 0x52, 0x41, 0x50, 0x41, 0x51, 0x41, 0x52, 0x41, 0x53});  // pushfq; push rax rcx rdx r8-r11
     put({0x48, 0x81, 0xEC, 0x88, 0, 0, 0});                                         // sub rsp, 88h: the stack aligned
     for (int x = 0; x < 6; x++) put({0xF3, 0x0F, 0x7F, uint8_t(0x44 | x << 3), 0x24, uint8_t(0x20 + 16 * x)});
-    put({0x48, 0x89, 0xF1, 0x48, 0xB8}), address(reinterpret_cast<const void*>(&onFirstPerson));  // mov rcx, rsi
+    put({0x48, 0x89, 0xF1, 0x48, 0xB8}), address(callback);  // mov rcx, rsi; mov rax, callback
     put({0xFF, 0xD0});                                                              // call rax
     for (int x = 0; x < 6; x++) put({0xF3, 0x0F, 0x6F, uint8_t(0x44 | x << 3), 0x24, uint8_t(0x20 + 16 * x)});
     put({0x48, 0x81, 0xC4, 0x88, 0, 0, 0});
@@ -986,7 +986,7 @@ const char* hookNeck() {
         }
     }
     uint8_t code[192];
-    const size_t n = neckThunk(code, base + kFinalize);
+    const size_t n = neckThunk(code, base + kFinalize, reinterpret_cast<const void*>(&onFirstPerson));
     uint8_t* thunk = codeNear(call, code, n);  // kept for the life of the process: a thread may be on its way through
     if (!thunk) return g_neckWhy = "no memory near the game for the in-car view";
     memcpy(&g_neckOld, b, 8);
@@ -1108,11 +1108,318 @@ void neckTick(Ent car, bool driving, ULONGLONG now) {
     if (pEmit) pEmit("viceshift:view", json);
 }
 
+// ---- the one camera -----------------------------------------------------------------------------------------------
+// The drift camera as one camera: the game's own third-person camera, placed by this plugin on every frame the game
+// draws, with the view the mod's rule works out (his "Build it", Dec 23, 12:15 AM, on the research's finding that
+// every other game's chase camera moves one camera every drawn frame and none blends: the mod's two script cameras
+// are blended by the game, and each blend ends a few milliseconds off its frame, which is the twitch in slow
+// driving). The mod says where the view looks from on each of its frames ("viceshift:chase": the yaw and how fast it
+// turns, the distance, the height, the road's slope, the lens); here the camera is put there from the car's place on
+// this very frame, the yaw carried on for the frames the mod wasn't run on. Same angle, distance and height as the
+// script cameras had: the camera sits DIST behind the view's direction in the world's axes, HEIGHT up (plus the
+// road's rise), and looks at the car's middle AIM up, with no roll.
+// The plumbing is the in-car view's: the two follow cameras finish through the same function as the first-person
+// one, called from two places (found in FirstPersonRealism by watafoki, MIT, for game build 1.0.2.1; the bytes
+// there are checked before anything is changed). Only the camera the game's director shows is touched, in third
+// person, while the player drives and the mod asks; coming and going is eased over kChaseEase seconds between the
+// game's own place for the camera and ours, so there is no cut either way.
+constexpr uintptr_t kFollowCallA = 0x00FBCEB5, kFollowCallB = 0x03223153;  // the follow cameras' calls to kFinalize
+const uint8_t kFollowBytesA[5] = {0xE8, 0xB6, 0x00, 0x00, 0x00}, kFollowBytesB[5] = {0xE8, 0x18, 0x9E, 0xD9, 0xFD};
+constexpr uintptr_t kDirector = 0x099FECE8;  // a pointer to the gameplay director; the camera that shows at +0x238
+constexpr size_t kDirectorActive = 0x238;
+constexpr uintptr_t kLensStore = 0x053AFAC5;  // vmovss [rcx+50h], xmm0: the frame's field of view, degrees
+const uint8_t kLensBytes[5] = {0xC5, 0xFA, 0x11, 0x41, 0x50};
+constexpr uint32_t kChaseStaleMs = 400;  // of the game's time: the mod's word older than this is no longer followed
+constexpr uint32_t kChaseBreakMs = 250;  // not placed for this long (another camera showed): eased in anew
+constexpr float kChaseEase = 0.35f;      // seconds from the game's own camera to ours, and back
+constexpr float kChaseAhead = 0.1f;      // the yaw is carried on at its turning speed for this long at most
+constexpr float kChaseFar = 60.f;        // metres: further than this from the game's own camera, something is wrong
+constexpr float kChaseGrade = 0.6f;      // (the mod's GRADE_MAX)
+
+struct ChaseView {  // the mod's word
+    bool on = false;
+    float yaw = 0, rate = 0, dist = 5.5f, height = 1.6f, aim = 0.7f, gx = 0, gy = 0, lens = 0;
+    uint32_t ms = 0;  // the game's time when it came
+};
+ChaseView g_chaseView;
+std::atomic_flag g_chaseLock = ATOMIC_FLAG_INIT, g_chaseBusy = ATOMIC_FLAG_INIT;
+std::atomic<ULONGLONG> g_chaseAt{0}, g_chaseWroteAt{0};  // when the mod last spoke, and when the camera was last placed
+std::atomic<uint8_t*> g_chaseCar{nullptr};               // the player's CVehicle while he drives in third person
+std::atomic<uint32_t> g_chaseFrames{0}, g_chaseCalls{0}, g_chaseFarOff{0};
+std::atomic<float> g_chaseWeight{0.f}, g_chaseLens{0.f}, g_gameLens{0.f};
+struct CallSite {
+    uintptr_t rva;
+    const uint8_t* bytes;  // as the game has them
+    uint8_t now[5];        // with our thunk
+    bool in;
+};
+CallSite g_follow[2] = {{kFollowCallA, kFollowBytesA, {}, false}, {kFollowCallB, kFollowBytesB, {}, false}};
+uint8_t g_lensNow[5];
+bool g_chaseIn, g_lensIn;
+const char* g_chaseWhy;
+struct Chaser {  // (the thread the game works its camera out on)
+    float w = 0;
+    uint32_t ms = 0;
+    bool has = false;
+    Pose wrote;
+} g_chaser;
+
+ChaseView chaseView() {
+    while (g_chaseLock.test_and_set(std::memory_order_acquire)) {}
+    const ChaseView v = g_chaseView;
+    g_chaseLock.clear(std::memory_order_release);
+    return v;
+}
+
+// From one place to another, metres.
+neckfx::Vec between(const Packed& from, const Packed& to) {
+    return {to.x - from.x + 32.f * float(to.sx - from.sx), to.y - from.y + 32.f * float(to.sy - from.sy), to.z - from.z};
+}
+
+void placeCamera(uint8_t* cam) {
+    auto* base = static_cast<uint8_t*>(pGameBase());
+    Chaser& k = g_chaser;
+    g_chaseCalls.fetch_add(1, std::memory_order_relaxed);
+    const ChaseView v = chaseView();
+    uint8_t* car = g_chaseCar.load(std::memory_order_acquire);
+    uint32_t ms;
+    float step;
+    memcpy(&ms, base + kGameMs, 4), memcpy(&step, base + kGameStep, 4);
+    const bool wanted = v.on && car && ms - v.ms <= kChaseStaleMs;
+    const auto none = [&k] {
+        k.w = 0, k.has = false;
+        g_chaseWeight.store(0.f, std::memory_order_relaxed);
+    };
+    if (!car || (!wanted && !(k.w > 0))) return none();
+    // only the camera the game shows (not in a cutscene, not the other follow camera)
+    uint64_t director = 0, active = 0;
+    if (!pMemRead(base + kDirector, &director, 8) || director < 0x10000 ||
+        !pMemRead(reinterpret_cast<uint8_t*>(director) + kDirectorActive, &active, 8) ||
+        active != reinterpret_cast<uint64_t>(cam))
+        return;
+    Pose game, p;
+    if (!pMemRead(cam + 0x20, &game, sizeof(game)) || !sound(game)) return;
+    if (k.has && memcmp(&game, &k.wrote, sizeof(Pose)) == 0) return;  // ours already: the second call of a frame
+    if (ms - k.ms > kChaseBreakMs) k.w = 0;
+    k.ms = ms;
+    const float dt = step > 0 ? std::min(step, 0.1f) : 0.f;
+    k.w = std::clamp(k.w + (wanted ? dt : -dt) / kChaseEase, 0.f, 1.f);
+    if (!(k.w > 0) || !pMemRead(car + 0x40, &p, sizeof(p)) || !sound(p)) return none();
+    // where the mod's rule has the camera: behind the view's direction, in the world's axes, from the car's place now
+    const float age = std::min(float(ms - v.ms) / 1000.f, kChaseAhead);
+    const float yaw = v.yaw + v.rate * age, d = v.dist;
+    neckfx::Vec off{-d * std::cos(yaw), -d * std::sin(yaw), 0};
+    off.z = v.height + std::clamp(v.gx * off.x + v.gy * off.y, -kChaseGrade * d, kChaseGrade * d);
+    neckfx::Vec f = neckfx::unit(p.up.vec() * v.aim + off * -1.f);  // at the car's middle, AIM up
+    const Packed ours = moved(p.at, off);
+    const neckfx::Vec gap = between(game.at, ours);
+    if (!(neckfx::dot(gap, gap) < kChaseFar * kChaseFar)) {
+        g_chaseFarOff.fetch_add(1, std::memory_order_relaxed);
+        return none();
+    }
+    float e = k.w * k.w * (3 - 2 * k.w);
+    if (neckfx::dot(game.forward.vec(), f) < -0.5f) e = 1, k.w = 1;  // (a look behind as it starts: nothing to ease)
+    if (e < 1) f = neckfx::unit(game.forward.vec() * (1 - e) + f * e);
+    const neckfx::Vec right = neckfx::unit(neckfx::cross(f, neckfx::Vec{0, 0, 1}));
+    Pose out = game;
+    out.right.set(right), out.forward.set(f), out.up.set(neckfx::cross(right, f));
+    out.at = e < 1 ? moved(game.at, gap * e) : ours;
+    if (!sound(out)) return none();
+    memcpy(cam + 0x20, &out, sizeof(Pose));  // (the camera the game is working on: alive and its own)
+    k.wrote = out, k.has = true;
+    g_chaseLens.store(v.lens, std::memory_order_relaxed), g_chaseWeight.store(e, std::memory_order_relaxed);
+    g_chaseWroteAt.store(GetTickCount64(), std::memory_order_relaxed);
+    g_chaseFrames.fetch_add(1, std::memory_order_relaxed);
+}
+
+VS_MS_ABI void onFollow(uint8_t* cam) {
+    if (!cam || g_chaseBusy.test_and_set(std::memory_order_acquire)) return;
+    placeCamera(cam);
+    g_chaseBusy.clear(std::memory_order_release);
+}
+
+// The lens: the game's own field of view for the frame, on its way into the frame. While the camera is placed here
+// it is the mod's (cam_fov), eased with the camera's place; otherwise it goes through as it comes.
+VS_MS_ABI float onLens(float fov) {
+    const float e = g_chaseWeight.load(std::memory_order_relaxed);
+    if (!(e > 0) || !(fov > 1 && fov < 170)) return fov;
+    if (GetTickCount64() - g_chaseWroteAt.load(std::memory_order_relaxed) > 150) return fov;
+    const float want = g_chaseLens.load(std::memory_order_relaxed);
+    if (!(want >= 20 && want <= 120)) return fov;
+    g_gameLens.store(fov, std::memory_order_relaxed);
+    return fov + (want - fov) * e;
+}
+
+// The lens's thunk, jumped to from the store itself: every register kept but xmm0, which onLens answers in; then the
+// store as the game has it, and back to what follows it. (The stack is lined up here: a jump in the middle of a
+// function comes with it anyhow.)
+size_t lensThunk(uint8_t* out, const void* back) {
+    uint8_t* p = out;
+    const auto put = [&](std::initializer_list<uint8_t> bytes) { for (uint8_t b : bytes) *p++ = b; };
+    const auto address = [&](const void* a) { memcpy(p, &a, 8), p += 8; };
+    put({0x9C, 0x50, 0x51, 0x52, 0x41, 0x50, 0x41, 0x51, 0x41, 0x52, 0x41, 0x53});  // pushfq; push rax rcx rdx r8-r11
+    put({0x55, 0x48, 0x89, 0xE5, 0x48, 0x83, 0xE4, 0xF0, 0x48, 0x83, 0xEC, 0x70});  // push rbp; mov rbp, rsp; and rsp, -16; sub rsp, 70h
+    for (int x = 1; x < 6; x++) put({0xF3, 0x0F, 0x7F, uint8_t(0x44 | x << 3), 0x24, uint8_t(0x10 + 16 * x)});
+    put({0x48, 0xB8}), address(reinterpret_cast<const void*>(&onLens));              // mov rax, onLens
+    put({0xFF, 0xD0});                                                              // call rax
+    for (int x = 1; x < 6; x++) put({0xF3, 0x0F, 0x6F, uint8_t(0x44 | x << 3), 0x24, uint8_t(0x10 + 16 * x)});
+    put({0x48, 0x89, 0xEC, 0x5D});                                                  // mov rsp, rbp; pop rbp
+    put({0x41, 0x5B, 0x41, 0x5A, 0x41, 0x59, 0x41, 0x58, 0x5A, 0x59, 0x58, 0x9D});
+    for (uint8_t b : kLensBytes) *p++ = b;                                          // vmovss [rcx+50h], xmm0
+    put({0xFF, 0x25, 0, 0, 0, 0}), address(back);                                   // jmp [rip+0]
+    return size_t(p - out);
+}
+
+// Five bytes of the game's code changed from HAVE to WANT while the game's threads may be running them. In one
+// 8-byte cell it is one atomic write. Across two, a thread could come by between the two writes and run half of each:
+// so the first two bytes become a jump to itself first (a thread that comes by waits there), then the far cell is
+// written, then the near one, which lets the waiting thread go on into the whole new five bytes.
+bool swapFive(uint8_t* at, const uint8_t* have, const uint8_t* want) {
+    const size_t off = reinterpret_cast<uintptr_t>(at) & 7;
+    uint8_t* const cell = at - off;
+    const auto with = [](uint64_t v, size_t from, const uint8_t* bytes, size_t n) {
+        memcpy(reinterpret_cast<uint8_t*>(&v) + from, bytes, n);
+        return v;
+    };
+    if (memcmp(at, have, 5) != 0) return false;
+    uint64_t a, b;
+    memcpy(&a, cell, 8);
+    if (off <= 3) return swapHead(cell, with(a, off, want, 5), a);
+    if (off == 7) return false;  // (one byte in the near cell: no room for the wait. None of ours is so)
+    memcpy(&b, cell + 8, 8);
+    const size_t head = 8 - off;
+    const uint8_t wait[2] = {0xEB, 0xFE};
+    const uint64_t held = with(a, off, wait, 2);
+    if (!swapHead(cell, held, a)) return false;
+    if (!swapHead(cell + 8, with(b, 0, want + head, 5 - head), b)) return swapHead(cell, a, held), false;
+    return swapHead(cell, with(a, off, want, head), held);
+}
+
+void unhookChase() {
+    g_chaseCar.store(nullptr, std::memory_order_release);
+    if (!pGameBase) return;
+    auto* base = static_cast<uint8_t*>(pGameBase());
+    for (CallSite& s : g_follow) {
+        if (s.in) swapFive(base + s.rva, s.now, s.bytes);  // only if it's still ours
+        s.in = false;
+    }
+    if (g_lensIn) swapFive(base + kLensStore, g_lensNow, kLensBytes);
+    g_lensIn = g_chaseIn = false;
+}
+
+// The hooks, once a load. NULL when they are in, else why not (plain words, no quotes: it goes into a JSON string).
+const char* hookChase() {
+    if (g_chaseIn) return nullptr;
+    if (g_chaseWhy) return g_chaseWhy;
+    if (!pGameBase || !pMemRead || !(pGameVersion || pGameBuildName))
+        return g_chaseWhy = "ViceHook is too old for the one camera";
+    char said[128];
+    if (!knownBuild(said, sizeof(said))) {
+        log("the one camera is known in game build 1.0.2.1 only; ViceHook says this one is %s", said);
+        return g_chaseWhy = "this game build isn't 1.0.2.1, the one the one camera is known in";
+    }
+    auto* base = static_cast<uint8_t*>(pGameBase());
+    if (!base) return g_chaseWhy = "the game's third-person camera can't be read";
+    for (const CallSite& s : g_follow) {
+        uint8_t b[5];
+        if (!pMemRead(base + s.rva, b, 5)) return g_chaseWhy = "the game's third-person camera can't be read";
+        if (memcmp(b, s.bytes, 5) != 0) {
+            const bool taken = b[0] == 0xE8 || b[0] == 0xE9;
+            log("the one camera can't be used: %s (+0x%llX: %02X %02X %02X %02X %02X)",
+                taken ? "another mod works the game's third-person camera already (FirstPersonRealism?)"
+                      : "the third-person camera isn't where game build 1.0.2.1 has it",
+                static_cast<unsigned long long>(s.rva), b[0], b[1], b[2], b[3], b[4]);
+            return g_chaseWhy = taken ? "another mod already works the game's third-person camera"
+                                      : "the game's third-person camera isn't where build 1.0.2.1 has it";
+        }
+    }
+    for (const uintptr_t rva : {kFinalize, kViewState, kGuidToVehicle}) {
+        uint8_t first = 0;
+        if (!pMemRead(base + rva, &first, 1) || first == 0xCC || first == 0x00) {
+            log("the one camera can't be used: no function at +0x%llX", static_cast<unsigned long long>(rva));
+            return g_chaseWhy = "a function the one camera needs isn't where build 1.0.2.1 has it";
+        }
+    }
+    uint64_t director = 0;
+    if (!pMemRead(base + kDirector, &director, 8)) return g_chaseWhy = "the game's camera director can't be read";
+    for (CallSite& s : g_follow) {
+        uint8_t* const call = base + s.rva;
+        uint8_t code[192];
+        const size_t n = neckThunk(code, base + kFinalize, reinterpret_cast<const void*>(&onFollow));
+        uint8_t* thunk = codeNear(call, code, n);  // kept for the life of the process, as the in-car view's
+        memcpy(s.now, s.bytes, 5);
+        const int32_t rel = thunk ? static_cast<int32_t>(thunk - (call + 5)) : 0;
+        memcpy(s.now + 1, &rel, 4);
+        if (!thunk || !swapFive(call, s.bytes, s.now)) {
+            unhookChase();
+            return g_chaseWhy = thunk ? "the game's code can't be changed" : "no memory near the game for the one camera";
+        }
+        s.in = true;
+    }
+    g_chaseIn = true;
+    // the lens, if it is where it is known to be; without it the camera is placed all the same, with the game's own
+    uint8_t* const store = base + kLensStore;
+    uint8_t b[5] = {};
+    if (pMemRead(store, b, 5) && memcmp(b, kLensBytes, 5) == 0) {
+        uint8_t code[160];
+        const size_t n = lensThunk(code, store + 5);
+        if (uint8_t* thunk = codeNear(store, code, n)) {
+            const int32_t rel = static_cast<int32_t>(thunk - (store + 5));
+            g_lensNow[0] = 0xE9, memcpy(g_lensNow + 1, &rel, 4);
+            g_lensIn = swapFive(store, kLensBytes, g_lensNow);
+        }
+    }
+    if (!g_lensIn)
+        log("the one camera keeps the game's own field of view: its place isn't as game build 1.0.2.1 has it "
+            "(%02X %02X %02X %02X %02X)", b[0], b[1], b[2], b[3], b[4]);
+    log("the one camera is ready (the game's third-person camera, %s%s)", said, g_lensIn ? ", with its lens" : "");
+    return nullptr;
+}
+
+// On the script thread: is it wanted, which car, and the mod is told twice a second how it goes.
+void chaseTick(Ent car, bool driving, ULONGLONG now) {
+    static ULONGLONG sentAt;
+    static bool saidPlaced;
+    if (!driving || now - g_chaseAt.load(std::memory_order_relaxed) >= 1000) {  // (nothing asked, or not for a second)
+        g_chaseCar.store(nullptr, std::memory_order_release);
+        sentAt = 0;
+        return;
+    }
+    const char* why = hookChase();
+    uint8_t* body = nullptr;
+    bool first = false;
+    if (!why) {
+        body = static_cast<uint8_t*>(reinterpret_cast<GuidToVehicleFn>(static_cast<uint8_t*>(pGameBase()) +
+                                                                       kGuidToVehicle)(&car));
+        int32_t mode = kThird;
+        if (uint8_t* view = viewState())
+            if (pMemRead(view + kViewMode, &mode, 4) && mode == kFirstPerson) first = true, body = nullptr;
+    }
+    g_chaseCar.store(body, std::memory_order_release);
+    if (sentAt && now - sentAt < 500) return;
+    sentAt = now;
+    const uint32_t frames = g_chaseFrames.exchange(0, std::memory_order_relaxed);
+    const uint32_t calls = g_chaseCalls.exchange(0, std::memory_order_relaxed);
+    if (frames && !saidPlaced) {
+        saidPlaced = true;
+        log("the one camera places the view (%u of the game's last %u camera frames; the game's own field of view "
+            "%.1f, the mod's %.1f)", frames, calls, g_gameLens.load(), g_chaseLens.load());
+    }
+    char json[200];
+    if (why) snprintf(json, sizeof(json), "{\"ok\":false,\"why\":\"%s\"}", why);
+    else snprintf(json, sizeof(json), "{\"ok\":true,\"frames\":%u,\"calls\":%u,\"first\":%s,\"lens\":%s,\"far\":%u}",
+                  frames, calls, first ? "true" : "false", g_lensIn ? "true" : "false",
+                  g_chaseFarOff.load(std::memory_order_relaxed));
+    if (pEmit) pEmit("viceshift:chased", json);
+}
+
 // ---- events
 
 void sayHello() {
-    char json[128];
-    snprintf(json, sizeof(json), "{\"version\":%d,\"build\":\"%s\",\"hooked\":%s,\"native\":true,\"inside\":true,\"gate\":true,\"back\":true}", kProtocol,
+    char json[192];
+    snprintf(json, sizeof(json),
+             "{\"version\":%d,\"build\":\"%s\",\"hooked\":%s,\"native\":true,\"inside\":true,\"gate\":true,"
+             "\"back\":true,\"chase\":true}", kProtocol,
              MG_VERSION_STR, g_hooked.load() ? "true" : "false");
     if (pEmit) pEmit("viceshift:plugin", json);
 }
@@ -1154,6 +1461,32 @@ void onNeck(const char*, const char* json, void*) {
     g_optView.store(std::clamp(static_cast<int>(field(json, "view", 0)), 0, 2), std::memory_order_relaxed);
     g_neckAt.store(GetTickCount64(), std::memory_order_relaxed);
 }
+void onChase(const char*, const char* json, void*) {
+    if (!json) return;
+    const auto number = [json](const char* name, double usual, float low, float high) {
+        const double v = field(json, name, usual);
+        return std::isfinite(v) ? std::clamp(static_cast<float>(v), low, high) : static_cast<float>(usual);
+    };
+    ChaseView v;
+    const double yaw = field(json, "yaw", NAN);
+    v.on = field(json, "on", 0) > 0 && std::isfinite(yaw) && std::fabs(yaw) < 1000;
+    v.yaw = v.on ? static_cast<float>(yaw) : 0.f;
+    v.rate = number("rate", 0, -20.f, 20.f);
+    v.dist = number("dist", 5.5, 1.f, 30.f), v.height = number("height", 1.6, -2.f, 15.f);
+    v.aim = number("aim", 0.7, -2.f, 5.f);
+    v.gx = number("gx", 0, -kChaseGrade, kChaseGrade), v.gy = number("gy", 0, -kChaseGrade, kChaseGrade);
+    v.lens = number("fov", 0, 0.f, 120.f);
+    if (pGameBase) memcpy(&v.ms, static_cast<uint8_t*>(pGameBase()) + kGameMs, 4);
+    while (g_chaseLock.test_and_set(std::memory_order_acquire)) {}
+    if (!v.on) {  // (off: the view it had is kept for the way out)
+        const ChaseView was = g_chaseView;
+        v.yaw = was.yaw, v.rate = 0, v.dist = was.dist, v.height = was.height, v.aim = was.aim;
+        v.gx = was.gx, v.gy = was.gy, v.lens = was.lens;
+    }
+    g_chaseView = v;
+    g_chaseLock.clear(std::memory_order_release);
+    g_chaseAt.store(GetTickCount64(), std::memory_order_relaxed);
+}
 void onShown(const char*, const char* json, void*) {
     if (!json) return;
     g_shown.store(field(json, "on", 0) > 0, std::memory_order_relaxed);
@@ -1177,7 +1510,7 @@ void onUnload() {
     // the gearbox: left alone from here on, the hook out, and a moment for a physics thread still in the detour to
     // leave it before this module goes (ViceHook takes the hook out too, just before that)
     g_gearbox.store(nullptr, std::memory_order_release);
-    const bool wait = g_hookId || g_neckIn;
+    const bool wait = g_hookId || g_neckIn || g_chaseIn;
     if (g_hookId && pHookRemove) pHookRemove(g_hookId);
     g_hookId = 0;
     // the in-car view: the same, and third person asked for (there is no next tick to put "no request" back in)
@@ -1185,6 +1518,7 @@ void onUnload() {
         if (uint8_t* view = viewState()) requestView(view, kThird);
     g_viewOurs = false, g_viewBackBy = 0;
     unhookNeck();
+    unhookChase();
     if (wait) Sleep(30);
 }
 
@@ -1194,6 +1528,7 @@ void scriptMain() {
         pSubscribe(g_module, "viceshift:hello", onHello, nullptr);
         pSubscribe(g_module, "viceshift:neck", onNeck, nullptr);
         pSubscribe(g_module, "viceshift:shown", onShown, nullptr);
+        pSubscribe(g_module, "viceshift:chase", onChase, nullptr);
     }
     if (pUnloadHandlerRegister) pUnloadHandlerRegister(g_module, onUnload);
     const uint32_t hv = pHookVersion ? pHookVersion() : 0;
@@ -1234,6 +1569,7 @@ void scriptMain() {
         const bool fresh = now - g_stateAt.load(std::memory_order_relaxed) < 1000;
         nativeTick(car, driving, now);
         neckTick(car, driving, now);
+        chaseTick(car, driving, now);
         const float want = driving && fresh ? g_cap.load(std::memory_order_relaxed) : 0.f;
         if (g_capped.valid() && (g_capped != car || want <= 0)) dropCap(), applied = 0;
         if (car != refused) refused = Ent{};
@@ -1290,7 +1626,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         DisableThreadLibraryCalls(module);
         if (resolve()) pScriptRegister(module, scriptMain);
     } else if (reason == DLL_PROCESS_DETACH) {
-        unhook(), unhookNeck();  // in case the unload handler didn't run (an older ViceHook)
+        unhook(), unhookNeck(), unhookChase();  // in case the unload handler didn't run (an older ViceHook)
         if (pScriptUnregister) pScriptUnregister(module);
     }
     return TRUE;

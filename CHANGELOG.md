@@ -2,6 +2,15 @@
 
 ## Next (not released)
 
+- **The drift camera is one camera.** With `ViceShift.asi`, the drift camera is now the game's own third-person
+  camera, which the plugin places on every frame the game draws, with the same rule as before (the swing, the hold,
+  the looks) and the same angle, distance, height and field of view. There are no script cameras and no blends
+  any more, which is where the small twitches in slow driving came from: each blend ended a few milliseconds off
+  its frame. Coming and going (the phone, getting out) is eased over a third of a second instead of a cut. Without
+  the plugin, on another game build, or with another mod on that camera, the two blended script cameras are used
+  as before, and `ViceHook.log` says why; `cam_one = false` in `config.lua` or the Developer page's *One camera*
+  switch keeps them too. The follow camera's addresses are from
+  [FirstPersonRealism](https://github.com/watafoki/FirstPersonRealism) by watafoki (MIT).
 - **Lighter on slow PCs.** The first seconds in a car no longer freeze for about half a second (and the mod loader
   no longer warns "takes 15 ms a frame" there): the loader's one-time set-up for the phone now runs while the game
   loads. Each frame asks the loader for the pad, the phone, the game's clock and the screen's size once instead of

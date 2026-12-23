@@ -481,6 +481,8 @@ for GTA VI yet.
 | `viceshift:plugin` | plugin, at start, when hooked, and on hello | `{"version": 2, "build": "1.5.0", "hooked": bool, "native": true, "inside": true}` |
 | `viceshift:cap_refused` | plugin | `{}` |
 | `viceshift:neck` | Lua, five times a second while the in-car view is wanted, once more when it isn't | `{"in": 1 or 0, "look": 0 while the player aims or has the phone out, "slide", "track", "steer": how much the head follows each, 0 = off, "far": metres ahead, "sspeed", "tspeed", "stspeed": how fast each follows (1 = NeckFX's own), "from": the slide's dead zone (1 = NeckFX's own, 0 = none), "lean", "tilt", "push", "bumps": the head's shares, "view": 0 driver's seat, 1 hood, 2 bumper, "up", "fwd": that view's height and forward in metres}` |
+| `viceshift:chase` | Lua, on every frame while the one camera is wanted, once with `"on": 0` when it isn't | `{"on": 1, "yaw": where the view looks, world radians, "rate": how fast it turns, "dist", "height", "aim": metres, "gx", "gy": the road's slope, "fov"}` |
+| `viceshift:chased` | plugin, twice a second meanwhile | `{"ok": true, "frames": camera frames placed since the last, "calls", "first": the game is in first person, "lens": the field of view is ours too, "far"}` or `{"ok": false, "why": "..."}` |
 | `viceshift:shown` | Lua, on every change and five times a second or so while on | `{"on": 1 while the mod has something on screen}` |
 | `viceshift:hold` | plugin, when it holds a pause or map press back | `{"buttons": SDL button bits}` |
 | `viceshift:view` | plugin, five times a second meanwhile, and once with `"back": true` when the view has been given back (the drift camera waits for it) | `{"ok": true, "first": is the game in first person}` or `{"ok": false, "why": "..."}` |
@@ -654,6 +656,34 @@ that can't say and not stand aside for cutscenes until the next car.
 **Reloads.** When the mod's files change, ViceHook runs its unload function, where natives can be refused. A camera
 left behind is recorded with `vh.keep` and removed at the next start; the prop is tagged with `vh.entity_owner` and
 found with `vh.entities_owned`.
+
+## The one camera
+
+Since the build after 1.5.0 the drift camera is shown with one camera when `ViceShift.asi` is there: the game's own
+third-person camera, placed by the plugin on every frame the game draws. Everything above about blends, camera kinds
+and hand-overs is what is used without the plugin (`cam_one = false`, another game build, another mod on that
+camera); the rule itself (the swing's spring, the hold, the ease, the looks) is the same in both.
+
+Why: every chase camera looked at in other games moves one camera every drawn frame, and none blends. The mod's
+script cameras are blended by the game, each blend a straight line that ends a few milliseconds off its frame, and
+that was the twitch left in slow driving (the view's turning speed jumped by 17 to 42 degrees a second in slow
+drives on the stand-in, 1 to 5 with one camera).
+
+How: the game's two follow cameras finish through the same function as the first-person one (`+0x00FBCF70`), called
+at `+0x00FBCEB5` and `+0x03223153` with the camera in `rsi` and its pose at `+0x20`. Both calls go through a thunk
+(the in-car view's), which hands the camera to the plugin first. The plugin writes only the camera the gameplay
+director shows (`[+0x099FECE8] + 0x238`), in third person, while the player drives and the mod's last word is under
+0.4 s of game time old. The camera goes `dist` behind the view's direction in the world's axes from the car's place
+on that very frame, `height` up plus the road's rise, and looks at the car's middle `aim` up, with no roll: where
+`ringOffset` and `POINT_CAM_AT_ENTITY` put a script camera. Between the mod's words the yaw is carried on at its
+turning speed, a tenth of a second at most. Starting and stopping is eased over 0.35 s between the game's own pose
+and ours. The field of view is set where the game stores it for the frame (`+0x053AFAC5`), eased the same way. The
+bytes at all three places are checked before anything is changed, and put back on unload. A call that lies across
+two 8-byte cells is changed in three atomic writes, with a two-byte wait in between, so that no thread can run half
+of the old bytes and half of the new.
+
+The mod falls back to the script cameras when the plugin says it can't, doesn't answer for two seconds, or says for
+two seconds that it placed no frame while the game's own camera shows.
 
 ## The in-car view
 

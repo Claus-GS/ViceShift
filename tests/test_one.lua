@@ -1,0 +1,263 @@
+-- The one camera (cam_one): with a ViceShift.asi that says "chase", the drift camera is the game's own camera, placed
+-- by the plugin on every frame drawn. This side works the view out with the same rule as ever and says it on each of
+-- its frames; there are no script cameras. When the plugin can't, the two blended script cameras are used as before.
+-- (The placing itself is the plugin's: plugin/test/hook_test.cpp.)
+local H = dofile("tests/support/sim.lua")
+local CHASE = '{"version":2,"build":"1.5.0","hooked":true,"native":true,"inside":true,"back":true,"chase":true}'
+local OLD = '{"version":2,"build":"1.5.0","hooked":true,"native":true,"inside":true,"back":true}'
+local PLACED, NONE = '{"ok":true,"frames":30,"calls":60,"first":false,"lens":true,"far":0}',
+  '{"ok":true,"frames":0,"calls":60,"first":false,"lens":true,"far":0}'
+
+-- the "viceshift:chase" events since the test began
+local function said()
+  local t = {}
+  for _, e in ipairs(fake.emitted) do
+    if e.name == "viceshift:chase" then
+      local v = {}
+      for k, n in e.json:gmatch('"(%w+)":(%-?[%d%.]+e?[%+%-]?%d*)') do v[k] = tonumber(n) end
+      t[#t + 1] = v
+    end
+  end
+  return t
+end
+local function last() local t = said() return t[#t] end
+local function wrapDeg(a) return (a + 180) % 360 - 180 end
+
+local function start(changes, hello)
+  local c = {drift_cam = true}
+  for k, v in pairs(changes or {}) do c[k] = v end
+  local w = H.sim({config = H.with(c), pluginJson = hello or CHASE})
+  fake.enter(w.car)
+  return w
+end
+-- driving for N frames, the plugin answering ANSWER twice a second (nil: it says nothing)
+local function drive(w, n, answer, throttle)
+  for i = 1, n do
+    if answer and i % 30 == 1 then fake.event("viceshift:chased", answer) end
+    w.step(1, throttle or 1)
+  end
+end
+-- a slide: the nose 45 degrees left of where the car goes, which has turned 20 degrees with it (tests/test_camera.lua)
+local function slide(w)
+  w.st.steady = true
+  w.st.travel = {x = math.cos(math.rad(110)), y = math.sin(math.rad(110))}
+  w.st.fwd = {x = math.cos(math.rad(155)), y = math.sin(math.rad(155))}
+end
+
+test("with the plugin's one camera: no script camera at all, the view said on every frame", function()
+  local w = start()
+  drive(w, 120, PLACED)
+  eq(#w.st.cams, 0, "no script camera is made")
+  eq(w.st.rendering, nil, "the game's own camera shows")
+  local t = said()
+  ok(#t >= 110, "said on every frame of driving: " .. #t)
+  local a = t[#t]
+  eq(a.on, 1, "on")
+  ok(math.abs(wrapDeg(math.deg(a.yaw) - 90)) < 0.5, "straight: the view looks along the nose (90): " .. math.deg(a.yaw))
+  ok(math.abs(a.rate) < 0.01, "and doesn't turn")
+  eq(a.dist, 5.5, "the menu's distance") eq(a.fov, 62, "its field of view")
+  ok(math.abs(a.height - 1.6) < 1e-9, "its height")
+  ok(math.abs(a.aim - 0.7) < 1e-9, "looking at the car's middle, 0.7 m up, as the script cameras did")
+  ok(w.logged("the game's own camera, placed by ViceShift.asi"), "the log says which camera it is, once")
+  local n = #said()
+  fake.enter(nil)
+  w.step(5)
+  t = said()
+  eq(t[#t].on, 0, "out of the car: off")
+  w.step(30)
+  eq(#said(), #t, "and nothing more is said")
+  ok(#t - n <= 2, "(once)")
+end)
+
+-- the view a slide swings to, with the one camera and with the script cameras, on the very same drive
+local VIEW = {}
+test("a slide swings the view, between where the car goes and the nose", function()
+  local w = start()
+  drive(w, 120, PLACED)
+  slide(w)
+  drive(w, 60 * 3, PLACED)
+  VIEW.one = math.deg(last().yaw)
+  ok(VIEW.one > 111 and VIEW.one < 132, "between the travel (110) and the nose (155), nearer the travel: " .. VIEW.one)
+  eq(#w.st.cams, 0, "with no script camera")
+end)
+test("the same rule as the script cameras: the same slide swings both to the same view", function()
+  local w = start(nil, OLD)
+  drive(w, 120)
+  slide(w)
+  drive(w, 60 * 3)
+  ok(#w.st.cams >= 2 and #said() == 0, "(without the plugin's one camera: the script cameras, nothing said)")
+  local at = w.st.placed()
+  local theirs = math.deg(math.atan(w.car.pos.y - at.y, w.car.pos.x - at.x))
+  ok(VIEW.one and math.abs(wrapDeg(VIEW.one - theirs)) < 1.5, "within a degree and a half of the script cameras' " ..
+    "view: " .. tostring(VIEW.one) .. " and " .. theirs)
+end)
+
+test("the swing goes on from frame to frame: no jump in the view, and its turning speed is said with it", function()
+  local w = start()
+  drive(w, 120, PLACED)
+  slide(w)
+  local n = #said()
+  drive(w, 90, PLACED)
+  local t = said()
+  local worst, off = 0, 0
+  for i = n + 2, #t do
+    local step = wrapDeg(math.deg(t[i].yaw - t[i - 1].yaw))
+    worst = math.max(worst, math.abs(step))
+    -- the turning speed said is the step that follows it
+    off = math.max(off, math.abs(step - math.deg(t[i].rate) * H.DT))
+  end
+  ok(worst < 1.5, "no frame turns the view more than a degree and a half: " .. worst)
+  ok(worst > 0.1, "(and it does turn)")
+  ok(off < 0.05, "the turning speed said matches the turn: " .. off)
+end)
+
+test("a look behind and to the side are the view turned at once, and back at once", function()
+  local w = start()
+  drive(w, 120, PLACED)
+  local ahead = math.deg(last().yaw)
+  fake.pad_state.rs = true
+  drive(w, 3, PLACED)
+  ok(math.abs(wrapDeg(math.deg(last().yaw) - ahead - 180)) < 0.5, "R3: from in front of the car, at once")
+  drive(w, 20, PLACED)
+  fake.pad_state.rs = false
+  drive(w, 3, PLACED)
+  ok(math.abs(wrapDeg(math.deg(last().yaw) - ahead)) < 0.5, "let go: behind the car again, at once")
+  fake.pad_state.rx = 1
+  drive(w, 3, PLACED)
+  local side = wrapDeg(math.deg(last().yaw) - ahead)
+  ok(math.abs(side) > 60 and math.abs(side) < 120, "the right stick: a side view: " .. side)
+  fake.pad_state.rx = 0
+  drive(w, 3, PLACED)
+  ok(math.abs(wrapDeg(math.deg(last().yaw) - ahead)) < 0.5, "and back")
+  eq(#w.st.cams, 0, "still no script camera")
+end)
+
+test("the menu's distance, height and field of view go to the plugin", function()
+  local w = start({cam_distance = 7, cam_height = 2.2, cam_fov = 75})
+  drive(w, 60, PLACED)
+  local a = last()
+  eq(a.dist, 7, "distance") eq(a.height, 2.2, "height") eq(a.fov, 75, "field of view")
+end)
+
+test("it stands aside for the phone as the script cameras did, and is straight back", function()
+  local w = start()
+  drive(w, 120, PLACED)
+  fake.phone_open = true
+  drive(w, 5, PLACED)
+  eq(last().on, 0, "the phone out: off")
+  local n = #said()
+  drive(w, 60, PLACED)
+  eq(#said(), n, "and nothing said while it is out")
+  fake.phone_open = false
+  drive(w, 5, PLACED)
+  eq(last().on, 1, "put away: straight back")
+  eq(#w.st.cams, 0, "with no script camera in between")
+end)
+test("race mode keeps the game's camera", function()
+  local w = start({race = true})
+  drive(w, 120, PLACED)
+  eq(#said(), 0, "nothing asked of the plugin")
+  eq(#w.st.cams, 0, "and no script camera")
+end)
+test("the drift camera switched off: nothing asked", function()
+  local w = start({drift_cam = false})
+  drive(w, 120, PLACED)
+  eq(#said(), 0, "nothing asked of the plugin")
+  eq(#w.st.cams, 0, "and no script camera")
+end)
+test("the in-car view: the one camera isn't asked for while it is there", function()
+  local w = start({cam_inside = true})
+  for k = 1, 120 do
+    if k % 12 == 1 then fake.event("viceshift:view", '{"ok":true,"first":true}') end
+    w.step(1, 1)
+  end
+  local t = said()
+  ok(#t == 0 or t[#t].on == 0, "not asked for: " .. #t)
+  eq(#w.st.cams, 0, "and no script camera")
+end)
+
+test("the plugin can't: the two script cameras, and the log says why", function()
+  local w = start()
+  drive(w, 90, '{"ok":false,"why":"another mod already works the game\'s third-person camera"}')
+  ok(w.logged("the one camera can't be used (another mod already works"), "told why, in the log")
+  drive(w, 60)
+  ok(#w.st.cams >= 2 and w.st.rendering ~= nil, "the script cameras show")
+  local t = said()
+  eq(t[#t].on, 0, "the plugin was told off")
+  local n = #t
+  drive(w, 120)
+  eq(#said(), n, "and isn't asked again")
+end)
+test("the plugin doesn't answer: the two script cameras after two seconds", function()
+  local w = start()
+  drive(w, 60 * 3)
+  ok(w.logged("ViceShift.asi doesn't answer"), "no answer for two seconds: said")
+  drive(w, 60)
+  ok(w.st.rendering ~= nil, "the script cameras show")
+end)
+test("the plugin answers but places no frame, with the game's own camera showing: the two script cameras", function()
+  local w = start()
+  drive(w, 60 * 5, NONE)
+  ok(w.logged("the game's own camera wasn't reached"), "no frame placed for two seconds: said")
+  drive(w, 60)
+  ok(w.st.rendering ~= nil, "the script cameras show")
+end)
+test("no frame placed because the game is in first person (the runner's own view): no fault", function()
+  local w = start()
+  drive(w, 60 * 6, '{"ok":true,"frames":0,"calls":60,"first":true,"lens":true,"far":0}')
+  ok(not w.logged("the one camera can't be used"), "first person: left as it is")
+  eq(#w.st.cams, 0, "no script camera")
+end)
+test("nor in a cutscene, where another camera of the game's shows", function()
+  local w = start()
+  drive(w, 120, PLACED)
+  w.cutscene(true)
+  drive(w, 60 * 6, NONE)
+  ok(not w.logged("the one camera can't be used"), "a cutscene: left as it is")
+  w.cutscene(false)
+  drive(w, 60, PLACED)
+  eq(last().on, 1, "and on afterwards")
+  eq(#w.st.cams, 0, "no script camera")
+end)
+
+test("cam_one = false: the two script cameras as before", function()
+  local w = start({cam_one = false})
+  drive(w, 120, PLACED)
+  eq(#said(), 0, "nothing asked of the plugin")
+  ok(#w.st.cams >= 2 and w.st.rendering ~= nil, "the script cameras show")
+end)
+test("an older ViceShift.asi: the two script cameras as before", function()
+  local w = start(nil, OLD)
+  drive(w, 120)
+  eq(#said(), 0, "nothing asked")
+  ok(w.st.rendering ~= nil, "the script cameras show")
+end)
+test("no ViceShift.asi: the two script cameras as before", function()
+  local w = H.sim({config = H.with({drift_cam = true}), plugin = false})
+  fake.enter(w.car)
+  w.step(60 * 4, 1)
+  eq(#said(), 0, "nothing asked")
+  ok(w.st.rendering ~= nil, "the script cameras show")
+end)
+
+test("the Developer page's One camera switch: off, the two script cameras; on again, the one camera; kept", function()
+  fake.files["dev.lua"] = assert(io.open("mod/dev.lua", "rb")):read("a")
+  local w = H.sim({config = H.with({drift_cam = true}), pluginJson = CHASE})
+  fake.enter(w.car)
+  drive(w, 120, PLACED)
+  eq(#w.st.cams, 0, "the one camera as it comes")
+  fake.press("F12")
+  w.step(2, 1)
+  ok(w.click("Developer >"), "the Developer page")
+  w.step(2, 1)
+  ok(w.click("One camera"), "its switch")
+  drive(w, 120, PLACED)
+  ok(#w.st.cams >= 2 and w.st.rendering ~= nil, "off: the script cameras show")
+  eq(last().on, 0, "and the plugin was told off")
+  ok(w.store():find('"ONE_OFF":true', 1, true), "kept: " .. w.store())
+  ok(w.click("One camera"), "switched on again")
+  drive(w, 120, PLACED)
+  eq(w.st.rendering, nil, "on: the game's own camera shows again")
+  eq(last().on, 1, "and the plugin is asked")
+  ok(not w.store():find("ONE_OFF", 1, true), "kept: " .. w.store())
+end)

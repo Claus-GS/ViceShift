@@ -37,6 +37,7 @@ local TIPS = {
   {"Frames after a look's cut", "Frames a camera rests after a look's cut"},
   {"Stick look speed", "How fast the right stick turns the view"},
   {"Look back when reversing", "The view turns behind as you back up"},
+  {"One camera", "The game's own camera, placed every frame"},
   {"Game's own gearbox", "The car's real gears. Can cost frame rate"},
   {"Back to built-in", "Every value on this page back as built"},
   {"Main menu", "Back to the main page"},
@@ -64,12 +65,16 @@ end
 -- The view behind when reversing (HAND.AUTO_BACK). Off in the build: after a crash, backing out could twitch the
 -- view. A switch here to try it again: it is kept like the sliders.
 if type(kept) == "table" and kept.AUTO_BACK == true then HAND.AUTO_BACK = true end
+-- The one camera (HAND.one, with ViceShift.asi). On in the build; off here, the two blended script cameras are used,
+-- to compare the two or if the one camera misbehaves. Kept like the sliders.
+if type(kept) == "table" and kept.ONE_OFF == true and HAND.ONE then HAND.ONE.off = true end
 local function save()
   local t = {}
   for _, r in ipairs(ROWS) do
     if HAND[r[1]] ~= built[r[1]] then t[r[1]] = shown(r) end
   end
   if HAND.AUTO_BACK == true then t.AUTO_BACK = true end
+  if HAND.ONE and HAND.ONE.off == true then t.ONE_OFF = true end
   vh.store.set("dev", t)
 end
 
@@ -176,13 +181,26 @@ function DEV.page()
     save()
     vh.log("Vice Shift dev: the view behind when reversing is " .. (back and "on" or "off"))
   end
+  if HAND.ONE then
+    local one = vh.ui.checkbox("One camera", HAND.ONE.off ~= true)
+    if one ~= (HAND.ONE.off ~= true) then
+      HAND.ONE.off = not one
+      if one then HAND.ONE.bad = nil end  -- (tried again)
+      save()
+      vh.log("Vice Shift dev: the one camera is " .. (one and "on" or "off: the two blended cameras"))
+    end
+  end
   if HAND.nativeGearsRow then HAND.nativeGearsRow() end
   vh.ui.separator()
   local ms = S.frameMs or 0
   vh.ui.label(string.format("Frame %.1f ms (%.0f fps), %d km/h", ms, ms > 0 and 1000 / ms or 0,
     math.floor((S.speed or 0) * 3.6 + 0.5)), 0xE8BFD4FF)
-  vh.ui.label(string.format("Camera: %s, last change: %s", S.carFrame and "with the car" or "steady in the world",
-    tostring(S.kindWhy or "none")), 0xE8BFD4FF)
+  if S.one then
+    vh.ui.label("Camera: the game's own, placed every frame", 0xE8BFD4FF)
+  else
+    vh.ui.label(string.format("Camera: %s, last change: %s", S.carFrame and "with the car" or "steady in the world",
+      tostring(S.kindWhy or "none")), 0xE8BFD4FF)
+  end
   vh.ui.separator()
   -- the game's own gearbox (its switch is on the menu's main page now): what the plugin says of it
   local N = HAND.NATIVE or {}
@@ -193,6 +211,7 @@ function DEV.page()
   if vh.ui.button("Back to built-in") then
     for _, r in ipairs(ROWS) do HAND[r[1]] = built[r[1]] end
     HAND.AUTO_BACK, S.autoBack, S.backSince = false, false, nil
+    if HAND.ONE then HAND.ONE.off, HAND.ONE.bad = nil, nil end
     vh.store.set("dev", {})
     vh.log("Vice Shift dev: back to the built-in values")
   end

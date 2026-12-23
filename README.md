@@ -232,7 +232,8 @@ MinGW-w64; MSVC is untested but should work with `cl /std:c++17 /O2 /LD /EHsc pl
 ## Credits
 
 Made by Claus. Built on [ViceHook](https://github.com/0x000NULL/vicehook) by Ethan Aldrich, whose per-car speed cap
-makes the limiter possible.
+makes the limiter possible. Where the game finishes its third-person cameras, which the one-camera drift camera
+uses, was found in [FirstPersonRealism](https://github.com/watafoki/FirstPersonRealism) by watafoki (MIT).
 
 ## Licence
 
