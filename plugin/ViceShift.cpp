@@ -151,9 +151,9 @@ void log(const char* fmt, ...) {
 // and those pages for kPeekMs (each place a little apart from the others, kPeekApart, so that no frame waits for
 // several). What the guarded read is for stays: memory that isn't there is never read. The car is the one thing a
 // camera reads that the game can take away while the script thread is held: see carVouched().
-// For the one camera only so far (his word, Dec 23, 3:08 AM: "it also has to be done for the neck effects once it's
-// figured out and fixed for Chase Cam. But let's do the testing on Chase Cam first"): the in-car view's frame and the
-// game's own gearbox, which ask on every frame and ten times a second, still ask every time.
+// The one camera first, then the in-car view's frame and the game's own gearbox, which asked on every frame and ten
+// times a second (his word, Dec 23, 3:08 AM: "it also has to be done for the neck effects once it's figured out and
+// fixed for Chase Cam").
 constexpr ULONGLONG kPeekMs = 2000, kPeekApart = 170;
 struct Peek {  // one place in this code that reads; one thread at a time
     uintptr_t first = 0, last = 0;  // the pages found readable
@@ -719,13 +719,14 @@ uint8_t* gearboxOf(Ent car, const char** why) {
     auto* base = static_cast<uint8_t*>(pGameBase());
     auto* vehicle = static_cast<uint8_t*>(reinterpret_cast<GuidToVehicleFn>(base + kGuidToVehicle)(&car));
     uint32_t ecs = 0;
-    if (!vehicle || !ask(vehicle + 0x9C, &ecs, 4) || !ecs)
+    static Peek atVehicle, atGearbox;  // (the script thread)
+    if (!vehicle || !peek(atVehicle, vehicle + 0x9C, &ecs, 4) || !ecs)
         return *why = "this car has no gearbox the mod can find", nullptr;
     auto* c10 = static_cast<uint8_t*>(reinterpret_cast<VehicleToC10Fn>(base + kVehicleToC10)(ecs));
     if (!c10) return *why = "this car has no gearbox the mod can find", nullptr;
     uint8_t* gb = c10 + 0x10;
     uint8_t f[0x100];
-    if (!ask(gb, f, sizeof(f))) return *why = "this car's gearbox can't be read", nullptr;
+    if (!peek(atGearbox, gb, f, sizeof(f))) return *why = "this car's gearbox can't be read", nullptr;
     const int32_t count = i32(f, kCount), first = i32(f, kFirst), reverse = i32(f, kReverse);
     const int32_t engaged = i32(f, kEngaged), hi = i32(f, kHighest), lo = i32(f, kLowest);
     uint64_t ratios;
@@ -763,9 +764,10 @@ void nativeTick(Ent car, bool driving, ULONGLONG now) {
         snprintf(json, sizeof(json), "{\"ok\":false,\"why\":\"%s\"}", why);
     } else {
         int32_t count = 0, first = 0;
-        ask(gb + kCount, &count, 4), ask(gb + kFirst, &first, 4);
+        static Peek atCount, atFirst, atEngaged;
+        peek(atCount, gb + kCount, &count, 4), peek(atFirst, gb + kFirst, &first, 4);
         int engaged = g_engagedSeen.load();
-        if (engaged < 0) ask(gb + kEngaged, &engaged, 4);
+        if (engaged < 0) peek(atEngaged, gb + kEngaged, &engaged, 4);
         const float red = g_redline.load(), eng = g_engine.load();
         const double rpm = red > 1.f ? eng / red : 0.0;
         if (said) log("the game's own gearbox: found, %d forward gears", count - first), said = nullptr;
@@ -995,8 +997,10 @@ void leanCamera(uint8_t* cam) {
     if (!car) return g_centre = Centre(), g_head.reset();
     struct { uint64_t vtable; uint8_t between[0x18]; Pose pose; } c;
     Pose p;
-    if (!ask(cam, &c, sizeof(c)) || c.vtable != reinterpret_cast<uint64_t>(base + kFirstPersonVtable)) return;
-    if (!ask(car + 0x40, &p, sizeof(p)) || !sound(p) || !sound(c.pose)) return g_head.reset();
+    static Peek atCamera, atCar, atHelper, atLooked;  // (the camera's thread)
+    if (!carVouched()) atCar = Peek{};
+    if (!peek(atCamera, cam, &c, sizeof(c)) || c.vtable != reinterpret_cast<uint64_t>(base + kFirstPersonVtable)) return;
+    if (!peek(atCar, car + 0x40, &p, sizeof(p)) || !sound(p) || !sound(c.pose)) return g_head.reset();
     uint32_t ms;
     float step;
     memcpy(&ms, base + kGameMs, 4), memcpy(&step, base + kGameStep, 4);
@@ -1004,8 +1008,9 @@ void leanCamera(uint8_t* cam) {
     bool look = g_neckLook.load(std::memory_order_relaxed);
     uint64_t helper = 0;
     struct { uint32_t at; uint8_t now; } looked{};
-    const bool known = ask(cam + kLookHelper, &helper, 8) &&
-                       helper == reinterpret_cast<uint64_t>(base + kLookVtable) && ask(cam + kLookedAt, &looked, 5);
+    const bool known = peek(atHelper, cam + kLookHelper, &helper, 8) &&
+                       helper == reinterpret_cast<uint64_t>(base + kLookVtable) &&
+                       peek(atLooked, cam + kLookedAt, &looked, 5);
     if (look && known) look = !looked.now && !(looked.at && ms - looked.at < kLookRestMs);
     const bool centred = centreView(c.pose, p, !g_neckLook.load(std::memory_order_relaxed) || (known && looked.now), step);
 
@@ -1136,7 +1141,8 @@ ULONGLONG g_viewBackBy;   // giving it back: third person asked for until then
 
 void requestView(uint8_t* view, int32_t mode) {
     int32_t now;
-    if (ask(view + kViewRequest, &now, 4) && now != mode) pMemWrite(view + kViewRequest, &mode, 4);
+    static Peek at;
+    if (peek(at, view + kViewRequest, &now, 4) && now != mode) pMemWrite(view + kViewRequest, &mode, 4);
 }
 
 // Each tick after the view was ours: third person first (the game's own "no request" never switches back), then the
@@ -1151,7 +1157,8 @@ void giveViewBack(ULONGLONG now) {
     }
     uint8_t* view = viewState();
     int32_t mode = kThird;
-    if (view && !ask(view + kViewMode, &mode, 4)) view = nullptr;
+    static Peek atMode;
+    if (view && !peek(atMode, view + kViewMode, &mode, 4)) view = nullptr;
     if (view && mode != kThird && now < g_viewBackBy) return requestView(view, kThird);
     if (view) requestView(view, g_viewWas);
     // (his report, Dec 23, 12:28 AM: "I'm stuck on first person", with the in-car view off and the drift camera
@@ -1201,8 +1208,10 @@ void neckTick(Ent car, bool driving, ULONGLONG now) {
         }
         g_viewOurs = true, g_viewBackBy = 0;
         requestView(view, kFirstPerson);
-        ask(view + kViewMode, &mode, 4);
+        static Peek atMode;
+        peek(atMode, view + kViewMode, &mode, 4);
     }
+    if (body) g_carVouchedAt.store(now, std::memory_order_relaxed);
     g_neckCar.store(body, std::memory_order_release);
     const bool first = mode == kFirstPerson;
     if (first != saidFirst && first && !left) log("the in-car view: the game is in first person");

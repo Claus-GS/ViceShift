@@ -291,6 +291,33 @@ static void gearboxTests() {
     g_testNow += 150;
     nativeTick(car, true, g_testNow);
     CHECK(g_gearbox.load() == g_gb, "found again");
+    // its reads, ten times a second (they were five guarded reads each time: his "performance impact" of Dec 22)
+    {
+        const auto ticks = [&](int n) {
+            for (int i = 0; i < n; i++) {
+                state("{\"cap\":0,\"hide\":0,\"gear\":3,\"native\":1}");
+                g_testNow += 100, nativeTick(car, true, g_testNow);
+            }
+        };
+        ticks(40);  // (every place has asked, and asked again)
+        g_asks = 0;
+        ticks(10);
+        CHECK(g_asks <= 5 && g_gearbox.load() == g_gb, "a second of the gearbox's reads, the long way: each place asks at most once");
+        pPages = fakePages, g_quick = QUICK_YES;
+        g_testNow += 2 * kPeekMs + 16 * kPeekApart;
+        state("{\"cap\":0,\"hide\":0,\"gear\":3,\"native\":1}");
+        g_asks = 0;
+        ticks(50);
+        CHECK(g_asks == 0 && g_gearbox.load() == g_gb && has(g_json, "\"ok\":true"),
+              "five seconds with Windows' quick answer: ViceHook not asked once, the gearbox found and told as before");
+        gearboxIs(g_gb, 7, 1, 0, 9, 0, 6);
+        ticks(2);
+        CHECK(g_gearbox.load() == nullptr && has(g_json, "doesn't look like a gearbox"), "and what is read is what is there now");
+        gearboxIs(g_gb, 7, 1, 0, 1, 0, 6);
+        ticks(2);
+        pPages = nullptr;
+        CHECK(g_gearbox.load() == g_gb, "(found again)");
+    }
     const int removes = g_removes;
     onUnload();
     CHECK(g_gearbox.load() == nullptr && g_removes == removes + 1 && g_hookId == 0, "unload: let go, the hook out");
@@ -763,6 +790,39 @@ static void inCarTests() {
         CHECK(same(still, camPose()), "nothing written with nothing to turn");
     }
 
+    // The in-car view's reads (his word, Dec 23, 3:08 AM: "it also has to be done for the neck effects once it's
+    // figured out and fixed for Chase Cam"): seven guarded reads on every frame before.
+    {
+        g_cam[kLookedAt + 4] = 0;
+        const auto both = [&](int frames) {  // the script's tick and the camera's frame, as the game runs them
+            for (int i = 0; i < frames; i++) neck("{\"in\":1,\"look\":1}"), tick(), d.frame(14, 30, -30), finalize();
+        };
+        both(260);  // (every place has asked, and asked again)
+        CHECK(g_neckCar.load() == g_vehicle && viewMode() == kFirstPerson && std::fabs(turned()) > 3, "(the in-car view is on, the head turned)");
+        g_asks = 0;
+        both(60);
+        CHECK(g_asks <= 9, "a second of the in-car view, the long way: each place asks at most once");
+        // the script thread held (the pause menu): nobody says the car is still there
+        g_asks = 0;
+        g_testNow += kVouchMs + 1;
+        int asked = 0;
+        for (int i = 0; i < 8; i++) {
+            const int before = g_asks;
+            d.frame(14, 30, -30), finalize();
+            asked += g_asks > before;
+        }
+        CHECK(asked == 8, "the script thread silent: the car is asked about on every frame of the camera, as before");
+        both(3);
+        // Windows' quick answer
+        pPages = fakePages, g_quick = QUICK_YES;
+        both(130);  // (the long way's answers run out)
+        g_asks = 0, g_quickCalls = 0;
+        const float was = turned();
+        both(600);
+        CHECK(g_asks == 0 && g_quickCalls >= 600 * 5, "ten seconds of the in-car view with it: ViceHook not asked once");
+        CHECK(viewMode() == kFirstPerson && std::fabs(turned() - was) < 1.f && std::fabs(turned()) > 3, "and the head as it was");
+        pPages = nullptr;
+    }
     // a reload: everything as the game had it
     onUnload();
     gameView();
