@@ -70,8 +70,9 @@ test("Options (the pause menu): the menu shuts and nothing of the mod's is drawn
 end)
 
 test("Share (the map): the same from every page of the menu", function()
-  for _, page in ipairs({"Gearing >", "Braking >", "Drift camera settings >", "In-car view >", "Developer >"}) do
-    local w = drive(nil, {["dev.lua"] = readFile("mod/dev.lua")})
+  for _, page in ipairs({"Gearing >", "Braking >", "Drift camera settings >", "In-car view settings >",
+    "Developer >"}) do
+    local w = drive({drift_cam = true, cam_inside = true}, {["dev.lua"] = readFile("mod/dev.lua")})
     open(w)
     run(w, 3)
     ok(w.click(page), page .. " is on the main page")

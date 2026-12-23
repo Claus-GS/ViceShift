@@ -104,6 +104,15 @@ local DEFAULTS = {
   -- in-car view". And where the head sits, in metres from the game's own seat view.
   neck_lean = 1, neck_tilt = 1, neck_push = 1, neck_bumps = 1,
   neck_seat_height = 0, neck_seat_forward = 0,
+  -- How fast each look follows, as a share of NeckFX's own pace, and how much of NeckFX's dead zone at the start of
+  -- a slide is kept (0: the head turns from the first of the slide). His word, Dec 23: "the camera is not picking up
+  -- as fast as the turns are ... going from left to right on a big drift", "more full in-depth settings".
+  neck_slide_speed = 1, neck_slide_from = 1, neck_track_speed = 1, neck_steer_speed = 1,
+  -- Where the camera sits: 1 the driver's seat, 2 over the hood, 3 ahead of the bumper ("one front hood mounted,
+  -- like Gran Turismo maybe, and then another like in front of the bumper"). Hood and bumper: no head movement,
+  -- the looks stay; height and forward move each from where the plugin puts it, in metres.
+  neck_view = 1,
+  neck_hood_height = 0, neck_hood_forward = 0, neck_bumper_height = 0, neck_bumper_forward = 0,
   put_gun_away = true,       -- config only: with the drift camera on, a weapon left out while driving is put away
   cam_swing = 0.9,           -- how far the camera follows the slide instead of the car's nose (0 to 1)
   cam_lag = 5.0,             -- how quickly it swings round: lower is lazier
@@ -142,6 +151,9 @@ local RANGES = {
   neck_slide_amount = {0.1, 1}, neck_track_amount = {0.3, 1}, neck_track_distance = {10, 40}, neck_steering = {0, 2},
   neck_lean = {0, 2}, neck_tilt = {0, 2}, neck_push = {0, 2}, neck_bumps = {0, 2},
   neck_seat_height = {-0.15, 0.15}, neck_seat_forward = {-0.2, 0.3},
+  neck_slide_speed = {0.25, 4}, neck_slide_from = {0, 2}, neck_track_speed = {0.25, 4}, neck_steer_speed = {0.25, 4},
+  neck_view = {1, 3}, neck_hood_height = {-0.5, 0.5}, neck_hood_forward = {-1, 1},
+  neck_bumper_height = {-0.5, 0.5}, neck_bumper_forward = {-1, 1},
   buzz_strength = {0.25, 3}, buzz_peak = {1, 255},
   hud_x = {0, 0.95}, hud_y = {0, 0.95}, hud_scale = {0.5, 2}, hud_style = {1, 6},
 }
@@ -160,7 +172,9 @@ local MENU_KEYS = {
   cam_inside = true, neck_slide = true, neck_slide_amount = true, neck_track = true, neck_track_amount = true,
   neck_track_distance = true, neck_steering = true,
   neck_lean = true, neck_tilt = true, neck_push = true, neck_bumps = true, neck_seat_height = true,
-  neck_seat_forward = true,
+  neck_seat_forward = true, neck_slide_speed = true, neck_slide_from = true, neck_track_speed = true,
+  neck_steer_speed = true, neck_view = true, neck_hood_height = true, neck_hood_forward = true,
+  neck_bumper_height = true, neck_bumper_forward = true,
 }
 
 -- SDL_GamepadButton numbers, for the plugin (which buttons to keep from the game), and winuser.h's VK_GAMEPAD_*
@@ -1515,7 +1529,63 @@ end
 -- keeps the drift camera out of its way. The plugin answers "viceshift:view": can it, and is the game in first person.
 -- When it can't (another game build, another mod on that camera), or the game stays in third person for WAIT ms, the
 -- drift camera is back as if the switch were off, and the player is told why, once.
-HAND.IN = {WAIT = 4000}  -- want: asked for on this tick; since: asked of the plugin from then on (nil: not asked)
+-- the views: the menu's name, the settings that move each, and the plugin's number for it
+HAND.VIEWS = {{"Driver's seat", "neck_seat_height", "neck_seat_forward", 0},
+  {"Hood", "neck_hood_height", "neck_hood_forward", 1}, {"Bumper", "neck_bumper_height", "neck_bumper_forward", 2}}
+-- Ready-made settings for the in-car view, from the calmest to the keenest (his word, Dec 23: "a slider system that
+-- you can change between presets, and it has like a racing mode, a drifting mode, because ... you don't want the full
+-- sensitivity of drifting in the in-view camera when you're racing ... as many categories as you think are needed to
+-- cover all the ranges"). Each is every setting of the Following page and the head's four shares; the view and its
+-- place are left alone. Standard is NeckFX's own values, the mod's defaults. The others are worked out from what
+-- each setting does, not measured in the game: the racing ones take the slide look and the body's movement down
+-- (sim racers halve the g-force movement so a braking zone doesn't nod the view), the drifting ones follow the slide
+-- from its first moment and two to four times as fast as NeckFX, whose half second behind is what he saw as "the
+-- camera is not going as fast as the actual drift is happening".
+HAND.PRESET_KEYS = {"neck_slide", "neck_slide_amount", "neck_slide_speed", "neck_slide_from", "neck_track",
+  "neck_track_amount", "neck_track_speed", "neck_track_distance", "neck_steering", "neck_steer_speed", "neck_lean",
+  "neck_tilt", "neck_push", "neck_bumps"}
+HAND.PRESETS = {
+  -- name,          slide: amount, speed, from;  track: amount, speed, metres;  steering, speed;  lean, tilt, push,
+  -- bumps
+  {"Steady",        false, 0.5, 1, 1,     false, 0.7, 1, 20,     0, 1,      0, 0, 0, 0},
+  {"Race",          true, 0.3, 1, 1.5,    true, 0.5, 1, 20,      0.7, 1,    0.5, 0.25, 0.5, 0.5},
+  {"Standard",      true, 0.5, 1, 1,      true, 0.7, 1, 20,      0.7, 1,    1, 1, 1, 1},
+  {"Rally",         true, 0.6, 1.5, 0.75, true, 0.6, 1.5, 15,    0.7, 1,    0.75, 0.5, 0.75, 1.5},
+  {"Drift",         true, 0.8, 2.5, 0.5,  false, 0.7, 1, 20,     1, 1.5,    1, 0.75, 1, 1},
+  {"Drift, sharp",  true, 1, 4, 0,        false, 0.7, 1, 20,     1.2, 2,    1, 1, 1, 1},
+}
+HAND.PRESET_TIPS = {
+  {"Preset: Steady", "A fixed view: nothing turns or moves"},
+  {"Preset: Race", "Calm: a little look into the bend, little movement"},
+  {"Preset: Standard", "NeckFX's own values"},
+  {"Preset: Rally", "Quicker, looks into slides and bends, more bumps"},
+  {"Preset: Drift, sharp", "The fastest and furthest look into a slide"},
+  {"Preset: Drift", "Follows the slide fast and far, and the wheels"},
+  {"Preset: Custom", "Your own values. Move it to pick a preset"},
+}
+-- Which preset the settings are now (0: none of them, the player's own)
+function HAND.presetNow()
+  for i, p in ipairs(HAND.PRESETS) do
+    local same = true
+    for k, key in ipairs(HAND.PRESET_KEYS) do
+      local a, b = cfg[key], p[k + 1]
+      if type(b) == "boolean" then same = same and a == b
+      else same = same and type(a) == "number" and math.abs(a - b) < 0.004 end
+    end
+    if same then return i end
+  end
+  return 0
+end
+function HAND.presetSet(i)
+  local p = HAND.PRESETS[i]
+  if not p then return end
+  local t = vh.store.get("menu", {})
+  if type(t) ~= "table" then t = {} end
+  for k, key in ipairs(HAND.PRESET_KEYS) do cfg[key], t[key] = p[k + 1], p[k + 1] end
+  vh.store.set("menu", t)
+end
+-- leftAt: the view was given back then, and the plugin hasn't said yet that the game is in third person again
+HAND.IN = {WAIT = 4000, LEAVE = 1000}
 function HAND.insideTick(now)
   local I = HAND.IN
   if not I.want then
@@ -1540,10 +1610,13 @@ function HAND.insideTick(now)
   end
   if look ~= I.look or not I.sentAt or now - I.sentAt >= 200 then
     I.look, I.sentAt = look, now
+    local view = HAND.VIEWS[cfg.neck_view] or HAND.VIEWS[1]
     vh.emit("viceshift:neck", {["in"] = 1, look = look, slide = cfg.neck_slide and cfg.neck_slide_amount or 0,
       track = cfg.neck_track and cfg.neck_track_amount or 0, steer = cfg.neck_track and 0 or cfg.neck_steering,
       far = cfg.neck_track_distance, lean = cfg.neck_lean, tilt = cfg.neck_tilt, push = cfg.neck_push,
-      bumps = cfg.neck_bumps, up = cfg.neck_seat_height, fwd = cfg.neck_seat_forward})
+      bumps = cfg.neck_bumps, up = cfg[view[2]], fwd = cfg[view[3]], view = view[4],
+      sspeed = cfg.neck_slide_speed, from = cfg.neck_slide_from, tspeed = cfg.neck_track_speed,
+      stspeed = cfg.neck_steer_speed})
   end
   if I.ok and I.first then
     I.goodAt, I.told = now, nil
@@ -1559,6 +1632,10 @@ end
 -- Is the view the in-car one now (or about to be), so that the drift camera keeps out of the way?
 function HAND.inside(now)
   local I = HAND.IN
+  if I.leftAt then
+    if now >= I.leftAt and now - I.leftAt < I.LEAVE then return true end
+    I.leftAt = nil
+  end
   return I.want and I.since ~= nil and I.ok == true and (I.first or now - (I.goodAt or I.since) < I.WAIT)
 end
 
@@ -2347,8 +2424,8 @@ HAND.TIPS = {
   {"Braking >", "Brakes, engine braking, handbrake"},
   {"Drift camera settings >", "How the drift camera sits and swings"},
   {"Drift camera", "A chase camera that swings out in a slide"},
-  {"In-car view >", "First person that swings with a slide, like NeckFX"},
-  {"In-car view", "First person at the wheel. The drift camera waits"},
+  {"In-car view settings >", "The view, presets, following, head and position"},
+  {"In-car view", "First person at the wheel, like NeckFX"},
   {"Slide following", "The head turns to where the car slides"},
   {"Slide amount", "How far the head turns in a slide"},
   {"Track following", "The head turns into the bend you are on"},
@@ -2361,6 +2438,17 @@ HAND.TIPS = {
   {"Seat height", "The head higher or lower, in metres"},
   {"Seat forward", "The head forward or back, in metres"},
   {"Steering following", "How far the head turns with the front wheels"},
+  {"View:", "Where the camera sits: seat, hood or bumper"},
+  {"Following >", "How the view turns with the slide and the road"},
+  {"Head and position >", "The head's movement, and where the camera sits"},
+  {"Slide speed %", "How fast the view follows a slide. 100: NeckFX"},
+  {"Slide starts at %", "How much slide before the view turns. 0: at once"},
+  {"Track speed %", "How fast the view turns into a bend"},
+  {"Steering speed %", "How fast the view follows the front wheels"},
+  {"Hood view height", "The hood camera higher or lower, in metres"},
+  {"Hood view forward", "The hood camera forward or back, in metres"},
+  {"Bumper view height", "The bumper camera higher or lower, in metres"},
+  {"Bumper view forward", "The bumper camera forward or back, in metres"},
   {"Shift rumble", "The pad buzzes when it is time to shift. 0 is off"},
   {"Gear panel", "The look of the gear display. 0 hides it"},
   {"Drift score", "Points for long, fast slides"},
@@ -4113,6 +4201,17 @@ local function tick(now, dt)
   standAside(now, car, speed, pad)
   gradeTick(pos, dt)
   HAND.IN.want = cfg.cam_inside and S.ready and S.camOk and not S.twoWheels and not S.aside
+  do
+    -- No longer wanted, with the game in first person at the plugin's asking: the drift camera waits for the plugin's
+    -- word that the game's own view is in third person again, a second at most (HAND.inside). His report, Dec 23,
+    -- 12:28 AM: "I'm stuck on first person", with the in-car view off. His log: the drift camera came on 35 ms
+    -- before the plugin began to give the view back, and the game's view stayed in first person under it, to be seen
+    -- as soon as the drift camera was unticked or stood aside.
+    local I = HAND.IN
+    if not I.want and I.since and I.ok and I.first and not I.leftAt and S.pluginInfo and S.pluginInfo.back == true then
+      I.leftAt = now
+    end
+  end
   if S.faded or S.aside then
     if S.cam or S.prop then camOff() end
   elseif HAND.inside(now) then
@@ -4176,6 +4275,7 @@ local STEPS = {
   gears = 1, bike_gears = 1, spacing = 0.05, top_speed_scale = 0.05, low_gear_torque = 0.1, shift_time = 0.02,
   engine_braking = 0.25, cam_swing = 0.05, cam_lag = 0.5, cam_distance = 0.25, cam_height = 0.1, cam_fov = 1,
   neck_track_distance = 5, neck_seat_height = 0.01, neck_seat_forward = 0.01, hud_scale = 0.05, hud_x = 0.01,
+  neck_hood_height = 0.05, neck_hood_forward = 0.05, neck_bumper_height = 0.05, neck_bumper_forward = 0.05,
   hud_y = 0.01, clutch_kick = 0.1, brake_strength = 0.1,
 }
 local DIM, GOOD, WARN, BAD = 0xE8BFD4FF, 0x7DF5B0FF, 0xFFB000FF, 0xFF6B5BFF
@@ -4236,16 +4336,22 @@ end
 -- into", "gearing, braking, just break the menu into more sub menus to keep it less dense". The main page has the
 -- switches and a button for each page; a page has its settings and Back. Escape, Backspace or the pad's Circle on a
 -- page go back to the main page as well (on the main page they close the menu).
-HAND.PAGES = {gearing = "GEARING", braking = "BRAKING", camera = "DRIFT CAMERA", inside = "IN-CAR VIEW"}
-HAND.PAGE_ROWS = {main = 18, gearing = 11, braking = 4, camera = 6, inside = 14, dev = 21}  -- about what's under
+-- The in-car view's settings have pages of their own inside its page (his word, Dec 23: "make the in-car view camera
+-- settings a sub menu within the sub menu, to fit stuff"): HAND.PARENT says which page Back, Escape and Circle go to.
+HAND.PAGES = {gearing = "GEARING", braking = "BRAKING", camera = "DRIFT CAMERA", inside = "IN-CAR VIEW",
+  inside_follow = "IN-CAR VIEW: FOLLOWING", inside_head = "IN-CAR VIEW: HEAD AND POSITION"}
+HAND.PARENT = {inside_follow = "inside", inside_head = "inside"}
+HAND.PAGE_ROWS = {main = 19, gearing = 11, braking = 4, camera = 6, inside = 7, inside_follow = 10, inside_head = 8,
+  dev = 21}  -- about what's under
 function HAND.menuGo(page)
   S.page, S.menuTop = page, true  -- (the cursor on the page's top row: menuTop, in menu)
 end
 -- A page's rows. Says whether the gears are to be spread again.
--- "Each car's own gear count", a row of the Developer page (his word, Dec 23: "Put each car's own gears in the
--- Developer tab"): the same switch as it was on the Gearing page, kept with the menu's values.
-function HAND.carGearsRow()
-  if checkbox("car_gears", "Each car's own gear count") then S.ready = false end  -- (the gears are spread again)
+-- "Game's own gearbox", a row of the Developer page (his word, Dec 23, 12:29 AM: "I wanted each car's own gears
+-- count outside under manual gears, and then game's own gearbox in the developer box"; I had moved the wrong one of
+-- the two the evening before). The same switch as it was on the main page, kept with the menu's values.
+function HAND.nativeGearsRow()
+  checkbox("native_gears", "Game's own gearbox")
 end
 function HAND.menuPage(page)
   local regear = false
@@ -4253,7 +4359,7 @@ function HAND.menuPage(page)
   if page == "gearing" then
     if cfg.native_gears then vh.ui.label("The game's own gearbox is on: its gears", DIM) end
     -- (his ask, Dec 22, 4:09 AM: the mod's gears, as many as the car has of its own. The slider is for the others)
-    -- ("Each car's own gear count" is on the Developer page: HAND.carGearsRow)
+    -- ("Each car's own gear count" is on the main page, under Manual gears)
     if not cfg.car_gears then regear = slider("gears", "Gears") or regear end
     regear = slider("spacing", "Gear spread") or regear
     regear = slider("top_speed_scale", "Gear length") or regear
@@ -4270,23 +4376,53 @@ function HAND.menuPage(page)
     slider("engine_braking", "Engine braking")
     if not cfg.race then checkbox("handbrake_assist", "Handbrake drift assist") end
   elseif page == "inside" then
-    checkbox("cam_inside", "In-car view")
-    if cfg.cam_inside and HAND.IN.told then vh.ui.label("Not working: ViceHook.log says why", WARN) end
+    if HAND.IN.told then vh.ui.label("Not working: ViceHook.log says why", WARN) end
+    do  -- where the camera sits: one row, as the gear panel's
+      local was = HAND.VIEWS[cfg.neck_view] and cfg.neck_view or 1
+      local pick = math.floor(vh.ui.slider("View: " .. HAND.VIEWS[was][1], was, 1, #HAND.VIEWS, 1) + 0.5)
+      if pick ~= was and HAND.VIEWS[pick] then keep("neck_view", pick) end
+    end
+    do  -- ready-made settings, the calmest first; "Custom" only while the settings are none of them
+      local was = HAND.presetNow()
+      local pick = math.floor(vh.ui.slider("Preset: " .. (was > 0 and HAND.PRESETS[was][1] or "Custom"), was,
+        was > 0 and 1 or 0, #HAND.PRESETS, 1) + 0.5)
+      if pick ~= was and pick >= 1 then HAND.presetSet(pick) end
+    end
+    if vh.ui.button("Following >") then HAND.menuGo("inside_follow") end
+    if vh.ui.button("Head and position >") then HAND.menuGo("inside_head") end
+  elseif page == "inside_follow" then
     checkbox("neck_slide", "Slide following")
-    if cfg.neck_slide then HAND.percent("neck_slide_amount", "Slide amount %") end
+    if cfg.neck_slide then
+      HAND.percent("neck_slide_amount", "Slide amount %")
+      HAND.percent("neck_slide_speed", "Slide speed %")
+      HAND.percent("neck_slide_from", "Slide starts at %")
+    end
     checkbox("neck_track", "Track following")
     if cfg.neck_track then
       HAND.percent("neck_track_amount", "Track amount %")
+      HAND.percent("neck_track_speed", "Track speed %")
       slider("neck_track_distance", "Track distance")
     else
       HAND.percent("neck_steering", "Steering following")
+      HAND.percent("neck_steer_speed", "Steering speed %")
     end
-    HAND.percent("neck_lean", "Lean in corners %")
-    HAND.percent("neck_tilt", "Head tilt %")
-    HAND.percent("neck_push", "Braking and power %")
-    HAND.percent("neck_bumps", "Bumps %")
-    slider("neck_seat_height", "Seat height")
-    slider("neck_seat_forward", "Seat forward")
+  elseif page == "inside_head" then
+    if cfg.neck_view == 2 then
+      vh.ui.label("The hood view: fixed to the car", DIM)
+      slider("neck_hood_height", "Hood view height")
+      slider("neck_hood_forward", "Hood view forward")
+    elseif cfg.neck_view == 3 then
+      vh.ui.label("The bumper view: fixed to the car", DIM)
+      slider("neck_bumper_height", "Bumper view height")
+      slider("neck_bumper_forward", "Bumper view forward")
+    else
+      HAND.percent("neck_lean", "Lean in corners %")
+      HAND.percent("neck_tilt", "Head tilt %")
+      HAND.percent("neck_push", "Braking and power %")
+      HAND.percent("neck_bumps", "Bumps %")
+      slider("neck_seat_height", "Seat height")
+      slider("neck_seat_forward", "Seat forward")
+    end
   else
     slider("cam_swing", "Swing")
     slider("cam_lag", "Swing speed")
@@ -4294,8 +4430,8 @@ function HAND.menuPage(page)
     slider("cam_height", "Height")
     slider("cam_fov", "Field of view")
   end
-  if vh.ui.button("Back") then HAND.menuGo(nil) end
-  HAND.tip()
+  if vh.ui.button("Back") then HAND.menuGo(HAND.PARENT[page]) end
+  HAND.tip(page == "inside" and HAND.PRESET_TIPS or nil)
   return regear
 end
 
@@ -4338,9 +4474,9 @@ local function menu()
     end
     local on = vh.ui.checkbox("Manual gears", S.on)
     if on ~= S.on then keep("enabled", on) setOn(on) end
-    -- the game's own gearbox, each car's own gears (his ask, Dec 22, 12:07 AM: out of the developer page, "an option
-    -- in game", near the top)
-    checkbox("native_gears", "Game's own gearbox")
+    -- each car's own gear count for the mod's gears, right under Manual gears (his word, Dec 23, 12:29 AM). The
+    -- game's own gearbox is on the Developer page: HAND.nativeGearsRow
+    if checkbox("car_gears", "Each car's own gear count") then S.ready = false end  -- (the gears are spread again)
     -- one line under them: what is wrong with the plugin if anything is, else this car's gears
     local st = statusLine()
     if st[2] ~= GOOD then
@@ -4371,7 +4507,11 @@ local function menu()
       end
       if cfg.drift_cam and vh.ui.button("Drift camera settings >") then HAND.menuGo("camera") end
     end
-    if vh.ui.button("In-car view >") then HAND.menuGo("inside") end
+    -- the in-car view as the drift camera above: its switch here, its settings a page of their own (his word,
+    -- Dec 23, 12:27 AM: "make the in-car view like on the on-off switch, like out of the sub menu, and then make the
+    -- in-car view sub menu openable, in-car view settings maybe ... So it fits how the other one works")
+    checkbox("cam_inside", "In-car view")
+    if cfg.cam_inside and vh.ui.button("In-car view settings >") then HAND.menuGo("inside") end
     vh.ui.separator()
     -- the pad's rumble on one row: how strong, 0 = off
     local buzz = cfg.limiter_buzz and clamp(math.floor(cfg.buzz_strength / 0.25 + 0.5) * 0.25, 0.25, 3) or 0
@@ -4413,9 +4553,10 @@ local function menu()
   if not ok then error(open, 0) end
   if regear then S.ready = false end  -- the gears are spread again for this car on the next frame
   if not open and (S.page or S.devPage) and not S.closeMenu then
-    -- backed out of a page (Escape, Backspace, the pad's Circle): the main page again, the menu still open
+    -- backed out of a page (Escape, Backspace, the pad's Circle): the page it is in, or the main page, again, the
+    -- menu still open
     S.devPage = false
-    HAND.menuGo(nil)
+    HAND.menuGo(S.page and HAND.PARENT[S.page] or nil)
     vh.ui.focus(MENU)
   elseif not open or S.closeMenu then
     S.menuOpen, S.closeMenu = false, false
@@ -4943,7 +5084,9 @@ vh.on("viceshift:cap_refused", function() S.capRefused = true end)
 vh.on("viceshift:hold", function() S.shyAsk = true end)  -- (the plugin holds a pause or map press back: HAND.shy)
 vh.on("viceshift:view", function(_, v)
   local I = HAND.IN
-  if type(v) ~= "table" or not I.since then return end
+  if type(v) ~= "table" then return end
+  if v.back == true then I.leftAt = nil return end  -- (given back: the game's own view again)
+  if not I.since then return end
   I.ok, I.first = v.ok == true, v.ok == true and v.first == true
   I.why = not I.ok and tostring(v.why or "?") or nil
 end)

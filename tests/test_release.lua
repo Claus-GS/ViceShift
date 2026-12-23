@@ -94,7 +94,7 @@ local MEASURING = {">>> dev", "<<< dev", "HAND.lap", "LAP_MS", "kindSay", "DEV.f
 local ROWS = {"Blend length (ms)", "Blend most turn (deg)", "Full length from (deg/s)", "Aim ease (1/s)",
   "Nose lag (s)", "Dead point (deg)", "Dead point catch-up (s)", "Settle before rest (s)", "No-hurry make-up (s)",
   "No-hurry most (deg)", "Frames after a look's cut", "Stick look speed (deg/s)", "Look back when reversing",
-  "Each car's own gear count",
+  "Game's own gearbox",
   "Back to built-in", "Main menu", "Close"}
 local TITLE = "DEVELOPER: the drift camera's numbers"
 

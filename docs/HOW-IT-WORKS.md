@@ -23,7 +23,7 @@ VODKA and larp with ViceHook 0.24.0.
 come from the car's own top speed, so every car shifts at the same speeds and feels alike; a faster car simply runs
 on past 247 km/h in its top gear, which has no limiter.
 
-**How many gears.** The `gears` setting, for every car; or, with `car_gears` (the Gearing page's "Each car's own
+**How many gears.** The `gears` setting, for every car; or, with `car_gears` (the main page's "Each car's own
 gear count"), as many as the car has in the game. A Lua script on ViceHook 0.24 can't read that, the plugin can
 (the game's gearbox in memory, as for `native_gears`): the plugin reads the player's car's gearbox while the state
 it is sent says `"native": 1`, and with `"gear": 0` it holds no gear, it only looks. So as the player sits down in
@@ -480,10 +480,10 @@ for GTA VI yet.
 | `viceshift:hello` | Lua, every 2 s until answered (30 s) | `{}` |
 | `viceshift:plugin` | plugin, at start, when hooked, and on hello | `{"version": 2, "build": "1.5.0", "hooked": bool, "native": true, "inside": true}` |
 | `viceshift:cap_refused` | plugin | `{}` |
-| `viceshift:neck` | Lua, five times a second while the in-car view is wanted, once more when it isn't | `{"in": 1 or 0, "look": 0 while the player aims or has the phone out, "slide", "track", "steer": how much the head follows each, 0 = off, "far": metres ahead}` |
+| `viceshift:neck` | Lua, five times a second while the in-car view is wanted, once more when it isn't | `{"in": 1 or 0, "look": 0 while the player aims or has the phone out, "slide", "track", "steer": how much the head follows each, 0 = off, "far": metres ahead, "sspeed", "tspeed", "stspeed": how fast each follows (1 = NeckFX's own), "from": the slide's dead zone (1 = NeckFX's own, 0 = none), "lean", "tilt", "push", "bumps": the head's shares, "view": 0 driver's seat, 1 hood, 2 bumper, "up", "fwd": that view's height and forward in metres}` |
 | `viceshift:shown` | Lua, on every change and five times a second or so while on | `{"on": 1 while the mod has something on screen}` |
 | `viceshift:hold` | plugin, when it holds a pause or map press back | `{"buttons": SDL button bits}` |
-| `viceshift:view` | plugin, five times a second meanwhile | `{"ok": true, "first": is the game in first person}` or `{"ok": false, "why": "..."}` |
+| `viceshift:view` | plugin, five times a second meanwhile, and once with `"back": true` when the view has been given back (the drift camera waits for it) | `{"ok": true, "first": is the game in first person}` or `{"ok": false, "why": "..."}` |
 
 The plugin applies the cap to the player's car while the player drives it and the last state is under 1 s old, and
 resets it otherwise. Hidden buttons come back 0.4 s after the last state. So when the Lua mod stops (an error, a

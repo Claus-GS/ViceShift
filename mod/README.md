@@ -33,8 +33,9 @@ A sequential manual gearbox and a drift camera for GTA VI story mode. Needs Vice
 - While manual is on, Circle and Square (and L1 with the clutch on) are kept from the game, so they don't work the
   headlights or the door. A DualSense under VODKA needs Controls, Controller, PlayStation controller input: SDL.
 - The drift camera swings with the slide. It steps aside while the phone is open, and for cutscenes.
-- The in-car view (*In-car view >* in the menu, off as the mod comes): the game's own first person while you drive a
-  car, with your head leaning and looking into the slide like Assetto Corsa's NeckFX, and NeckFX's options.
+- The in-car view (*In-car view* in the menu, off as the mod comes; *In-car view settings >* under it): the game's
+  own first person while you drive a car, with your head leaning and looking into the slide like Assetto Corsa's
+  NeckFX. Driver's seat, hood or bumper view; presets from Steady to Drift sharp; NeckFX's options and more.
 - Every car gets the same gears (6th to 247 km/h) and the same camera, the same height above the road.
 - The engine sound still follows the game's own automatic gearbox.
 
@@ -45,7 +46,7 @@ gears per model, models to leave automatic, other buttons and keys. Save it whil
 drive. What you set is kept; *Back to built-in* puts the mod's own numbers back. The page is `dev.lua` beside
 `main.lua`: take the file out and the row is gone. Found numbers that feel better? Tell us on GitHub.
 
-**Game's own gearbox** (a switch in the menu) can cost frame rate on some PCs. We have not found why yet: a fix or a
+**Game's own gearbox** (a switch on the Developer page) can cost frame rate on some PCs. We have not found why yet: a fix or a
 report is very welcome.
 
 If something's off, `ViceHook.log` in the mods folder has a line from `Vice Shift` or `ViceShift.asi` saying why.

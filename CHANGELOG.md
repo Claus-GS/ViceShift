@@ -9,7 +9,21 @@
 - **More on the In-car view page.** Lean in corners, head tilt, braking and power, bumps (each from 0 to 200 % of
   NeckFX's own), and seat height and seat forward to move the head off the roof or the driver. The view now starts
   straight ahead when the in-car view comes on, wherever the game's camera looked before.
-- **Each car's own gear count** moved from the Gearing page to the Developer page.
+- **In-car view: presets, hood and bumper views, follow speeds.** The *In-car view* switch is on the main page now,
+  with *In-car view settings >* under it, as the drift camera has. There: **View** (driver's seat, hood, bumper:
+  the hood and bumper views are the game's own first person moved onto the car's middle line, fixed to the car),
+  **Preset** (Steady, Race, Standard, Rally, Drift, Drift sharp: from a fixed view to the fastest look into a slide;
+  Standard is NeckFX's own; your own values show as Custom), and two pages, *Following >* (slide, track and steering
+  following, each with its amount and now its **speed**, and from how small a slide the look starts) and *Head and
+  position >* (lean, tilt, braking and power, bumps, and each view's height and forward). NeckFX's own look is about
+  half a second behind a fast change of direction: slide speed 250 % or 400 % (the Drift presets) keeps up with it.
+- **Fixed: stuck in first person after the in-car view was switched off.** The drift camera came on before the game
+  was back in third person, and the game stayed in first person underneath, to be seen as soon as the drift camera
+  was unticked or stood aside. The drift camera now waits for the plugin's word that the game is in third person
+  again, a second at most. And when something else keeps switching the view while the in-car view asks for first
+  person, the in-car view stands back instead of fighting it (the log says so).
+- **Each car's own gear count** is a switch on the main page, under Manual gears (it was on the Gearing page), and
+  **Game's own gearbox** moved to the Developer page.
 - **Nothing of the mod's stays over the pause menu or the map.** The menu, from any page, the gear panel, the key's
   dial and the drift score's box leave the screen the moment Options (pause) or Share (map) is pressed, and come
   back when you are in the game again; the menu stays shut. The game stops running mods while those screens are up

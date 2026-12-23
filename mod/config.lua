@@ -113,6 +113,15 @@ return {
   neck_bumps = 1,            -- how much the head bobs over bumps (0 to 2)
   neck_seat_height = 0,      -- the head higher (+) or lower (-) than the game's seat view, metres (-0.15 to 0.15)
   neck_seat_forward = 0,     -- the head forward (+) or back (-), metres (-0.2 to 0.3)
+  neck_slide_speed = 1,      -- how fast the view follows a slide (0.25 to 4; 1 is NeckFX's own pace)
+  neck_slide_from = 1,       -- how much slide before the view turns (0 to 2; 1 is NeckFX's own, 0 is at once)
+  neck_track_speed = 1,      -- how fast it turns into a bend (0.25 to 4)
+  neck_steer_speed = 1,      -- how fast it follows the front wheels (0.25 to 4)
+  neck_view = 1,             -- where the camera sits: 1 the driver's seat, 2 over the hood, 3 ahead of the bumper
+  neck_hood_height = 0,      -- the hood camera higher (+) or lower (-), metres (-0.5 to 0.5)
+  neck_hood_forward = 0,     -- and forward (+) or back (-), metres (-1 to 1)
+  neck_bumper_height = 0,    -- the bumper camera higher (+) or lower (-), metres (-0.5 to 0.5)
+  neck_bumper_forward = 0,   -- and forward (+) or back (-), metres (-1 to 1)
 
   -- Keys and buttons (pad: b = Circle, x = Square, y = Triangle, a = Cross, lb = L1, rb = R1, ls = L3, rs = R3,
   -- up / down / left / right = the d-pad; "" for none)

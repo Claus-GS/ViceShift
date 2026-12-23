@@ -9,7 +9,8 @@
 local H = dofile("tests/support/sim.lua")
 
 -- {the row's label, lowest, highest, step, the setting}; page: the main page's button that opens the row's page;
--- with: settings the page needs to show the row; share: shown in percent, kept as a share of 1
+-- sub: the button on that page that opens a page inside it; with: settings the page needs to show the row; share:
+-- shown in percent, kept as a share of 1
 local PAGES = {
   {rows = {
     {"Shift rumble", 0, 3, 0.25},
@@ -34,10 +35,24 @@ local PAGES = {
     {"Height", 0.5, 4, 0.1, key = "cam_height"},
     {"Field of view", 40, 100, 1, key = "cam_fov"},
   }},
-  {page = "In-car view >", rows = {
+  -- (the view from its highest: a step down is a change to keep)
+  {page = "In-car view settings >", with = {neck_view = 3}, rows = {
+    {"View:", 1, 3, 1, key = "neck_view", starts = true},  -- (its label ends with the view's name)
+    {"Preset:", 1, 6, 1, starts = true},  -- (its label ends with the preset's name; from Standard, the defaults)
+  }},
+  {page = "In-car view settings >", sub = "Following >", rows = {
     {"Slide amount %", 10, 100, 5, key = "neck_slide_amount", share = true},
+    {"Slide speed %", 25, 400, 5, key = "neck_slide_speed", share = true},
+    {"Slide starts at %", 0, 200, 5, key = "neck_slide_from", share = true},
     {"Track amount %", 30, 100, 5, key = "neck_track_amount", share = true},
+    {"Track speed %", 25, 400, 5, key = "neck_track_speed", share = true},
     {"Track distance", 10, 40, 5, key = "neck_track_distance"},
+  }},
+  {page = "In-car view settings >", sub = "Following >", with = {neck_track = false, neck_slide = false}, rows = {
+    {"Steering following", 0, 200, 5, key = "neck_steering", share = true},
+    {"Steering speed %", 25, 400, 5, key = "neck_steer_speed", share = true},
+  }},
+  {page = "In-car view settings >", sub = "Head and position >", rows = {
     {"Lean in corners %", 0, 200, 5, key = "neck_lean", share = true},
     {"Head tilt %", 0, 200, 5, key = "neck_tilt", share = true},
     {"Braking and power %", 0, 200, 5, key = "neck_push", share = true},
@@ -45,21 +60,20 @@ local PAGES = {
     {"Seat height", -0.15, 0.15, 0.01, key = "neck_seat_height"},
     {"Seat forward", -0.2, 0.3, 0.01, key = "neck_seat_forward"},
   }},
-  {page = "In-car view >", with = {neck_track = false, neck_slide = false}, rows = {
-    {"Steering following", 0, 200, 5, key = "neck_steering", share = true},
-    {"Lean in corners %", 0, 200, 5, key = "neck_lean", share = true},
-    {"Head tilt %", 0, 200, 5, key = "neck_tilt", share = true},
-    {"Braking and power %", 0, 200, 5, key = "neck_push", share = true},
-    {"Bumps %", 0, 200, 5, key = "neck_bumps", share = true},
-    {"Seat height", -0.15, 0.15, 0.01, key = "neck_seat_height"},
-    {"Seat forward", -0.2, 0.3, 0.01, key = "neck_seat_forward"},
+  {page = "In-car view settings >", sub = "Head and position >", with = {neck_view = 2}, rows = {
+    {"Hood view height", -0.5, 0.5, 0.05, key = "neck_hood_height"},
+    {"Hood view forward", -1, 1, 0.05, key = "neck_hood_forward"},
+  }},
+  {page = "In-car view settings >", sub = "Head and position >", with = {neck_view = 3}, rows = {
+    {"Bumper view height", -0.5, 0.5, 0.05, key = "neck_bumper_height"},
+    {"Bumper view forward", -1, 1, 0.05, key = "neck_bumper_forward"},
   }},
 }
 
 -- a fresh game with the menu open (one game at a time on the rig), every slider's row showing
 local function world(p, store)
   fake.reset()
-  local config = H.with(p.with or {}, H.with({drift_cam = true, clutch = true}))
+  local config = H.with(p.with or {}, H.with({drift_cam = true, clutch = true, cam_inside = true}))
   local w = H.sim({config = config, store = store or "{}"})
   fake.enter(w.car)
   w.step(6, 1)
@@ -69,6 +83,10 @@ local function world(p, store)
 end
 local function page(w, p)
   if p.page then ok(w.click(p.page), "the main page has no " .. p.page) end
+  if p.sub then
+    w.step(2, 1)
+    ok(w.click(p.sub), p.page .. " has no " .. p.sub)
+  end
 end
 local function rowOf(w, r)
   return r.starts and w.has(r[1]) or w.label(r[1])
@@ -148,7 +166,7 @@ test("this file lists every slider the menu's pages show", function()
         found = found + 1
       end
     end
-    eq(found, #p.rows, "sliders on the page " .. (p.page or "main"))
+    eq(found, #p.rows, "sliders on the page " .. (p.sub or p.page or "main"))
     if p.page then ok(w.click("Back"), "Back") end
   end
 end)
@@ -218,6 +236,14 @@ test("saved at its lowest, its highest or any whole number, a slider shows that 
   end
 end)
 
+-- A store's values in the keys' order (the rig writes a table's keys in no fixed order, and a preset is many keys)
+local function canon(json)
+  local t = {}
+  for pair in json:gmatch('"[%w_]+":[^,{}]+') do t[#t + 1] = pair end
+  table.sort(t)
+  return table.concat(t, ",")
+end
+
 -- The pad's combo that closes the menu: which of its two buttons lands first, and by how much
 local ORDERS = {
   {"both in one frame", function() fake.pad_state.rb, fake.pad_state.right = true, true end},
@@ -246,7 +272,7 @@ test("closing the menu with the pad's combo leaves the slider under the cursor a
         w.step(3, 1)
         local what = r[1] .. ", " .. o[1]
         ok(not w.label("Manual gears") and not w.label("Back"), what .. ": the menu closed")
-        eq(w.store(), store, what .. ": the store")
+        eq(canon(w.store()), canon(store), what .. ": the store")
         fake.press("F12")
         w.step(3, 1)
         page(w, p)

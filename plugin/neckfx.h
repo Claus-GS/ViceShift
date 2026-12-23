@@ -30,6 +30,11 @@ struct Settings {
     // Ours, not NeckFX's: its body movement as shares of its own (1 = as NeckFX), and the head's place from the seat's.
     float lean = 1, tilt = 1, push = 1, bumps = 1;
     float seatUp = 0, seatForward = 0;  // metres
+    // How fast each look follows, as a share of NeckFX's own pace (his word, Dec 23: "the camera is not picking up as
+    // fast as the turns are ... going from left to right on a big drift"), and how much of NeckFX's dead zone at the
+    // start of a slide is kept (0: the head turns from the first of the slide).
+    float slideSpeed = 1, steerSpeed = 1, roadSpeed = 1, slideFrom = 1;
+    bool rigid = false;  // a camera fixed to the car (the hood, the bumper): it looks, but no head moves
 };
 
 // The car this frame. "Side" is the car's right (either side would do, as long as it is the same one throughout).
@@ -57,8 +62,8 @@ public:
         // A frame's share of the way: what is left after a sixtieth is KEEP. Straight in dt, as NeckFX has it, so a
         // slow frame goes as far as NeckFX goes on one.
         const float sixtieths = c.dt * 60.f;
-        const auto ease = [sixtieths](float& v, float to, float keep) {
-            v += (to - v) * std::clamp((1.f - keep) * sixtieths, 0.f, 1.f);
+        const auto ease = [sixtieths](float& v, float to, float keep, float pace = 1.f) {
+            v += (to - v) * std::clamp((1.f - keep) * pace * sixtieths, 0.f, 1.f);
         };
 
         // The slide: the head turns to where the car is going once it goes sideways enough. "Grip" is 1 while driving
@@ -68,21 +73,23 @@ public:
         const float size = std::fabs(slide) * s.slideLook;
         grip_ = std::clamp(grip_ + (size > 0.2f ? -c.dt / 2 : c.dt / 4), 0.f, 1.f);
         ease(quick_, size / 2, 0.99f);
-        ease(slideTurn_, std::copysign(std::max(size - 0.2f * grip_, 0.f), slide), 0.964f + quick_ / 50);
+        ease(slideTurn_, std::copysign(std::max(size - 0.2f * s.slideFrom * grip_, 0.f), slide), 0.964f + quick_ / 50,
+             s.slideSpeed);
         const float grip2 = grip_ * grip_;
 
         // The steering: twice the wheels' angle past a small dead zone, from 1 m/s up to full at 11; less with the front tyre slipping.
         float steer = 2 * c.steer * std::clamp(c.speed / 10 - 0.1f, 0.f, 1.f);
         steer = std::copysign(std::max(std::fabs(steer) - 0.05f, 0.f), steer);
         const float slip = std::fabs(c.tyreSide) / (1 + c.tyreSpeed);
-        ease(steerAim_, steer / (1 + slip), 0.97f);
+        ease(steerAim_, steer / (1 + slip), 0.97f, s.steerSpeed);
         const float away = std::fabs(steerWas_ - steer);
         steerWas_ = steerAim_;
-        ease(steerTurn_, steerAim_ * grip2, 0.85f - std::min(away * std::sqrt(away) * 0.15f, 0.15f));
+        ease(steerTurn_, steerAim_ * grip2, 0.85f - std::min(away * std::sqrt(away) * 0.15f, 0.15f), s.steerSpeed);
 
         // The road: towards where it is 20 m on, from the same speeds as the steering, given up in a slide.
         ease(roadBlend_, std::sqrt(std::clamp(c.roadForward, 0.f, 1.f)), 0.99f);
-        ease(roadTurn_, c.roadSide * grip2 * std::clamp(c.speed / 10 - 0.1f, 0.f, 1.f) * s.roadLook * roadBlend_, 0.95f);
+        ease(roadTurn_, c.roadSide * grip2 * std::clamp(c.speed / 10 - 0.1f, 0.f, 1.f) * s.roadLook * roadBlend_, 0.95f,
+             s.roadSpeed);
 
         const float turn = slideTurn_ + roadTurn_ + steerTurn_ * s.steerLook;
 
@@ -105,7 +112,7 @@ public:
         if (c.teleported || c.speed < 3) pushX_ = pushY_ = pushZ_ = headX_ = headZ_ = moveX_ = moveZ_ = 0;
 
         // (the shares are put on what comes out, not on the movement itself: at 1 it is NeckFX's to the last bit)
-        const float mx = moveX_ * s.lean, mz = moveZ_ * s.push, b = bob * s.bumps;
+        const float mx = s.rigid ? 0 : moveX_ * s.lean, mz = s.rigid ? 0 : moveZ_ * s.push, b = s.rigid ? 0 : bob * s.bumps;
         Lean l;
         l.lookSide = (turn - mx / 2) * c.lookMix;
         l.lookUp = -mz / (2 + std::fabs(headZ_) * 2) - b / 3;

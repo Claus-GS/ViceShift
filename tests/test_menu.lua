@@ -34,13 +34,14 @@ test("a short main page in one column that fits a 16:9 screen; the gears, the br
   ok(w.label("Manual gears"), "drawn")
   ok(not w.has("Limiter on"), "no line for a plugin that is fine")
   ok(w.label("banshee: 64, 108, 147, 182, 215, 247 km/h"), "this car's line: each gear's top speed")
-  for _, l in ipairs({"Game's own gearbox", "Race mode (no drift torque)", "Gearing >", "Braking >", "Drift camera",
-    "Drift camera settings >",
-    "In-car view >", "Shift rumble", "Gear panel: Sunset", "Drift score", "Reset to config.lua",
+  for _, l in ipairs({"Each car's own gear count", "Race mode (no drift torque)", "Gearing >", "Braking >",
+    "Drift camera", "Drift camera settings >",
+    "In-car view", "Shift rumble", "Gear panel: Sunset", "Drift score", "Reset to config.lua",
     "Close (F12)"}) do
     ok(w.label(l), "on the main page: " .. l)
   end
-  for _, l in ipairs({"Gears", "Drift torque", "Clutch on L1", "Brake strength", "Field of view", "Back"}) do
+  for _, l in ipairs({"Gears", "Drift torque", "Clutch on L1", "Brake strength", "Field of view", "Back",
+    "Game's own gearbox", "In-car view settings >"}) do
     ok(not w.label(l), "not on the main page: " .. l)
   end
   onScreen("the menu")
@@ -124,22 +125,34 @@ test("a page opens with the cursor on its first row, with the keyboard alone", f
   ok(w.label("Manual gears") and not w.label("Brake strength"), "Enter on Back: the main page")
 end)
 
-test("Game's own gearbox is a switch on the main page, under Manual gears, and it's kept", function()
+-- his word, Dec 23, 12:29 AM: "I wanted each car's own gears count outside under manual gears, and then game's own
+-- gearbox in the developer box."
+test("Game's own gearbox is a switch on the Developer page, and it's kept", function()
+  fake.files["dev.lua"] = assert(io.open("mod/dev.lua", "rb")):read("a")
   local w = H.sim()
   fake.enter(w.car)
   w.step(12, 0)
   open(w)
+  ok(not w.label("Game's own gearbox"), "not on the main page")
+  ok(w.click("Developer >"), "the Developer page")
+  w.step(3, 0)
   ok(w.click("Game's own gearbox"), "clicked")
   ok(w.store():find('"native_gears":true', 1, true), "kept: " .. w.store())
+  onScreen("the Developer page")
   local four = '{"ok":true,"count":4,"gear":1,"rpm":0.5}'
   for _ = 1, 10 do fake.event("viceshift:gearbox", four) w.step(1, 0.5) end
-  ok(w.has("the game's own 4 gears"), "the plugin answers: the menu's line says whose gears they are")
+  ok(w.has("Game's gearbox: 4 gears"), "the plugin answers: the page says so")
+  ok(w.click("Main menu"), "back on the main page")
+  w.step(3, 0.5)
+  ok(w.has("the game's own 4 gears"), "the main page's line says whose gears they are")
+  ok(w.click("Developer >"), "the Developer page again")
+  w.step(3, 0.5)
   ok(w.click("Game's own gearbox"), "clicked again")
   ok(w.store():find('"native_gears":false', 1, true), "off again, kept: " .. w.store())
   for _ = 1, 10 do fake.event("viceshift:gearbox", four) w.step(1, 0.5) end
+  ok(w.click("Main menu"), "the main page")
+  w.step(3, 0.5)
   ok(w.has("banshee: 64, 108"), "the mod's own gears again")
-  local a, b = w.label("Manual gears"), w.label("Game's own gearbox")
-  ok(b.y > a.y and b.y - a.y < 0.05, "right under Manual gears")
 end)
 
 test("the car's line lists each gear's top speed, or the ends when there are too many", function()
@@ -208,8 +221,8 @@ test("a slider moved in the menu is kept, rounded, and regears the car", functio
   ok(w.logged("banshee, car, 7 gears"), "regeared")
 end)
 
-test("Each car's own gear count is a switch on the Developer page: kept, and the Gears slider gives way to it",
-  function()
+test("Each car's own gear count is a switch on the main page, under Manual gears: kept, and the Gears slider " ..
+  "gives way to it", function()
   fake.files["dev.lua"] = assert(io.open("mod/dev.lua", "rb")):read("a")
   local w = H.sim()
   fake.enter(w.car)
@@ -219,11 +232,20 @@ test("Each car's own gear count is a switch on the Developer page: kept, and the
   ok(w.label("Gears") and not w.label("Each car's own gear count"), "the slider is there, the switch isn't")
   ok(w.click("Back"), "back")
   w.step(3, 1)
+  local a, b = w.label("Manual gears"), w.label("Each car's own gear count")
+  ok(b.y > a.y and b.y - a.y < 0.05, "right under Manual gears")
   ok(w.click("Developer >"), "the Developer page")
+  w.step(3, 1)
+  ok(not w.label("Each car's own gear count"), "not on the Developer page")
+  ok(w.click("Main menu"), "the main page")
   w.step(3, 1)
   ok(w.click("Each car's own gear count"), "ticked")
   ok(w.store():find('"car_gears":true', 1, true), "kept: " .. w.store())
-  onScreen("the Developer page")
+  ok(w.click("Gearing >"), "the gears' page")
+  ok(not w.label("Gears"), "the Gears slider has given way")
+  ok(w.click("Back"), "back")
+  w.step(3, 1)
+  onScreen("the main page")
   -- the plugin is asked at once (the gears are spread again), and answers
   local four = '{"ok":true,"count":4,"gear":1,"rpm":0.2}'
   for _ = 1, 3 do fake.event("viceshift:gearbox", four) w.step(1, 0.5) end
@@ -572,7 +594,7 @@ local function walk(w, page, most)
 end
 
 test("every row of every page has a short description at the page's foot, for the row the cursor is on", function()
-  local w = H.sim({config = H.with({drift_cam = true, clutch = true})})
+  local w = H.sim({config = H.with({drift_cam = true, clutch = true, cam_inside = true})})
   fake.enter(w.car)
   w.step(10, 1)
   open(w)
@@ -580,7 +602,7 @@ test("every row of every page has a short description at the page's foot, for th
   ok(n >= 13, "the main page's rows were all stood on: " .. n)
   ok(seen["Gearing >"] and seen["Close (F12)"], "from the top to Close")
   for _, p in ipairs({{"Gearing >", 11}, {"Braking >", 4}, {"Drift camera settings >", 6},
-    {"In-car view >", 7}}) do
+    {"In-car view settings >", 5}}) do
     ok(w.click(p[1]), p[1])
     w.step(2, 1)
     n = walk(w, p[1], 16)

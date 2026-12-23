@@ -48,7 +48,7 @@ in more cars and on more setups, and people making it better. **Testers and cont
   `cam_debug = true` in `config.lua`, drive for up to two minutes, and attach the `camdebug-<car>.csv` it writes.
 - **Tune the drift camera**: *Developer >* in the menu (`dev.lua`) has its inner numbers as sliders, live while
   you drive. Numbers that feel better are welcome.
-- **Game's own gearbox** (a switch in the menu) can cost frame rate on some PCs, and we have not found why yet. A
+- **Game's own gearbox** (a switch on the menu's Developer page) can cost frame rate on some PCs, and we have not found why yet. A
   fix or a report of what you see would help a lot.
 - **Improve it**: pull requests of any size are welcome: fixes, tuning, features, docs.
   [CONTRIBUTING.md](CONTRIBUTING.md) says how to build it and run the tests without the game.
@@ -133,17 +133,19 @@ lights. What you change there is kept and survives updates. **Reset to config.lu
 It's a short main page and a page each for the gears, the brakes and the two cameras (a button opens each; **Back**,
 Esc or Circle goes back to the main page):
 
-- main page: everything on/off, manual gears on/off, **Game's own gearbox** (each car's own gears, shifted by hand),
-  whether the plugin's limiter and button hiding are working and each gear's top speed, race mode, the drift camera
-  on/off, the pad's shift rumble, the gear panel, the drift score, fixing the car on respawn;
+- main page: everything on/off, manual gears on/off, **Each car's own gear count** (as many gears as the car has in
+  the game), whether the plugin's limiter and button hiding are working and each gear's top speed, race mode, the
+  drift camera on/off, the in-car view on/off, the pad's shift rumble, the gear panel, the drift score, fixing the car on respawn;
 - **Gearing**: the number of gears, gear spread (lower = shorter, punchier low gears), gear length,
   drift torque, shift time, the bog and the stall, rev-matched downshifts, the clutch and its kick;
 - **Braking**: brake strength, engine braking, the handbrake drift assist;
 - **Drift camera settings**: swing, swing speed, distance, height, field of view (drift mode only);
-- **In-car view**: the game's own first person while you drive a car, with your head leaning and looking into the
-  slide as Assetto Corsa's NeckFX does (off as the mod comes; the drift camera waits while it's on). NeckFX's
-  options: slide following and its amount, track following (into the bend you're on) with its amount and distance,
-  and steering following, for when track following is off.
+- **In-car view settings**: the game's own first person while you drive a car, with your head leaning and looking
+  into the slide as Assetto Corsa's NeckFX does (off as the mod comes; the drift camera waits while it's on). The
+  view (driver's seat, hood or bumper), a preset (Steady, Race, Standard, Rally, Drift, Drift sharp), and two pages
+  under it: **Following** (slide following with its amount, speed and start; track following, into the bend you're
+  on, with its amount, speed and distance; steering following, for when track following is off) and **Head and
+  position** (lean, tilt, braking and power, bumps, and each view's height and forward).
 
 The bikes' gears, mph, the panel's size and position, hiding the buttons, over-rev protection, launch control and
 left-foot braking are set in `config.lua`.

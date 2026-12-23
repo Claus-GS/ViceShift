@@ -529,6 +529,65 @@ static void inCarTests() {
           "none given: NeckFX's own defaults");
     run(4, 14, 40, -40);
 
+    // how fast the look follows, and from how small a slide (his word, Dec 23: "the camera is not going as fast as
+    // the actual drift is happening ... going from left to right on a big drift")
+    {
+        const auto swing = [&](const char* json) {  // settled in a slide to the right, then 0.3 s into one to the left
+            neck(json), run(4, 14, 40, -40);
+            const float from = turned();
+            return run(0.3, 14, -40, 40), from - turned();
+        };
+        const float slow = swing("{\"in\":1,\"look\":1}");
+        const float same1 = swing("{\"in\":1,\"look\":1,\"sspeed\":1,\"from\":1,\"tspeed\":1,\"stspeed\":1}");
+        const float quick = swing("{\"in\":1,\"look\":1,\"sspeed\":4}");
+        CHECK(std::fabs(slow - same1) < 0.01f, "the speeds at 1: NeckFX's own, to the hundredth of a degree");
+        CHECK(slow > 2 && quick > slow * 1.8f, "slide speed 4: the look is across much sooner");
+        const auto small = [&](const char* json) { return neck(json), run(4, 14, 9, -9), std::fabs(turned()); };
+        const float never = small("{\"in\":1,\"look\":1,\"from\":2}"), own = small("{\"in\":1,\"look\":1}");
+        const float early = small("{\"in\":1,\"look\":1,\"from\":0}");
+        CHECK(early > own + 0.3f && own >= never, "slide starts at: lower looks into a smaller slide");
+        neck("{\"in\":1,\"look\":1,\"sspeed\":99,\"from\":-3,\"tspeed\":0,\"stspeed\":1e9,\"view\":7}");
+        CHECK(g_optSlidePace.load() == 8.f && g_optSlideFrom.load() == 0.f && g_optRoadPace.load() == 0.1f &&
+              g_optSteerPace.load() == 8.f && g_optView.load() == 2, "out of range: brought into it");
+        neck("{\"in\":1,\"look\":1}");
+        CHECK(g_optSlidePace.load() == 1.f && g_optSlideFrom.load() == 1.f && g_optView.load() == 0, "none given: as before");
+    }
+
+    // the hood and bumper views: the game's own first-person camera, moved onto the car's middle line
+    {
+        const auto place = [&](const char* json) {  // where the view is from the bare camera, in the car's axes
+            neck(json), run(2, 14, 40, -40);
+            const Pose with = camPose();
+            const float look = turned();
+            d.camera();
+            const Pose bare = camPose();
+            Pose car;
+            memcpy(&car, g_vehicle + 0x40, sizeof(car));
+            const neckfx::Vec by = {with.at.x - bare.at.x + 32.f * (with.at.sx - bare.at.sx),
+                                    with.at.y - bare.at.y + 32.f * (with.at.sy - bare.at.sy), with.at.z - bare.at.z};
+            const neckfx::Vec eyes = {bare.at.x - car.at.x + 32.f * (bare.at.sx - car.at.sx),
+                                      bare.at.y - car.at.y + 32.f * (bare.at.sy - car.at.sy), bare.at.z - car.at.z};
+            struct At { float right, ahead, up, side, look; };
+            return At{neckfx::dot(by, car.right.vec()), neckfx::dot(by, car.forward.vec()), neckfx::dot(by, car.up.vec()),
+                      neckfx::dot(eyes, car.right.vec()), look};
+        };
+        const auto hood = place("{\"in\":1,\"look\":1,\"view\":1}");
+        CHECK(std::fabs(hood.ahead - kHoodAhead) < 0.005f && std::fabs(hood.up + kHoodDown) < 0.005f,
+              "the hood view: ahead of the driver's eyes and a little below, to the millimetres");
+        CHECK(std::fabs(hood.right + hood.side) < 0.005f, "on the car's middle line, whichever side the wheel is on");
+        CHECK(hood.look > 12, "and it still looks into the slide");
+        const auto bumper = place("{\"in\":1,\"look\":1,\"view\":2}");
+        CHECK(std::fabs(bumper.ahead - kBumperAhead) < 0.005f && std::fabs(bumper.up + kBumperDown) < 0.005f,
+              "the bumper view: further ahead and lower");
+        const auto raised = place("{\"in\":1,\"look\":1,\"view\":2,\"up\":0.2,\"fwd\":-0.5}");
+        CHECK(std::fabs(raised.ahead - kBumperAhead + 0.5f) < 0.02f && std::fabs(raised.up + kBumperDown - 0.2f) < 0.02f,
+              "the menu's height and forward move it from there");
+        const auto seat = place("{\"in\":1,\"look\":1}");
+        CHECK(std::hypot(seat.right, seat.ahead) < 0.03f, "the driver's seat again: the head's few millimetres");
+        run(4, 14, 40, -40);
+        CHECK(sound(camPose()), "the view's axes sound through it all");
+    }
+
     // no jolts: put somewhere else, a break, a hitch, the square's edge
     float most = 0, was = turned();
     d.x += 3000, d.y -= 1700;
@@ -605,6 +664,7 @@ static void inCarTests() {
     neck("{\"in\":0,\"look\":0}");
     tick(), tick();
     CHECK(viewMode() == kThird && viewRequest() == kNoRequest, "switched off: given back at once");
+    CHECK(has(g_viewJson, "\"first\":false,\"back\":true"), "and the mod is told the game is in third person again");
     g_viewStuck = true;
     setI32(g_view, kViewMode, kFirstPerson);
     neck("{\"in\":1,\"look\":1}");
@@ -612,6 +672,8 @@ static void inCarTests() {
     neck("{\"in\":0,\"look\":0}");
     for (int i = 0; i < 200; i++) tick();
     CHECK(viewRequest() == kNoRequest && !g_viewOurs, "a view that won't go back isn't held on to for ever");
+    CHECK(has(g_viewJson, "\"first\":true,\"back\":true") && has(g_logged, "stayed in first person"),
+          "and that is said, to the mod and in the log");
     g_viewStuck = false;
     setI32(g_view, kViewMode, kThird);
     g_noView = true;
@@ -624,6 +686,30 @@ static void inCarTests() {
     neck("{\"in\":1,\"look\":1}");
     tick(), tick();
     CHECK(has(g_viewJson, "\"first\":true"), "and it works once it's there");
+
+    // something else that switches the view: no fight with it
+    {
+        const auto count = [&](const char* what) {
+            int n = 0;
+            for (const char* p = g_logged; (p = strstr(p, what)); p++) n++;
+            return n;
+        };
+        const int said = count("the game is in first person");
+        for (int i = 0; i < 3; i++) setI32(g_view, kViewMode, kThird), tick(), tick();
+        CHECK(viewMode() == kFirstPerson && g_neckCar.load() == g_vehicle, "thrown out of first person three times: asked for again");
+        CHECK(count("the game is in first person") == said, "without a line in the log each time");
+        setI32(g_view, kViewMode, kThird), tick(), tick();
+        CHECK(has(g_logged, "stands back") && g_neckCar.load() == nullptr, "the fourth time in three seconds: the in-car view stands back");
+        g_viewJson[0] = 0;
+        for (int i = 0; i < 40; i++) g_testNow += 200, neck("{\"in\":1,\"look\":1}"), tick();
+        CHECK(viewMode() == kThird && viewRequest() == kNoRequest && !g_viewOurs, "the view is the game's own, in third person");
+        CHECK(has(g_viewJson, "\"ok\":false") && has(g_viewJson, "something else keeps switching the view"), "the mod is told why");
+        neck("{\"in\":0,\"look\":0}");
+        tick(), tick();
+        neck("{\"in\":1,\"look\":1}");
+        tick(), tick(), tick();
+        CHECK(viewMode() == kFirstPerson && has(g_viewJson, "\"first\":true"), "asked for anew: it works again");
+    }
 
     // the view straight ahead when the in-car view starts, though the game's own view comes up looking elsewhere
     {

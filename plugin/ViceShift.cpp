@@ -689,6 +689,8 @@ constexpr size_t kViewMode = 0x98, kViewRequest = 0xA8;              // int32: 0
 constexpr size_t kLookHelper = 0x1080, kLookedAt = 0x1B80;           // in the camera: when the player last looked round
 constexpr int32_t kThird = 0, kFirstPerson = 2, kNoRequest = -1;
 constexpr uint32_t kLookRestMs = 1500;  // after the player's own look the head stays the game's this long
+// The hood and bumper views, from the driver's eyes: metres ahead of them and below them (mountShift)
+constexpr float kHoodAhead = 0.85f, kHoodDown = 0.05f, kBumperAhead = 2.6f, kBumperDown = 0.65f;
 
 #define VS_MS_ABI __attribute__((ms_abi))  // (the game's calling convention; the tests run this on Linux)
 
@@ -711,6 +713,9 @@ std::atomic<bool> g_neckWant{false}, g_neckLook{false};  // what the mod asked f
 std::atomic<float> g_neckSlide{0.5f}, g_neckTrack{0.7f}, g_neckSteer{0.f}, g_neckFar{20.f};  // NeckFX's options
 std::atomic<float> g_optLean{1.f}, g_optTilt{1.f}, g_optPush{1.f}, g_optBumps{1.f};  // ours: shares of NeckFX's own
 std::atomic<float> g_optUp{0.f}, g_optFwd{0.f};                                      // the head from the seat's place, m
+std::atomic<float> g_optSlidePace{1.f}, g_optSteerPace{1.f}, g_optRoadPace{1.f};     // how fast each look follows
+std::atomic<float> g_optSlideFrom{1.f};                                              // NeckFX's dead zone, the share kept
+std::atomic<int> g_optView{0};                                                       // 0 the seat, 1 the hood, 2 the bumper
 std::atomic<float> g_neckUp{0.f}, g_neckFwd{0.f};                                              // the head from the seat, m
 std::atomic<ULONGLONG> g_neckAt{0};                      // and when
 std::atomic<uint8_t*> g_neckCar{nullptr};                // the player's CVehicle while the view is wanted
@@ -854,6 +859,21 @@ bool centreView(Pose& pose, const Pose& car, bool looking, float step) {
     return true;
 }
 
+// The hood and bumper views (his word, Dec 23: "one front hood mounted, like Gran Turismo maybe, and then another like
+// in front of the bumper"). The game's first-person camera is kept, with its own looking round, and moved from the
+// driver's eyes to a place on the car's middle line: over the hood just ahead of the windscreen, or ahead of the
+// bumper, low. The game gives a plugin no car sizes, so the place is measured from the driver's eyes, which sit
+// much the same way behind the windscreen in every car; the menu's height and forward move it.
+// How far to move the camera, in the world's axes. VIEW: 1 the hood, 2 the bumper.
+neckfx::Vec mountShift(const Pose& cam, const Pose& car, int view) {
+    const neckfx::Vec right = car.right.vec(), forward = car.forward.vec(), up = car.up.vec();
+    const neckfx::Vec eyes{cam.at.x - car.at.x + 32.f * float(cam.at.sx - car.at.sx),
+                           cam.at.y - car.at.y + 32.f * float(cam.at.sy - car.at.sy), cam.at.z - car.at.z};
+    if (!(neckfx::dot(eyes, eyes) < 5.f * 5.f)) return {};  // (not a seat in this car: left where it is)
+    const float ahead = view == 2 ? kBumperAhead : kHoodAhead, down = view == 2 ? kBumperDown : kHoodDown;
+    return right * -neckfx::dot(eyes, right) + forward * ahead + up * -down;
+}
+
 void leanCamera(uint8_t* cam) {
     auto* base = static_cast<uint8_t*>(pGameBase());
     uint8_t* car = g_neckCar.load(std::memory_order_acquire);
@@ -880,12 +900,21 @@ void leanCamera(uint8_t* cam) {
     s.lean = g_optLean.load(std::memory_order_relaxed), s.tilt = g_optTilt.load(std::memory_order_relaxed);
     s.push = g_optPush.load(std::memory_order_relaxed), s.bumps = g_optBumps.load(std::memory_order_relaxed);
     s.seatUp = g_optUp.load(std::memory_order_relaxed), s.seatForward = g_optFwd.load(std::memory_order_relaxed);
+    s.slideSpeed = g_optSlidePace.load(std::memory_order_relaxed);
+    s.steerSpeed = g_optSteerPace.load(std::memory_order_relaxed);
+    s.roadSpeed = g_optRoadPace.load(std::memory_order_relaxed);
+    s.slideFrom = g_optSlideFrom.load(std::memory_order_relaxed);
+    const int view = g_optView.load(std::memory_order_relaxed);
+    s.rigid = view != 0;
     const neckfx::Lean l = g_head.at(p, ms, step, look, s, g_neckFar.load(std::memory_order_relaxed));
+    const neckfx::Vec mount = view != 0 ? mountShift(c.pose, p, view) : neckfx::Vec{};
+    const bool mounted = neckfx::dot(mount, mount) > 1e-8f;
+    if (mounted) c.pose.at = moved(c.pose.at, mount);
     g_neckFrames.fetch_add(1, std::memory_order_relaxed);
     const float most = std::max({std::fabs(l.lookSide), std::fabs(l.lookUp), std::fabs(l.tiltSide),
                                  std::fabs(l.moveSide), std::fabs(l.moveUp), std::fabs(l.moveForward)});
     const bool leaning = most > 1e-6f;
-    if (!leaning && !centred) return;  // nothing to add (standing), or not a number
+    if (!leaning && !centred && !mounted) return;  // nothing to add (standing), or not a number
     neckfx::Vec shift;
     if (leaning) {
         neckfx::Vec right, forward = c.pose.forward.vec(), up = c.pose.up.vec();
@@ -1009,18 +1038,37 @@ void giveViewBack(ULONGLONG now) {
     if (view && !pMemRead(view + kViewMode, &mode, 4)) view = nullptr;
     if (view && mode != kThird && now < g_viewBackBy) return requestView(view, kThird);
     if (view) requestView(view, g_viewWas);
+    // (his report, Dec 23, 12:28 AM: "I'm stuck on first person", with the in-car view off and the drift camera
+    // unticked. Said in the log from now on, and to the mod, whose drift camera waits for this word before it covers
+    // the game's own camera again: under a script camera the game's view may not change at all)
+    if (view && mode != kThird) log("the game stayed in first person (view %d) for 3 s after the in-car view was given "
+                                    "back: left as it is", static_cast<int>(mode));
+    if (pEmit) pEmit("viceshift:view", view && mode != kThird ? "{\"ok\":true,\"first\":true,\"back\":true}"
+                                                                : "{\"ok\":true,\"first\":false,\"back\":true}");
     g_viewOurs = false, g_viewBackBy = 0;
 }
 
 void neckTick(Ent car, bool driving, ULONGLONG now) {
-    static ULONGLONG sentAt;
-    static bool saidFirst;
+    static ULONGLONG sentAt, leftFrom;
+    static bool saidFirst, fought;
+    static int left;
     const bool want = driving && g_neckWant.load(std::memory_order_relaxed) &&
                       now - g_neckAt.load(std::memory_order_relaxed) < 1000;
     if (!want) {
         g_neckCar.store(nullptr, std::memory_order_release);
-        sentAt = 0, saidFirst = false;
+        sentAt = 0, saidFirst = false, left = 0, fought = false;
         return giveViewBack(now);
+    }
+    // Something else that switches the view (his log, Dec 23, 12:23 AM: the game went in and out of first person 348
+    // times in 47 s with this plugin asking for it all the while): after the fourth time in three seconds the in-car
+    // view stands back, until it is asked for anew (the next car, the menu's switch).
+    if (fought) {
+        g_neckCar.store(nullptr, std::memory_order_release);
+        giveViewBack(now);
+        if (sentAt && now - sentAt < 200) return;
+        sentAt = now;
+        if (pEmit) pEmit("viceshift:view", "{\"ok\":false,\"why\":\"something else keeps switching the view\"}");
+        return;
     }
     const char* why = hookNeck();
     uint8_t* view = why ? nullptr : viewState();
@@ -1041,8 +1089,16 @@ void neckTick(Ent car, bool driving, ULONGLONG now) {
     }
     g_neckCar.store(body, std::memory_order_release);
     const bool first = mode == kFirstPerson;
-    if (first != saidFirst && first) log("the in-car view: the game is in first person");
+    if (first != saidFirst && first && !left) log("the in-car view: the game is in first person");
     const bool changed = first != saidFirst;
+    if (changed && !first && !why) {
+        if (now - leftFrom > 3000) leftFrom = now, left = 0;
+        if (++left >= 4) {
+            fought = true;
+            log("the in-car view stands back: the game left first person %d times in %u ms with this plugin asking for "
+                "it, so something else switches the view", left, static_cast<unsigned>(now - leftFrom));
+        }
+    }
     saidFirst = first;
     if (!changed && sentAt && now - sentAt < 200) return;
     sentAt = now;
@@ -1056,7 +1112,7 @@ void neckTick(Ent car, bool driving, ULONGLONG now) {
 
 void sayHello() {
     char json[128];
-    snprintf(json, sizeof(json), "{\"version\":%d,\"build\":\"%s\",\"hooked\":%s,\"native\":true,\"inside\":true,\"gate\":true}", kProtocol,
+    snprintf(json, sizeof(json), "{\"version\":%d,\"build\":\"%s\",\"hooked\":%s,\"native\":true,\"inside\":true,\"gate\":true,\"back\":true}", kProtocol,
              MG_VERSION_STR, g_hooked.load() ? "true" : "false");
     if (pEmit) pEmit("viceshift:plugin", json);
 }
@@ -1092,7 +1148,10 @@ void onNeck(const char*, const char* json, void*) {
     option(g_neckSteer, "steer", 0, 0.f, 2.f), option(g_neckFar, "far", 20, 10.f, 40.f);
     option(g_optLean, "lean", 1, 0.f, 2.f), option(g_optTilt, "tilt", 1, 0.f, 2.f);
     option(g_optPush, "push", 1, 0.f, 2.f), option(g_optBumps, "bumps", 1, 0.f, 2.f);
-    option(g_optUp, "up", 0, -0.15f, 0.15f), option(g_optFwd, "fwd", 0, -0.2f, 0.3f);
+    option(g_optUp, "up", 0, -1.f, 1.f), option(g_optFwd, "fwd", 0, -1.5f, 1.5f);
+    option(g_optSlidePace, "sspeed", 1, 0.1f, 8.f), option(g_optSteerPace, "stspeed", 1, 0.1f, 8.f);
+    option(g_optRoadPace, "tspeed", 1, 0.1f, 8.f), option(g_optSlideFrom, "from", 1, 0.f, 2.f);
+    g_optView.store(std::clamp(static_cast<int>(field(json, "view", 0)), 0, 2), std::memory_order_relaxed);
     g_neckAt.store(GetTickCount64(), std::memory_order_relaxed);
 }
 void onShown(const char*, const char* json, void*) {
