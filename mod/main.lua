@@ -91,6 +91,15 @@ local DEFAULTS = {
   buzz_strength = 3.0,       -- how strong ("Shift rumble" in the menu): 3 is the whole of buzz_peak
   buzz_peak = 180,           -- config only: the game's rumble number at full strength (180 is the pad's strong side)
   drift_cam = false,         -- the drift chase camera
+  cam_inside = false,        -- the in-car view: the game's own first person while driving, with the driver's head
+                             -- leaning and looking into the slide as Assetto Corsa's NeckFX does (the plugin's work).
+                             -- The drift camera stands aside for it. NeckFX's options, with its names and defaults:
+  neck_slide = true,         -- "Slide following": the head turns to where the car slides
+  neck_slide_amount = 0.5,
+  neck_track = true,         -- "Track following": it turns into the bend the car is on
+  neck_track_amount = 0.7,
+  neck_track_distance = 20,  -- metres ahead
+  neck_steering = 0.7,       -- "Steering following", with track following off (as in NeckFX)
   put_gun_away = true,       -- config only: with the drift camera on, a weapon left out while driving is put away
   cam_swing = 0.9,           -- how far the camera follows the slide instead of the car's nose (0 to 1)
   cam_lag = 5.0,             -- how quickly it swings round: lower is lazier
@@ -126,6 +135,7 @@ local RANGES = {
   low_gear_torque = {1, 2.5}, cam_swing = {0, 1}, cam_lag = {1, 12}, cam_distance = {2.5, 12},
   cam_height = {0.5, 4}, cam_fov = {40, 100}, clutch_kick = {0, 3}, launch_boost = {1, 3},
   left_foot_brake = {0, 8}, brake_strength = {0.5, 2},
+  neck_slide_amount = {0.1, 1}, neck_track_amount = {0.3, 1}, neck_track_distance = {10, 40}, neck_steering = {0, 2},
   buzz_strength = {0.25, 3}, buzz_peak = {1, 255},
   hud_x = {0, 0.95}, hud_y = {0, 0.95}, hud_scale = {0.5, 2}, hud_style = {1, 6},
 }
@@ -141,6 +151,8 @@ local MENU_KEYS = {
   cam_swing = true, cam_lag = true, cam_distance = true, cam_height = true, cam_fov = true,
   race = true, clutch = true, clutch_kick = true, limiter_buzz = true, drift_score = true, buzz_strength = true,
   spawn_fix = true, brake_strength = true, hud_style = true, native_gears = true, car_gears = true,
+  cam_inside = true, neck_slide = true, neck_slide_amount = true, neck_track = true, neck_track_amount = true,
+  neck_track_distance = true, neck_steering = true,
 }
 
 -- SDL_GamepadButton numbers, for the plugin (which buttons to keep from the game), and winuser.h's VK_GAMEPAD_*
@@ -1487,6 +1499,60 @@ local function camAllowed(now)
   return true
 end
 
+-- The in-car view (cam_inside). His ask, Dec 22: Assetto Corsa's NeckFX, "an inside drift camera where it swings left
+-- and right", with "similar options as neck FX in its own sub category". All of the movement is the plugin's: it puts
+-- the game in first person and moves the game's own camera on every frame drawn, so there is no script camera here and
+-- nothing to blend. This side says when it is wanted, whether the head may turn, and the menu's options
+-- ("viceshift:neck", five times a second: the plugin gives the view back when it hears nothing for a second), and
+-- keeps the drift camera out of its way. The plugin answers "viceshift:view": can it, and is the game in first person.
+-- When it can't (another game build, another mod on that camera), or the game stays in third person for WAIT ms, the
+-- drift camera is back as if the switch were off, and the player is told why, once.
+HAND.IN = {WAIT = 4000}  -- want: asked for on this tick; since: asked of the plugin from then on (nil: not asked)
+function HAND.insideTick(now)
+  local I = HAND.IN
+  if not I.want then
+    if I.since then
+      I.since = nil
+      vh.emit("viceshift:neck", {["in"] = 0, look = 0})
+    end
+    return
+  end
+  if not I.since then I.since, I.sentAt, I.goodAt, I.ok, I.first, I.why = now, nil, nil, nil, nil, nil end
+  -- the head doesn't turn with the phone out, or while the player aims (the game may call a weapon merely held at the
+  -- wheel "aimed": with a pad, it is aimed only with L1 or R1 held, and L1 may be the clutch)
+  local look = 1
+  if HAS.phone and vh.phone.is_open() then
+    look = 0
+  else
+    local pad = HAS.pad and vh.pad() or nil
+    if not pad or pad.rb == true or (pad.lb == true and not (cfg.clutch and cfg.pad_clutch == "lb")) then
+      local player = try("PLAYER::GET_PLAYER_INDEX")
+      if player and try("PLAYER::IS_PLAYER_FREE_AIMING", player) == true then look = 0 end
+    end
+  end
+  if look ~= I.look or not I.sentAt or now - I.sentAt >= 200 then
+    I.look, I.sentAt = look, now
+    vh.emit("viceshift:neck", {["in"] = 1, look = look, slide = cfg.neck_slide and cfg.neck_slide_amount or 0,
+      track = cfg.neck_track and cfg.neck_track_amount or 0, steer = cfg.neck_track and 0 or cfg.neck_steering,
+      far = cfg.neck_track_distance})
+  end
+  if I.ok and I.first then
+    I.goodAt, I.told = now, nil
+  elseif not I.told and now - (I.goodAt or I.since) >= I.WAIT then
+    I.told = I.why or (I.ok and "the game stays in third person") or
+      (not S.plugin and "ViceShift.asi is missing") or
+      (S.pluginInfo and S.pluginInfo.inside ~= true and "this ViceShift.asi is older than the script: update it") or
+      "ViceShift.asi doesn't answer"
+    vh.log(TAG .. ": the in-car view isn't there: " .. I.told)
+    vh.notify(TAG .. ": no in-car view: " .. I.told)
+  end
+end
+-- Is the view the in-car one now (or about to be), so that the drift camera keeps out of the way?
+function HAND.inside(now)
+  local I = HAND.IN
+  return I.want and I.since ~= nil and I.ok == true and (I.first or now - (I.goodAt or I.since) < I.WAIT)
+end
+
 local function camTick(car, pos, fv, dt, pad, now)
   if not (cfg.drift_cam and not cfg.race and S.camOk and pos and fv) then  -- race mode keeps the game's camera
     if S.cam or S.prop then camOff() end
@@ -2272,6 +2338,14 @@ HAND.TIPS = {
   {"Braking >", "Brakes, engine braking, handbrake"},
   {"Drift camera settings >", "How the drift camera sits and swings"},
   {"Drift camera", "A chase camera that swings out in a slide"},
+  {"In-car view >", "First person that swings with a slide, like NeckFX"},
+  {"In-car view", "First person at the wheel. The drift camera waits"},
+  {"Slide following", "The head turns to where the car slides"},
+  {"Slide amount", "How far the head turns in a slide"},
+  {"Track following", "The head turns into the bend you are on"},
+  {"Track amount", "How far the head turns into a bend"},
+  {"Track distance", "How many metres ahead it looks"},
+  {"Steering following", "How far the head turns with the front wheels"},
   {"Shift rumble", "The pad buzzes when it is time to shift. 0 is off"},
   {"Gear panel", "The look of the gear display. 0 hides it"},
   {"Drift score", "Points for long, fast slides"},
@@ -3898,6 +3972,7 @@ local function tick(now, dt)
     if paused then release(S.car, now, true) end  -- the pause menu gets Circle and Square back
   end
   if paused then return end
+  HAND.IN.want = false  -- (said again below, driving)
   hello(now)
   if not cfg.mod_on then
     -- the menu's top switch: everything off, the game as it comes (the menu still opens, to turn it on again)
@@ -4017,9 +4092,14 @@ local function tick(now, dt)
   local pad = HAS.pad and vh.pad() or nil
   standAside(now, car, speed, pad)
   gradeTick(pos, dt)
+  HAND.IN.want = cfg.cam_inside and S.ready and S.camOk and not S.twoWheels and not S.aside
   if S.faded or S.aside then
     if S.cam or S.prop then camOff() end
+  elseif HAND.inside(now) then
+    if S.cam or S.prop or S.ring then camOff() end
+    S.insideWas = true
   else
+    if S.insideWas then S.insideWas, S.camWait, S.yielded = nil, nil, false end  -- the drift camera: straight back
     rideTick()
     HAND.gun(me, now, pad)
     -- >>> dev
@@ -4075,7 +4155,7 @@ end
 local STEPS = {
   gears = 1, bike_gears = 1, spacing = 0.05, top_speed_scale = 0.05, low_gear_torque = 0.1, shift_time = 0.02,
   engine_braking = 0.25, cam_swing = 0.05, cam_lag = 0.5, cam_distance = 0.25, cam_height = 0.1, cam_fov = 1,
-  hud_scale = 0.05, hud_x = 0.01, hud_y = 0.01, clutch_kick = 0.1, brake_strength = 0.1,
+  neck_track_distance = 5, hud_scale = 0.05, hud_x = 0.01, hud_y = 0.01, clutch_kick = 0.1, brake_strength = 0.1,
 }
 local DIM, GOOD, WARN, BAD = 0xE8BFD4FF, 0x7DF5B0FF, 0xFFB000FF, 0xFF6B5BFF
 local claimClutch  -- (below, with the keys) says the clutch's button and key are this mod's while the clutch is on
@@ -4109,6 +4189,14 @@ local function checkbox(key, label)
   return keep(key, vh.ui.checkbox(label, cfg[key]))
 end
 
+-- The same for a share, shown in percent, as NeckFX shows its own.
+function HAND.percent(key, label)
+  local r = RANGES[key]
+  local shown = clamp(math.floor(cfg[key] * 20 + 0.5) * 5, math.floor(r[1] * 100 + 0.5), math.floor(r[2] * 100 + 0.5))
+  local got = vh.ui.slider(label, shown, math.floor(r[1] * 100 + 0.5), math.floor(r[2] * 100 + 0.5), 5)
+  if math.abs(got - shown) >= 1 then keep(key, math.floor(got + 0.5) / 100) end
+end
+
 -- One line: the worst thing wrong, else that all works.
 local function statusLine()
   if S.plugin == nil then return {"Waiting for ViceShift.asi...", DIM} end
@@ -4127,8 +4215,8 @@ end
 -- into", "gearing, braking, just break the menu into more sub menus to keep it less dense". The main page has the
 -- switches and a button for each page; a page has its settings and Back. Escape, Backspace or the pad's Circle on a
 -- page go back to the main page as well (on the main page they close the menu).
-HAND.PAGES = {gearing = "GEARING", braking = "BRAKING", camera = "DRIFT CAMERA"}
-HAND.PAGE_ROWS = {main = 17, gearing = 12, braking = 4, camera = 6, dev = 20}  -- about what each has under its top row
+HAND.PAGES = {gearing = "GEARING", braking = "BRAKING", camera = "DRIFT CAMERA", inside = "IN-CAR VIEW"}
+HAND.PAGE_ROWS = {main = 18, gearing = 12, braking = 4, camera = 6, inside = 8, dev = 20}  -- about what's under the top
 function HAND.menuGo(page)
   S.page, S.menuTop = page, true  -- (the cursor on the page's top row: menuTop, in menu)
 end
@@ -4155,6 +4243,18 @@ function HAND.menuPage(page)
     slider("brake_strength", "Brake strength")
     slider("engine_braking", "Engine braking")
     if not cfg.race then checkbox("handbrake_assist", "Handbrake drift assist") end
+  elseif page == "inside" then
+    checkbox("cam_inside", "In-car view")
+    if cfg.cam_inside and HAND.IN.told then vh.ui.label("Not working: ViceHook.log says why", WARN) end
+    checkbox("neck_slide", "Slide following")
+    if cfg.neck_slide then HAND.percent("neck_slide_amount", "Slide amount %") end
+    checkbox("neck_track", "Track following")
+    if cfg.neck_track then
+      HAND.percent("neck_track_amount", "Track amount %")
+      slider("neck_track_distance", "Track distance")
+    else
+      HAND.percent("neck_steering", "Steering following")
+    end
   else
     slider("cam_swing", "Swing")
     slider("cam_lag", "Swing speed")
@@ -4239,6 +4339,7 @@ local function menu()
       end
       if cfg.drift_cam and vh.ui.button("Drift camera settings >") then HAND.menuGo("camera") end
     end
+    if vh.ui.button("In-car view >") then HAND.menuGo("inside") end
     vh.ui.separator()
     -- the pad's rumble on one row: how strong, 0 = off
     local buzz = cfg.limiter_buzz and clamp(math.floor(cfg.buzz_strength / 0.25 + 0.5) * 0.25, 0.25, 3) or 0
@@ -4580,6 +4681,7 @@ vh.on_frame(function()
   -- <<< dev
   local ok, err = pcall(padMenu, now)
   if ok then ok, err = pcall(tick, now, dt) end
+  if ok then ok, err = pcall(HAND.insideTick, now) end
   if ok and S.paused then HAND.menuShut() end
   -- >>> dev
   HAND.lap("the rest of driving")
@@ -4680,6 +4782,12 @@ vh.on("viceshift:plugin", function(_, v)
   end
 end)
 vh.on("viceshift:cap_refused", function() S.capRefused = true end)
+vh.on("viceshift:view", function(_, v)
+  local I = HAND.IN
+  if type(v) ~= "table" or not I.since then return end
+  I.ok, I.first = v.ok == true, v.ok == true and v.first == true
+  I.why = not I.ok and tostring(v.why or "?") or nil
+end)
 vh.on("viceshift:gearbox", function(_, v)
   if type(v) ~= "table" then return end
   local N = HAND.NATIVE

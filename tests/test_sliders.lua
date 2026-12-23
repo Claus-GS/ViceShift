@@ -8,7 +8,8 @@
 -- in it, a step up for the slider under the cursor.
 local H = dofile("tests/support/sim.lua")
 
--- {the row's label, lowest, highest, step, the setting}; page: the main page's button that opens the row's page
+-- {the row's label, lowest, highest, step, the setting}; page: the main page's button that opens the row's page;
+-- with: settings the page needs to show the row; share: shown in percent, kept as a share of 1
 local PAGES = {
   {rows = {
     {"Shift rumble", 0, 3, 0.25},
@@ -33,12 +34,21 @@ local PAGES = {
     {"Height", 0.5, 4, 0.1, key = "cam_height"},
     {"Field of view", 40, 100, 1, key = "cam_fov"},
   }},
+  {page = "In-car view >", rows = {
+    {"Slide amount %", 10, 100, 5, key = "neck_slide_amount", share = true},
+    {"Track amount %", 30, 100, 5, key = "neck_track_amount", share = true},
+    {"Track distance", 10, 40, 5, key = "neck_track_distance"},
+  }},
+  {page = "In-car view >", with = {neck_track = false, neck_slide = false}, rows = {
+    {"Steering following", 0, 200, 5, key = "neck_steering", share = true},
+  }},
 }
 
 -- a fresh game with the menu open (one game at a time on the rig), every slider's row showing
-local function world(store)
+local function world(p, store)
   fake.reset()
-  local w = H.sim({config = H.with({drift_cam = true, clutch = true}), store = store or "{}"})
+  local config = H.with(p.with or {}, H.with({drift_cam = true, clutch = true}))
+  local w = H.sim({config = config, store = store or "{}"})
   fake.enter(w.car)
   w.step(6, 1)
   fake.press("F12")
@@ -78,7 +88,8 @@ local function near(a, b) return math.abs(a - b) < 0.0051 end
 local function steps(r) return math.floor((r[3] - r[2]) / r[4] + 0.5) end
 -- the setting as the store has it
 local function kept(w, r)
-  return tonumber(w.store():match('"' .. r.key .. '":([%-%d%.eE]+)'))
+  local v = tonumber(w.store():match('"' .. r.key .. '":([%-%d%.eE]+)'))
+  return v and r.share and v * 100 or v
 end
 
 -- N + 2 presses one way: each moves the slider a step till its end, where it stays. Says how many moved it.
@@ -107,8 +118,8 @@ local function run(w, r, dir, how)
 end
 
 test("this file lists every slider the menu's pages show", function()
-  local w = world()
   for _, p in ipairs(PAGES) do
+    local w = world(p)
     page(w, p)
     local found = 0
     for _, d in ipairs(w.texts()) do
@@ -135,7 +146,7 @@ for _, how in ipairs({"pad", "keys"}) do
     function()
     for _, p in ipairs(PAGES) do
       for _, r in ipairs(p.rows) do
-        local w = world()
+        local w = world(p)
         page(w, p)
         onto(w, r)
         run(w, r, "left", how)
@@ -162,7 +173,7 @@ test("saved at its lowest, its highest or any whole number, a slider shows that 
   "and steps down and up from it", function()
   for _, p in ipairs(PAGES) do
     for _, r in ipairs(p.rows) do
-      local w = world()
+      local w = world(p)
       page(w, p)
       onto(w, r)
       for _ = 1, steps(r) + 2 do press(w, "left", "pad") end
@@ -177,7 +188,7 @@ test("saved at its lowest, its highest or any whole number, a slider shows that 
       for _, s in ipairs(saved) do
         for n, text in ipairs(stores(s.text)) do
           local what = string.format("%s saved at %.4g (store %d)", r[1], s.v, n)
-          local w2 = world(text)
+          local w2 = world(p, text)
           page(w2, p)
           onto(w2, r)
           ok(near(shown(w2, r), s.v), what .. ": loaded again it shows " .. shown(w2, r))
@@ -208,7 +219,7 @@ test("closing the menu with the pad's combo leaves the slider under the cursor a
   for _, p in ipairs(PAGES) do
     for _, r in ipairs(p.rows) do
       for _, o in ipairs(ORDERS) do
-        local w = world()
+        local w = world(p)
         page(w, p)
         onto(w, r)
         press(w, "left", "pad")
@@ -237,7 +248,7 @@ test("a press of the combo's arrow alone still moves a slider, however long it i
   "whole combo doesn't close the menu", function()
   local p = PAGES[2]
   local r = p.rows[2]  -- Gear spread
-  local w = world()
+  local w = world(p)
   page(w, p)
   onto(w, r)
   fake.mouse_state = {x = 0.9, y = 0.9}

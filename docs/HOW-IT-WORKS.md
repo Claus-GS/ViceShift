@@ -478,8 +478,10 @@ for GTA VI yet.
 | `viceshift:state` | Lua, on every change and at least every 200 ms | `{"cap": m/s or 0, "hide": SDL button bits, "gear": the gear to hold in the game's own gearbox or 0, "native": 1 to have that gearbox read}` |
 | `viceshift:gearbox` | plugin, ten times a second while `native` is 1 | `{"ok": true, "count": forward gears, "gear": the one engaged, "rpm": 0..1}` or `{"ok": false, "why": "..."}` |
 | `viceshift:hello` | Lua, every 2 s until answered (30 s) | `{}` |
-| `viceshift:plugin` | plugin, at start, when hooked, and on hello | `{"version": 2, "build": "1.5.0", "hooked": bool}` |
+| `viceshift:plugin` | plugin, at start, when hooked, and on hello | `{"version": 2, "build": "1.5.0", "hooked": bool, "native": true, "inside": true}` |
 | `viceshift:cap_refused` | plugin | `{}` |
+| `viceshift:neck` | Lua, five times a second while the in-car view is wanted, once more when it isn't | `{"in": 1 or 0, "look": 0 while the player aims or has the phone out, "slide", "track", "steer": how much the head follows each, 0 = off, "far": metres ahead}` |
+| `viceshift:view` | plugin, five times a second meanwhile | `{"ok": true, "first": is the game in first person}` or `{"ok": false, "why": "..."}` |
 
 The plugin applies the cap to the player's car while the player drives it and the last state is under 1 s old, and
 resets it otherwise. Hidden buttons come back 0.4 s after the last state. So when the Lua mod stops (an error, a
@@ -642,6 +644,38 @@ that can't say and not stand aside for cutscenes until the next car.
 **Reloads.** When the mod's files change, ViceHook runs its unload function, where natives can be refused. A camera
 left behind is recorded with `vh.keep` and removed at the next start; the prop is tagged with `vh.entity_owner` and
 found with `vh.entities_owned`.
+
+## The in-car view
+
+Assetto Corsa's NeckFX for GTA VI (`cam_inside`), all of it in the plugin. There is no script camera, so nothing here
+blends, switches or cuts: the game's own first-person camera is moved on each frame, as the game finishes it.
+
+**First person.** GTA VI on PC doesn't let you pick it, but its view component takes a request (third person, first
+person or none), as ViceHook's newer `cameraViewModeSet` uses it. The plugin writes that request while the mod asks for
+the view and the player drives, and gives it back after: third person first, since the game's own "no request" never
+switches back, then what was there before.
+
+**The hook.** The last thing the game does with the first-person camera is one call. The 4 bytes that say where it goes
+are pointed at a small thunk, in one atomic write; the thunk keeps every register, hands the finished camera to the
+plugin and jumps on to the game's function. It goes in the first time the view is asked for, never before, and only if
+the build and the bytes are the ones known; a call another mod has taken is left to it.
+
+**The movement** (`plugin/neckfx.h`, `Head` in `ViceShift.cpp`). The car's speed, slide and push come from where the car
+is on each drawn frame and the game's own frame time, so they are exact and stand still while the game is paused. From
+them the head turns towards where the car goes once the slide is past a fifth of its amount, less so in the first two
+seconds of it, and leans by a few millimetres against the push. NeckFX looks along the track's racing line too; GTA VI
+has none, so the bend the car is on is carried on for the distance set. The front wheels' angle, for steering
+following, is taken from the way the front axle goes over the ground. The player's own look, aiming and the phone fade
+the head's look out in 0.15 s, and it comes back over 0.7 s.
+
+**How close it is.** With the same numbers in, our code and NeckFX's script give the same view to within 0.0001 degrees.
+From where the car is on each frame alone, a drift, a donut or a change of side stays within 0.2 degrees of NeckFX at
+60 frames a second, and 0.8 on frames as uneven as the game's; NeckFX itself differs by up to 0.9 between 30 and 144.
+Bends differ by up to 6 degrees as they begin (the racing line sees them coming), and steering following by up to 5
+(the tyres' slip isn't known).
+
+**When it can't.** The plugin says why, the drift camera carries on as if the switch were off, and the player is told
+once. The same after four seconds in which the game stayed in third person.
 
 ## Testing without the game
 

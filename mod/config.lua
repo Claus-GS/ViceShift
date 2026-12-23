@@ -97,6 +97,17 @@ return {
   cam_third = false,         -- an experiment: true adds a third camera so one swing can hand over to the next at
                              -- any moment without a jump. Untried in the game: leave it off unless asked
 
+  -- In-car view (also in the menu, on its own page): the game's own first person while you drive a car, with your
+  -- head leaning and looking into the slide as Assetto Corsa's NeckFX does. The drift camera waits meanwhile. The
+  -- options are NeckFX's, and so are their values here. Needs ViceShift.asi and game build 1.0.2.1
+  cam_inside = false,
+  neck_slide = true,         -- slide following: the head turns to where the car slides
+  neck_slide_amount = 0.5,   -- how far (0.1 to 1)
+  neck_track = true,         -- track following: it turns into the bend you are on
+  neck_track_amount = 0.7,   -- how far (0.3 to 1)
+  neck_track_distance = 20,  -- how many metres ahead it looks (10 to 40)
+  neck_steering = 0.7,       -- steering following: with the front wheels (0 to 2), when track following is off
+
   -- Keys and buttons (pad: b = Circle, x = Square, y = Triangle, a = Cross, lb = L1, rb = R1, ls = L3, rs = R3,
   -- up / down / left / right = the d-pad; "" for none)
   pad_up = "b",

@@ -2,9 +2,12 @@
 // a 5-byte jump (E9 rel32) to a stand-in for ViceHook's detour, as MinHook leaves it, and the test calls through it.
 // And its hook on the game's gearbox update: a stand-in game image with the three functions at the places they have
 // in game build 1.0.2.1, a stand-in gearbox, and stand-ins for ViceHook's hookInstall, memRead and the build's name.
+// And the in-car view: the same image with the call that finishes the game's first-person camera at its place, made
+// for real through the plugin's thunk, a car driven past it frame by frame, and a stand-in for the game's view.
 //   g++ -std=c++17 -I plugin/test plugin/test/hook_test.cpp -o build/hook_test && build/hook_test
-#include <cwchar>
+#include <cstddef>
 #include <cstdio>
+#include <cwchar>
 #include "../ViceShift.cpp"
 
 HMODULE g_testSdl;
@@ -48,6 +51,7 @@ static void state(const char* json) { onState("viceshift:state", json, nullptr);
 // ---- the game's own gearbox
 
 static uint8_t* g_image;          // the stand-in game image
+constexpr size_t kImageSize = 0x0B06D000;
 static uint8_t g_vehicle[0x100];  // a CVehicle: its ECS handle at +0x9C
 static uint8_t g_c10[0x200];      // its handling component: the gearbox at +0x10
 static uint8_t* const g_gb = g_c10 + 0x10;
@@ -88,6 +92,12 @@ static BOOL fakeMemRead(const void* at, void* out, size_t n) {
     memcpy(out, at, n);
     return TRUE;
 }
+static int g_writes;
+static BOOL fakeMemWrite(void* at, const void* from, size_t n) {
+    g_writes++;
+    memcpy(at, from, n);
+    return TRUE;
+}
 static void* fakeGameBase() { return g_image; }
 static uint32_t g_stamp = 1794606036u;
 static const char* g_buildName = "Xbox Series 1.0.2.1";
@@ -96,12 +106,15 @@ static int fakeBuildName(char* out, int cap) {
     snprintf(out, cap, "%s", g_buildName);
     return static_cast<int>(strlen(g_buildName));
 }
-static char g_json[256], g_logged[4096];
+static char g_json[256], g_viewJson[256], g_logged[4096];
+static int g_viewSaid;
 static BOOL fakeEmit(const char* name, const char* json) {
     if (strcmp(name, "viceshift:gearbox") == 0) snprintf(g_json, sizeof(g_json), "%s", json);
+    if (strcmp(name, "viceshift:view") == 0) snprintf(g_viewJson, sizeof(g_viewJson), "%s", json), g_viewSaid++;
     return TRUE;
 }
 static void fakeLog(const char* line) {
+    if (strlen(g_logged) > sizeof(g_logged) / 2) g_logged[0] = 0;
     const size_t n = strlen(g_logged);
     snprintf(g_logged + n, sizeof(g_logged) - n, "%s\n", line);
 }
@@ -122,7 +135,7 @@ static const char* tryGearboxHook() {  // as on a fresh load
 static bool has(const char* text, const char* part) { return text && strstr(text, part) != nullptr; }
 
 static void gearboxTests() {
-    g_image = static_cast<uint8_t*>(mmap(nullptr, 0x5200000, PROT_READ | PROT_WRITE | PROT_EXEC,
+    g_image = static_cast<uint8_t*>(mmap(nullptr, kImageSize, PROT_READ | PROT_WRITE | PROT_EXEC,
                                          MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0));
     if (g_image == MAP_FAILED) {
         CHECK(false, "memory for the stand-in game image");
@@ -256,6 +269,375 @@ static void gearboxTests() {
     CHECK(g_gearbox.load() == nullptr && g_removes == removes + 1 && g_hookId == 0, "unload: let go, the hook out");
 }
 
+// ---- the in-car view
+
+// The game's code round the call: go(regs, call) loads every register the call's target may read, with the camera in
+// rsi, and jumps to the call. The target (seenByGame) notes what it was given, and changes it all as a real one may.
+struct Regs {
+    uint64_t rax, rcx, rdx, r8, r9, r10, r11, rsi, rsp, back, flags;
+    alignas(16) uint8_t xmm[6][16];
+};
+extern "C" {
+Regs g_seen;       // what the game's function was called with
+uint64_t g_goRsp;  // the stack at the call
+void go(const Regs* regs, const void* call);
+void seenByGame();
+void goBack();
+}
+__asm__(R"(
+.text
+.globl go, seenByGame, goBack
+go:
+    pushq %rbx; pushq %rbp; pushq %r12; pushq %r13; pushq %r14; pushq %r15; subq $8, %rsp
+    movq %rsi, %rbx
+    movq %rdi, %rbp
+    movdqu 0x60(%rbp), %xmm0; movdqu 0x70(%rbp), %xmm1; movdqu 0x80(%rbp), %xmm2
+    movdqu 0x90(%rbp), %xmm3; movdqu 0xA0(%rbp), %xmm4; movdqu 0xB0(%rbp), %xmm5
+    movq 0x00(%rbp), %rax; movq 0x08(%rbp), %rcx; movq 0x10(%rbp), %rdx; movq 0x18(%rbp), %r8
+    movq 0x20(%rbp), %r9; movq 0x28(%rbp), %r10; movq 0x30(%rbp), %r11; movq 0x38(%rbp), %rsi
+    movq %rsp, g_goRsp(%rip)
+    stc
+    jmpq *%rbx
+goBack:
+    addq $8, %rsp; popq %r15; popq %r14; popq %r13; popq %r12; popq %rbp; popq %rbx
+    ret
+seenByGame:
+    movq %rax, 0x00+g_seen(%rip); movq %rcx, 0x08+g_seen(%rip); movq %rdx, 0x10+g_seen(%rip)
+    movq %r8, 0x18+g_seen(%rip); movq %r9, 0x20+g_seen(%rip); movq %r10, 0x28+g_seen(%rip)
+    movq %r11, 0x30+g_seen(%rip); movq %rsi, 0x38+g_seen(%rip); movq %rsp, 0x40+g_seen(%rip)
+    pushfq; popq %rax; movq %rax, 0x50+g_seen(%rip)
+    movq (%rsp), %rax; movq %rax, 0x48+g_seen(%rip)
+    movdqu %xmm0, 0x60+g_seen(%rip); movdqu %xmm1, 0x70+g_seen(%rip); movdqu %xmm2, 0x80+g_seen(%rip)
+    movdqu %xmm3, 0x90+g_seen(%rip); movdqu %xmm4, 0xA0+g_seen(%rip); movdqu %xmm5, 0xB0+g_seen(%rip)
+    xorl %ecx, %ecx; xorl %edx, %edx; pxor %xmm0, %xmm0
+    ret
+)");
+static_assert(offsetof(Regs, xmm) == 0x60 && offsetof(Regs, back) == 0x48 && offsetof(Regs, flags) == 0x50, "as the code has it");
+
+static void farJump(uint8_t* at, void* to) {  // jmp [rip+0]: no register changed
+    at[0] = 0xFF, at[1] = 0x25, memset(at + 2, 0, 4);
+    memcpy(at + 6, &to, 8);
+}
+
+static uint8_t g_cam[0x1C00];   // the game's first-person camera
+static uint8_t g_view[0x100];   // the component that holds the view
+static bool g_noView, g_viewStuck;
+static void* fakeViewState() { return g_noView ? nullptr : g_view; }
+static int32_t viewMode() { return i32(g_view, kViewMode); }
+static int32_t viewRequest() { return i32(g_view, kViewRequest); }
+static void gameView() {  // the game's own frame: a request is taken up, "no request" changes nothing
+    if (!g_viewStuck && viewRequest() >= 0) setI32(g_view, kViewMode, viewRequest());
+}
+template <class T> static void put(uintptr_t rva, T v) { memcpy(g_image + rva, &v, sizeof(v)); }
+
+// A car driven on a flat road: heading, place (kept as the game keeps it) and speed.
+struct Drive {
+    double x = 5, y = 5, z = 20, head = 0;
+    uint32_t ms = 500000;
+    // one frame: V m/s, sliding SLIDE degrees (+ = to the right of the nose), turning TURN degrees a second (+ = right)
+    void frame(double v, double slide, double turn, double dt = 1 / 60.0) {
+        head += turn * dt / 57.29577951;
+        const double way = head + slide / 57.29577951;
+        x += v * std::sin(way) * dt, y += v * std::cos(way) * dt;
+        carry += dt * 1000;
+        const auto whole = uint32_t(carry);
+        carry -= whole, ms += whole;
+        put(kGameMs, ms), put(kGameStep, float(dt));
+        place(g_vehicle + 0x40, 0, 0);
+        camera();
+    }
+    void camera() { place(g_cam + 0x20, 0.4, 1.1); }  // the game works its camera out: the seat's view
+    double carry = 0;
+
+private:
+    void place(uint8_t* out, double side, double up) const {
+        Pose p{};
+        const float s = float(std::sin(head)), c = float(std::cos(head));
+        p.right = {c, -s, 0, 0}, p.forward = {s, c, 0, 0}, p.up = {0, 0, 1, 0};
+        const double px = x + side * c, py = y - side * s;
+        const int sx = int(std::floor(px / 32)), sy = int(std::floor(py / 32));
+        p.at = {float(px - 32.0 * sx), float(py - 32.0 * sy), float(z + up), int16_t(sx), int16_t(sy)};
+        memcpy(out, &p, sizeof(p));
+    }
+};
+static Pose camPose() {
+    Pose p;
+    memcpy(&p, g_cam + 0x20, sizeof(p));
+    return p;
+}
+static Pose carPose() {
+    Pose p;
+    memcpy(&p, g_vehicle + 0x40, sizeof(p));
+    return p;
+}
+static float turned() {  // how far the view looks to the right of the car's nose, degrees
+    const Pose a = camPose(), b = carPose();
+    return 57.29578f * std::atan2(neckfx::dot(a.forward.vec(), b.right.vec()), neckfx::dot(a.forward.vec(), b.forward.vec()));
+}
+static Regs g_regs;
+static void finalize() {  // the game's frame: its camera finished through the call
+    memset(&g_seen, 0, sizeof(g_seen));
+    go(&g_regs, g_image + kFinalizeCall);
+}
+static bool passedOn() {
+    return memcmp(&g_seen, &g_regs, offsetof(Regs, rsp)) == 0 && memcmp(g_seen.xmm, g_regs.xmm, sizeof(g_regs.xmm)) == 0 &&
+           g_seen.rsp == g_goRsp - 8 && g_seen.back == reinterpret_cast<uint64_t>(g_image + kFinalizeCall + 5) &&
+           (g_seen.flags & 1);
+}
+static const char* tryNeckHook() { return g_neckWhy = nullptr, hookNeck(); }
+static void neck(const char* json) { onNeck("viceshift:neck", json, nullptr); }
+static bool same(const Pose& a, const Pose& b) { return memcmp(&a, &b, sizeof(Pose)) == 0; }
+
+static void inCarTests() {
+    if (g_image == MAP_FAILED) return;
+    const Ent car{77, 0};
+    uint8_t* const call = g_image + kFinalizeCall;
+    memcpy(call, kFinalizeCallBytes, 5);
+    farJump(call + 5, reinterpret_cast<void*>(&goBack));
+    farJump(g_image + kFinalize, reinterpret_cast<void*>(&seenByGame));
+    absJump(g_image + kViewState, reinterpret_cast<void*>(&fakeViewState));
+    const auto pointer = [](uint8_t* at, uintptr_t rva) {
+        const auto p = reinterpret_cast<uint64_t>(g_image + rva);
+        memcpy(at, &p, 8);
+    };
+    pointer(g_cam, kFirstPersonVtable), pointer(g_cam + kLookHelper, kLookVtable), pointer(g_view, kViewStateVtable);
+    setI32(g_view, kViewMode, kThird), setI32(g_view, kViewRequest, kNoRequest);
+    for (size_t i = 0; i < sizeof(g_regs); i++) reinterpret_cast<uint8_t*>(&g_regs)[i] = uint8_t(i * 37 + 11);
+    g_regs.rsi = reinterpret_cast<uint64_t>(g_cam);
+    pMemWrite = fakeMemWrite;
+    uint8_t clean[16], now[16];
+    memcpy(clean, call - 1, 16);
+    const auto untouched = [&] { return memcpy(now, call - 1, 16), memcmp(clean, now, 16) == 0; };
+    Drive d;
+    d.frame(0, 0, 0);
+    finalize();
+    CHECK(passedOn(), "(the stand-in call works on its own)");
+
+    // nothing happens until the mod asks
+    const auto tick = [&](bool driving = true) { g_testNow += 16, neckTick(car, driving, g_testNow), gameView(); };
+    g_writes = g_viewSaid = 0;
+    for (int i = 0; i < 40; i++) tick();
+    CHECK(untouched() && !g_writes && !g_viewSaid && !g_neckIn, "not asked for: the game's code and view untouched, nothing said");
+
+    // what keeps the hook out
+    g_stamp = 123, g_buildName = "Xbox Series 1.0.3.0";
+    neck("{\"in\":1,\"look\":1}");
+    g_neckWhy = nullptr;
+    tick();
+    CHECK(untouched() && !g_writes && has(g_viewJson, "\"ok\":false") && has(g_viewJson, "isn't 1.0.2.1"),
+          "another game build: nothing changed, and the mod is told why");
+    CHECK(!strchr(g_viewJson, '\\') && strlen(g_viewJson) < 159, "the reason fits, as plain text inside the JSON");
+    g_stamp = 1794606036u, g_buildName = "";
+    const int32_t theirs = 0x1234;
+    memcpy(call + 1, &theirs, 4);
+    CHECK(has(tryNeckHook(), "another mod") && memcmp(call + 1, &theirs, 4) == 0, "another mod has the call: left to it");
+    call[0] = 0x90;
+    CHECK(has(tryNeckHook(), "isn't where"), "other code there: not hooked");
+    memcpy(call, kFinalizeCallBytes, 5);
+    g_image[kViewState] = 0xCC;
+    CHECK(has(tryNeckHook(), "a function") && untouched(), "no function where one is called: not hooked");
+    absJump(g_image + kViewState, reinterpret_cast<void*>(&fakeViewState));
+    pMemWrite = nullptr;
+    CHECK(has(tryNeckHook(), "too old") && untouched(), "a ViceHook without memWrite: not hooked");
+    pMemWrite = fakeMemWrite;
+    CHECK(hookNeck() != nullptr, "asked once a load: the answer stays");
+
+    // asked for: hooked, first person asked for, and the mod is told when it's there
+    g_neckWhy = nullptr, g_viewJson[0] = 0, g_testNow += 200;
+    neck("{\"in\":1,\"look\":1}");
+    tick();
+    CHECK(g_neckIn && call[0] == 0xE8 && !untouched(), "hooked: still a call");
+    memcpy(now, call - 1, 16);
+    CHECK(memcmp(now, clean, 2) == 0 && memcmp(now + 6, clean + 6, 10) == 0, "only the 4 bytes of where it goes changed");
+    CHECK(viewRequest() == kFirstPerson && has(g_viewJson, "\"ok\":true,\"first\":false"), "first person asked for");
+    tick();
+    CHECK(viewMode() == kFirstPerson && has(g_viewJson, "\"first\":true"), "and the mod is told once it's there");
+    CHECK(g_neckCar.load() == g_vehicle, "the player's car is known");
+    g_writes = g_viewSaid = 0;
+    for (int i = 0; i < 60; i++) neck("{\"in\":1,\"look\":1}"), tick();
+    CHECK(g_writes == 0 && g_viewSaid >= 4 && g_viewSaid <= 5, "a second on: nothing written again, told five times");
+
+    // the call through the thunk
+    finalize();
+    CHECK(passedOn(), "every register, the flags and the stack reach the game's function as they were");
+    const auto run = [&](double secs, double v, double slide, double turn, double dt = 1 / 60.0) {
+        for (double t = 0; t < secs; t += dt) d.frame(v, slide, turn, dt), finalize();
+    };
+    run(1, 0, 0, 0);
+    Pose before = camPose();
+    d.camera();
+    CHECK(same(before, camPose()), "standing still: the camera isn't written to at all");
+    run(3, 18, 0, 0);
+    CHECK(std::fabs(turned()) < 0.05f, "straight on: the view is straight on");
+    run(3, 14, -40, 40);
+    CHECK(turned() < -12 && turned() > -25, "sliding left: the head turns left, into the slide");
+    CHECK(passedOn(), "registers as they were with the lean put on too");
+    CHECK(sound(camPose()) && std::fabs(neckfx::dot(camPose().up.vec(), camPose().forward.vec())) < 1e-4f,
+          "the view's axes stay square");
+    Pose p = camPose();
+    const float left = turned();
+    d.camera();
+    const Pose seat = camPose();
+    const float moveX = p.at.x - seat.at.x + 32 * (p.at.sx - seat.at.sx), moveY = p.at.y - seat.at.y + 32 * (p.at.sy - seat.at.sy);
+    CHECK(std::hypot(moveX, moveY) > 0.0005f && std::hypot(moveX, moveY) < 0.03f, "the head moves by millimetres");
+    finalize();
+    CHECK(same(p, camPose()), "the same frame finished twice (or the game paused): the same view");
+    run(3, 14, 40, -40);
+    CHECK(turned() > 12 && std::fabs(turned() + left) < 2.5f, "sliding right: the head swings over to the right, as far");
+
+    // the player looks round, aims, or has the phone: the view is the game's
+    put(kGameMs, d.ms);
+    g_cam[kLookedAt + 4] = 1;
+    run(0.5, 14, 40, -40);
+    CHECK(std::fabs(turned()) < 0.4f, "the player looks round: the head's look is taken off");
+    g_cam[kLookedAt + 4] = 0;
+    memcpy(g_cam + kLookedAt, &d.ms, 4);
+    run(1.4, 14, 40, -40);
+    CHECK(std::fabs(turned()) < 0.4f, "and stays off a moment after");
+    run(1.5, 14, 40, -40);
+    CHECK(turned() > 12, "then it comes back");
+    neck("{\"in\":1,\"look\":0}");
+    run(0.5, 14, 40, -40);
+    CHECK(std::fabs(turned()) < 0.4f, "aiming or on the phone (the mod says so): no look");
+    neck("{\"in\":1,\"look\":1}");
+    run(1.5, 14, 40, -40);
+    CHECK(turned() > 12, "and back");
+
+    // the menu's options
+    neck("{\"in\":1,\"look\":1,\"slide\":0.8,\"track\":0.7,\"steer\":0,\"far\":20}");
+    run(4, 14, 40, -40);
+    const float wide = turned();
+    neck("{\"in\":1,\"look\":1,\"slide\":0.3,\"track\":0.7,\"steer\":0,\"far\":20}");
+    run(4, 14, 40, -40);
+    CHECK(wide > turned() + 8 && turned() > 5, "slide following amount: more looks further into the slide");
+    neck("{\"in\":1,\"look\":1,\"slide\":0,\"track\":0,\"steer\":0,\"far\":20}");
+    run(4, 14, 40, -40);
+    CHECK(std::fabs(turned()) < 0.4f, "all of it off: no look at all, only the body's lean");
+    const auto bend = [&](const char* json) { return neck(json), run(5, 18, 0, 25), turned(); };
+    const float near = bend("{\"in\":1,\"look\":1,\"slide\":0.5,\"track\":0.7,\"steer\":0,\"far\":10}");
+    const float far = bend("{\"in\":1,\"look\":1,\"slide\":0.5,\"track\":0.7,\"steer\":0,\"far\":40}");
+    CHECK(near > 2 && far > near * 2, "track following: into the bend, further with a longer distance");
+    const float steered = bend("{\"in\":1,\"look\":1,\"slide\":0.5,\"track\":0,\"steer\":1.4,\"far\":20}");
+    const float half = bend("{\"in\":1,\"look\":1,\"slide\":0.5,\"track\":0,\"steer\":0.7,\"far\":20}");
+    CHECK(half > 0.5f && std::fabs(steered - 2 * half) < 0.5f, "steering following, for when track following is off");
+    neck("{\"in\":1,\"look\":1,\"slide\":99,\"track\":-4,\"steer\":1e9,\"far\":0}");
+    CHECK(g_neckSlide.load() == 1.f && g_neckTrack.load() == 0.f && g_neckSteer.load() == 2.f && g_neckFar.load() == 10.f,
+          "options out of range are brought into it");
+    neck("{\"in\":1,\"look\":1}");
+    CHECK(g_neckSlide.load() == 0.5f && g_neckTrack.load() == 0.7f && g_neckSteer.load() == 0.f && g_neckFar.load() == 20.f,
+          "none given: NeckFX's own defaults");
+    run(4, 14, 40, -40);
+
+    // no jolts: put somewhere else, a break, a hitch, the square's edge
+    float most = 0, was = turned();
+    d.x += 3000, d.y -= 1700;
+    for (int i = 0; i < 60; i++) {
+        d.frame(14, 40, -40), finalize();
+        most = std::max(most, std::fabs(turned() - was)), was = turned();
+    }
+    CHECK(most < 2.5f && sound(camPose()), "the car put 3 km away: no jolt in the view");
+    d.ms += 5000;
+    run(1 / 60.0, 14, 40, -40);
+    CHECK(std::fabs(turned()) < 0.01f, "after a break (a shop, a loading screen) the head starts afresh");
+    run(3, 14, 40, -40);
+    CHECK(turned() > 12, "and follows again");
+    most = 0, was = turned();
+    for (int i = 0; i < 40; i++) {
+        d.frame(14, 40, -40, i == 20 ? 0.12 : 1 / 60.0), finalize();
+        most = std::max(most, std::fabs(turned() - was)), was = turned();
+    }
+    CHECK(most < 1.f, "a hitch of 0.12 s: no jolt");
+    int edges = 0;
+    float worst = 0;
+    for (int i = 0; i < 1200; i++) {
+        d.frame(14, 40, -40), finalize();
+        const Pose with = camPose();
+        d.camera();
+        const Pose bare = camPose();
+        edges += with.at.sx != bare.at.sx || with.at.sy != bare.at.sy;
+        worst = std::max(worst, std::hypot(with.at.x - bare.at.x + 32.f * (with.at.sx - bare.at.sx),
+                                           with.at.y - bare.at.y + 32.f * (with.at.sy - bare.at.sy)));
+    }
+    CHECK(worst < 0.03f, "the head never moves more than its few millimetres, over the edges of the game's squares too");
+    const Packed over = moved({31.995f, 0.004f, 1, 4, -2}, {0.01f, -0.01f, 0.5f});
+    CHECK(over.sx == 5 && std::fabs(over.x - 0.005f) < 1e-4f && over.sy == -3 && std::fabs(over.y - 31.994f) < 1e-4f && over.z == 1.5f,
+          "a move over a square's edge goes into the next square");
+
+    // not the camera, not a car: left alone
+    d.frame(14, 40, -40);
+    pointer(g_cam, kLookVtable);
+    before = camPose();
+    finalize();
+    CHECK(same(before, camPose()) && passedOn(), "another kind of camera: untouched");
+    pointer(g_cam, kFirstPersonVtable);
+    d.frame(14, 40, -40);
+    const float nan = NAN;
+    memcpy(g_vehicle + 0x44, &nan, 4);
+    before = camPose();
+    finalize();
+    CHECK(same(before, camPose()) && passedOn(), "a car that isn't one: untouched");
+    run(1, 14, 0, 0);
+
+    // left again: out of the car, switched off, the mod gone
+    tick(false);
+    CHECK(g_neckCar.load() == nullptr && viewRequest() == kThird, "out of the car: third person asked for");
+    d.frame(14, 40, -40);
+    before = camPose();
+    finalize();
+    CHECK(same(before, camPose()) && passedOn(), "and the camera is the game's own from the next frame");
+    tick(false);
+    CHECK(viewMode() == kThird && viewRequest() == kNoRequest && !g_viewOurs, "then the view's own no request is back");
+    CHECK(has(g_logged, "given back"), "with a line in the log");
+    g_writes = 0;
+    setI32(g_view, kViewRequest, kFirstPerson);  // some other mod's
+    tick(false);
+    CHECK(g_writes == 0 && viewRequest() == kFirstPerson, "someone else's request is left alone after that");
+    setI32(g_view, kViewRequest, kNoRequest), setI32(g_view, kViewMode, kThird);
+    neck("{\"in\":1,\"look\":1}");
+    tick(), tick();
+    CHECK(viewMode() == kFirstPerson, "in again");
+    g_testNow += 1001;
+    tick(), tick(), tick();
+    CHECK(viewMode() == kThird && viewRequest() == kNoRequest, "the mod silent for a second: given back");
+    neck("{\"in\":1,\"look\":1}");
+    tick(), tick();
+    neck("{\"in\":0,\"look\":0}");
+    tick(), tick();
+    CHECK(viewMode() == kThird && viewRequest() == kNoRequest, "switched off: given back at once");
+    g_viewStuck = true;
+    setI32(g_view, kViewMode, kFirstPerson);
+    neck("{\"in\":1,\"look\":1}");
+    tick();
+    neck("{\"in\":0,\"look\":0}");
+    for (int i = 0; i < 200; i++) tick();
+    CHECK(viewRequest() == kNoRequest && !g_viewOurs, "a view that won't go back isn't held on to for ever");
+    g_viewStuck = false;
+    setI32(g_view, kViewMode, kThird);
+    g_noView = true;
+    neck("{\"in\":1,\"look\":1}");
+    g_testNow += 300;
+    tick();
+    CHECK(has(g_viewJson, "\"ok\":false") && has(g_viewJson, "can't be found"), "no view to ask (loading): the mod is told");
+    g_noView = false;
+    g_testNow += 300;
+    neck("{\"in\":1,\"look\":1}");
+    tick(), tick();
+    CHECK(has(g_viewJson, "\"first\":true"), "and it works once it's there");
+
+    // a reload: everything as the game had it
+    onUnload();
+    gameView();
+    CHECK(untouched() && !g_neckIn && viewMode() == kThird && g_neckCar.load() == nullptr, "unload: the call as the game has it, third person");
+    finalize();
+    CHECK(passedOn(), "and it goes straight to the game's function");
+    CHECK(tryNeckHook() == nullptr, "hooked again after a reload");
+    const int32_t later = 0x4321;
+    memcpy(call + 1, &later, 4);  // another mod took it after us
+    unhookNeck();
+    CHECK(memcmp(call + 1, &later, 4) == 0, "someone else's call is left as it is");
+    (void)edges;
+}
+
 int main() {
     uint8_t* page = sdlNear(reinterpret_cast<void*>(&viceHookDetour));
     if (!page) return printf("FAIL no memory near the code\n"), 1;
@@ -339,6 +721,7 @@ int main() {
 
     CHECK(g_relay != nullptr, "one relay page, used again: no new page per hook");
     gearboxTests();
+    inCarTests();
     printf("%s: %d failed\n", g_failed ? "FAIL" : "PASS", g_failed);
     return g_failed ? 1 : 0;
 }

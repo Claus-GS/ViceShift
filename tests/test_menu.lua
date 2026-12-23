@@ -1,5 +1,5 @@
--- The F12 menu: a main page and a page each for the gears, the brakes and the drift camera. It fits on the screen,
--- opening it changes nothing, its changes are kept, and Reset goes back.
+-- The F12 menu: a main page and a page each for the gears, the brakes, the drift camera and the in-car view. It fits
+-- on the screen, opening it changes nothing, its changes are kept, and Reset goes back.
 local H = dofile("tests/support/sim.lua")
 
 local function open(w)
@@ -35,7 +35,8 @@ test("a short main page in one column that fits a 16:9 screen; the gears, the br
   ok(not w.has("Limiter on"), "no line for a plugin that is fine")
   ok(w.label("banshee: 64, 108, 147, 182, 215, 247 km/h"), "this car's line: each gear's top speed")
   for _, l in ipairs({"Game's own gearbox", "Race mode (no drift torque)", "Gearing >", "Braking >", "Drift camera",
-    "Drift camera settings >", "Shift rumble", "Gear panel: Sunset", "Drift score", "Reset to config.lua",
+    "Drift camera settings >",
+    "In-car view >", "Shift rumble", "Gear panel: Sunset", "Drift score", "Reset to config.lua",
     "Close (F12)"}) do
     ok(w.label(l), "on the main page: " .. l)
   end
@@ -577,7 +578,8 @@ test("every row of every page has a short description at the page's foot, for th
   local n, seen = walk(w, "main page", 20)
   ok(n >= 13, "the main page's rows were all stood on: " .. n)
   ok(seen["Gearing >"] and seen["Close (F12)"], "from the top to Close")
-  for _, p in ipairs({{"Gearing >", 11}, {"Braking >", 4}, {"Drift camera settings >", 6}}) do
+  for _, p in ipairs({{"Gearing >", 11}, {"Braking >", 4}, {"Drift camera settings >", 6},
+    {"In-car view >", 7}}) do
     ok(w.click(p[1]), p[1])
     w.step(2, 1)
     n = walk(w, p[1], 16)

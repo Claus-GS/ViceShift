@@ -130,7 +130,7 @@ F12 opens it, or R1 and D-pad right held together for half a second on the pad (
 open, the d-pad and face buttons steer it and are kept from the game, so they don't open the phone or work the
 lights. What you change there is kept and survives updates. **Reset to config.lua** drops it again.
 
-It's a short main page and a page each for the gears, the brakes and the drift camera (a button opens each; **Back**,
+It's a short main page and a page each for the gears, the brakes and the two cameras (a button opens each; **Back**,
 Esc or Circle goes back to the main page):
 
 - main page: everything on/off, manual gears on/off, **Game's own gearbox** (each car's own gears, shifted by hand),
@@ -140,7 +140,11 @@ Esc or Circle goes back to the main page):
   the number on the **Gears** slider for every car), gear spread (lower = shorter, punchier low gears), gear length,
   drift torque, shift time, the bog and the stall, rev-matched downshifts, the clutch and its kick;
 - **Braking**: brake strength, engine braking, the handbrake drift assist;
-- **Drift camera settings**: swing, swing speed, distance, height, field of view (drift mode only).
+- **Drift camera settings**: swing, swing speed, distance, height, field of view (drift mode only);
+- **In-car view**: the game's own first person while you drive a car, with your head leaning and looking into the
+  slide as Assetto Corsa's NeckFX does (off as the mod comes; the drift camera waits while it's on). NeckFX's
+  options: slide following and its amount, track following (into the bend you're on) with its amount and distance,
+  and steering following, for when track following is off.
 
 The bikes' gears, mph, the panel's size and position, hiding the buttons, over-rev protection, launch control and
 left-foot braking are set in `config.lua`.
@@ -169,6 +173,9 @@ config.lua carries it round with the car in a donut instead, once the car has co
 camera makes that change, over three frames, so that it is no cut.) As a slide begins the camera holds still while
 the car swivels in the picture, up to 8 degrees, and only then follows.
 
+The in-car view is no script camera at all: the plugin asks the game for its own first person and adds the head's
+movement to the game's camera on every frame it draws.
+
 [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) has the details, for anyone building on it.
 
 ## Known limits
@@ -184,6 +191,8 @@ the car swivels in the picture, up to 8 degrees, and only then follows.
 - **The drift camera doesn't avoid walls**, so it can clip through them in tight spots.
 - **In a fast spin at speed the drift camera can move in visible steps**: it swings by blending between two cameras,
   and a very fast turn is more than a blend follows smoothly. Donuts and ordinary drifts are smooth.
+- **The in-car view works in game build 1.0.2.1 only**, and not beside another mod that moves the game's first-person
+  camera (fp-drivecam, FirstPersonRealism): then the drift camera stays, and `ViceHook.log` says why.
 - **Story mode only.**
 
 ## If something's off

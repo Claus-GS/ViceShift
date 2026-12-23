@@ -1,5 +1,16 @@
 # Changelog
 
+## Next (not released)
+
+- **An in-car view that swings with the slide, like Assetto Corsa's NeckFX.** *In-car view >* in the menu has the
+  switch (off as the mod comes) and NeckFX's own options under it: slide following and its amount, track following
+  with its amount and distance, and steering following for when track following is off. With it on you drive in the
+  game's own first person: your head turns to where the car slides, leans with the push of the corner, and is left
+  behind a little under power and braking. The right stick looks round as always, and your head waits while you do,
+  while you aim and while the phone is out. The drift camera waits meanwhile, and is as it was with the switch off.
+  Track following looks into the bend you are on: GTA VI has no racing line to look along. Cars only. Needs the new
+  `ViceShift.asi` (restart the game) and game build 1.0.2.1; `ViceHook.log` says why if it can't.
+
 ## 1.5.0 (2026-12-22)
 
 **Help wanted.** The **Game's own gearbox** switch can cost frame rate on some PCs, and we have not found why yet.

@@ -26,15 +26,30 @@
 //   plugin -> Lua  "viceshift:gearbox" {"ok": true, "count": forward gears, "gear": engaged forward gear, "rpm": 0..1}
 //                                       about ten times a second while the player drives with "native" on;
 //                  {"ok": false, "why": "..."} when it can't (another game build, no gearbox found for this car).
+//
+//   4. The in-car view (the mod's cam_inside switch): the game's own first-person camera while the player drives, with
+//      the driver's head leaning and looking into the slide as Assetto Corsa's NeckFX does (neckfx.h). It works on the
+//      camera the game has just worked out, on every frame it draws: no script camera, nothing to blend or switch.
+//      Nothing of it is in the game until the mod asks for it. The facts about the game (the camera's last step, its
+//      fields, the view's component) are fp-drivecam's (github.com/reqlay/fp-drivecam), FirstPersonRealism's
+//      (github.com/watafoki/FirstPersonRealism) and ViceHook's own (camview.cpp), all MIT; the code here is our own.
+//   Lua -> plugin  "viceshift:neck"   {"in": 1 = first person wanted, "look": 1 = the head may turn (0 while the player
+//                                      aims or has the phone out), and NeckFX's options, 0 = off: "slide", "track",
+//                                      "steer" (how much of each it follows), "far" (metres the road look goes ahead)},
+//                                      five times a second while it is wanted.
+//   plugin -> Lua  "viceshift:view"   {"ok": true, "first": is the game in first person} five times a second, or
+//                                      {"ok": false, "why": "..."} when it can't.
 #include <windows.h>
 
 #include <atomic>
+#include <cmath>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
+#include "neckfx.h"
 #include "version.h"
 
 namespace {
@@ -65,6 +80,7 @@ using UnloadHandlerRegisterFn = void (*)(HMODULE, void (*)());
 using HookVersionFn = uint32_t (*)();
 using GameBaseFn = void* (*)();
 using MemReadFn = BOOL (*)(const void*, void*, size_t);
+using MemWriteFn = BOOL (*)(void*, const void*, size_t);
 using HookInstallFn = int (*)(HMODULE, void*, void*, void**, const void*, int);
 using HookRemoveFn = BOOL (*)(int);
 using GameVersionFn = uint32_t (*)();
@@ -85,6 +101,7 @@ UnloadHandlerRegisterFn pUnloadHandlerRegister;
 HookVersionFn pHookVersion;
 GameBaseFn pGameBase;
 MemReadFn pMemRead;
+MemWriteFn pMemWrite;
 HookInstallFn pHookInstall;
 HookRemoveFn pHookRemove;
 GameVersionFn pGameVersion;
@@ -233,14 +250,14 @@ void reportReads(ULONGLONG now) {
     }
 }
 
-// A page within 2 GB of TARGET with a jump to hkButton in it, for a 5-byte jump at TARGET to reach. The one made
-// before is used again while it is in reach.
-uint8_t* relayNear(uint8_t* target) {
-    auto reach = [&](const uint8_t* p) {
-        const intptr_t d = reinterpret_cast<intptr_t>(p) - reinterpret_cast<intptr_t>(target + 5);
-        return d < INT32_MAX - 64 && d > INT32_MIN + 64;
-    };
-    if (g_relay && reach(g_relay)) return g_relay;
+// Can a 5-byte jump or call at FROM go to P?
+bool inReach(const uint8_t* from, const uint8_t* p) {
+    const intptr_t d = reinterpret_cast<intptr_t>(p) - reinterpret_cast<intptr_t>(from + 5);
+    return d < INT32_MAX - 64 && d > INT32_MIN + 64;
+}
+
+// A page of its own within 2 GB of TARGET with the N bytes of CODE in it, ready to run. Null when there is none free.
+uint8_t* codeNear(const uint8_t* target, const uint8_t* code, size_t n) {
     SYSTEM_INFO si;
     GetSystemInfo(&si);
     const uintptr_t gran = si.dwAllocationGranularity;
@@ -250,23 +267,32 @@ uint8_t* relayNear(uint8_t* target) {
             const uintptr_t at = side ? base + i * gran : base - i * gran;
             if (side == 0 && at > base) continue;  // wrapped below zero
             auto* p = static_cast<uint8_t*>(
-                VirtualAlloc(reinterpret_cast<void*>(at), 64, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE));
+                VirtualAlloc(reinterpret_cast<void*>(at), n, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE));
             if (!p) continue;
-            if (!reach(p)) {
+            if (!inReach(target, p)) {
                 VirtualFree(p, 0, MEM_RELEASE);
                 continue;
             }
-            p[0] = 0xFF, p[1] = 0x25, memset(p + 2, 0, 4);  // jmp [rip+0]
-            const uint64_t abs = reinterpret_cast<uint64_t>(&hkButton);
-            memcpy(p + 6, &abs, 8);
+            memcpy(p, code, n);
             DWORD was;
-            VirtualProtect(p, 64, PAGE_EXECUTE_READ, &was);
-            FlushInstructionCache(GetCurrentProcess(), p, 14);
-            g_relay = p;
+            VirtualProtect(p, n, PAGE_EXECUTE_READ, &was);
+            FlushInstructionCache(GetCurrentProcess(), p, n);
             return p;
         }
     }
     return nullptr;
+}
+
+// A page within 2 GB of TARGET with a jump to hkButton in it, for a 5-byte jump at TARGET to reach. The one made
+// before is used again while it is in reach.
+uint8_t* relayNear(uint8_t* target) {
+    if (g_relay && inReach(target, g_relay)) return g_relay;
+    uint8_t code[14] = {0xFF, 0x25};  // jmp [rip+0]
+    const uint64_t abs = reinterpret_cast<uint64_t>(&hkButton);
+    memcpy(code + 6, &abs, 8);
+    uint8_t* p = codeNear(target, code, sizeof(code));
+    if (p) g_relay = p;
+    return p;
 }
 
 bool swapHead(uint8_t* fn, uint64_t want, uint64_t have) {
@@ -543,11 +569,356 @@ void nativeTick(Ent car, bool driving, ULONGLONG now) {
     if (pEmit) pEmit("viceshift:gearbox", json);
 }
 
+// ---- the in-car view (build 1.0.2.1)
+//
+// The game works its first-person camera out afresh each frame, and the last thing it does with it is one call. That
+// call goes through a small thunk of ours first: it hands the finished camera to onFirstPerson, which adds the lean and
+// the look neckfx.h works out, and then goes on to the game's own function as if nothing had been in between. The game
+// rebuilds the camera on the next frame, so nothing adds up, and with nothing to add nothing is written.
+//
+// Only the 4 bytes that say where the call goes are changed, in one 8-byte write; the thunk is a CALL's target, not a
+// jump's, so the stack is as the game's function expects it. When another mod has that call already, it is left alone.
+//
+// First person itself is asked for as ViceHook's cameraViewModeSet does (newer than the 0.24.0 this plugin runs on):
+// the view's component takes a request each frame, and is given third person and then its own "no request" back.
+
+constexpr uintptr_t kFinalizeCall = 0x0420C5A1, kFinalize = 0x00FBCF70;  // the call, and the function it goes to
+constexpr uintptr_t kViewState = 0x05047900, kViewStateVtable = 0x065B7D70;
+constexpr uintptr_t kFirstPersonVtable = 0x065B5F10, kLookVtable = 0x065B8C00;
+constexpr uintptr_t kGameMs = 0x0ABBEF40, kGameStep = 0x0ABBEF4C;  // the game's timer, and this frame's length on it (s)
+const uint8_t kFinalizeCallBytes[5] = {0xE8, 0xCA, 0x09, 0xDB, 0xFC};
+
+constexpr size_t kViewMode = 0x98, kViewRequest = 0xA8;              // int32: 0 third person, 2 first person, -1 none
+constexpr size_t kLookHelper = 0x1080, kLookedAt = 0x1B80;           // in the camera: when the player last looked round
+constexpr int32_t kThird = 0, kFirstPerson = 2, kNoRequest = -1;
+constexpr uint32_t kLookRestMs = 1500;  // after the player's own look the head stays the game's this long
+
+#define VS_MS_ABI __attribute__((ms_abi))  // (the game's calling convention; the tests run this on Linux)
+
+struct Packed {  // a place as the game keeps it: metres inside a 32 m square, and which square
+    float x, y, z;
+    int16_t sx, sy;
+};
+struct Axis {
+    float x, y, z, pad;
+    neckfx::Vec vec() const { return {x, y, z}; }
+    void set(neckfx::Vec v) { x = v.x, y = v.y, z = v.z; }
+};
+struct Pose {  // the same in a camera (+0x20) and in a car (+0x40)
+    Axis right, forward, up;
+    Packed at;
+};
+static_assert(sizeof(Pose) == 0x40, "three axes and a packed place");
+
+std::atomic<bool> g_neckWant{false}, g_neckLook{false};  // what the mod asked for
+std::atomic<float> g_neckSlide{0.5f}, g_neckTrack{0.7f}, g_neckSteer{0.f}, g_neckFar{20.f};  // NeckFX's options
+std::atomic<ULONGLONG> g_neckAt{0};                      // and when
+std::atomic<uint8_t*> g_neckCar{nullptr};                // the player's CVehicle while the view is wanted
+std::atomic<uint32_t> g_neckFrames{0};                   // for the log: frames worked on, the furthest look and lean
+std::atomic<float> g_neckTurn{0.f}, g_neckLean{0.f};
+bool g_neckIn;                                           // the call goes through our thunk (script thread)
+const char* g_neckWhy;                                   // why it doesn't; tried once a load
+uint8_t* g_neckCell;                                     // the 8 bytes the call is in
+uint64_t g_neckOld, g_neckNew;                           // as the game has them, and with our call
+
+bool sound(const Pose& p) {
+    for (const Axis* a : {&p.right, &p.forward, &p.up}) {
+        const float n = neckfx::dot(a->vec(), a->vec());
+        if (!(n > 0.8f && n < 1.2f)) return false;  // (not a number fails too)
+    }
+    return std::fabs(neckfx::dot(p.right.vec(), p.forward.vec())) < 0.05f && std::isfinite(p.at.x) &&
+           std::isfinite(p.at.y) && std::isfinite(p.at.z);
+}
+
+// Moves a place by D metres. The square changes only when the place leaves it.
+Packed moved(Packed p, neckfx::Vec d) {
+    const auto along = [](float& v, int16_t& square, float by) {
+        const bool inside = v >= 0;
+        v += by;
+        if (v >= 32) v -= 32, square++;
+        else if (v < (inside ? 0 : -32)) v += 32, square--;
+    };
+    along(p.x, p.sx, d.x), along(p.y, p.sy, d.y);
+    p.z += d.z;
+    return p;
+}
+
+// What the head does, from the car's place on each frame. Only the thread the game works its camera out on uses it.
+class Head {
+public:
+    // The lean for this frame, at the game's time MS with a frame STEP seconds long. LOOK: the head may turn. REACH: how
+    // many metres ahead the road look goes.
+    neckfx::Lean at(const Pose& car, uint32_t ms, float step, bool look, const neckfx::Settings& s, float reach) {
+        if (known_ && ms == ms_) return lean_;  // the same frame again, or the game is paused: as it is
+        const uint32_t gap = ms - ms_;
+        if (!known_ || gap > 350) {  // the first frame, or the first after a break
+            *this = Head();
+            known_ = true, ms_ = ms, was_ = car.at, rightWas_ = car.right.vec(), mix_ = look ? 1.f : 0.f;
+            return lean_;
+        }
+        // the time since the last frame: the game's own step, or its timer when a frame was missed in between
+        float dt = std::isfinite(step) && step >= 0.0005f && step <= 0.25f ? step : float(gap) * 0.001f;
+        if (float(gap) > dt * 1500.f + 1.5f) dt = float(gap) * 0.001f;
+        ms_ = ms;
+
+        const neckfx::Vec right = car.right.vec(), forward = car.forward.vec(), up = car.up.vec();
+        neckfx::Vec v{(car.at.x - was_.x + 32.f * float(car.at.sx - was_.sx)) / dt,
+                      (car.at.y - was_.y + 32.f * float(car.at.sy - was_.sy)) / dt, (car.at.z - was_.z) / dt};
+        was_ = car.at;
+        neckfx::Car c;
+        c.dt = dt;
+        if (neckfx::dot(v, v) > 200.f * 200.f) {  // no car goes 720 km/h: it was put somewhere else
+            c.teleported = true, moving_ = false;
+            v = {};
+        } else {
+            const neckfx::Vec a = moving_ ? (v + v_ * -1.f) * (1.f / dt) : neckfx::Vec{};
+            const auto g = [](float ms2) { return std::clamp(ms2 / 9.81f, -6.f, 6.f); };
+            c.side = neckfx::dot(v, right), c.speed = std::sqrt(neckfx::dot(v, v));
+            c.gSide = g(neckfx::dot(a, right)), c.gUp = g(neckfx::dot(a, up)), c.gForward = g(neckfx::dot(a, forward));
+            const float ahead = neckfx::dot(v, forward);
+            road(c, ahead, reach);
+            wheels(c, ahead, neckfx::dot(forward, rightWas_) / dt);
+            moving_ = true;
+        }
+        v_ = v, rightWas_ = right;
+
+        mix_ = std::clamp(mix_ + (look ? dt / 0.7f : -dt / 0.15f), 0.f, 1.f);
+        c.lookMix = mix_ * mix_ * (3 - 2 * mix_);
+        return lean_ = neck_.step(c, s);
+    }
+    void reset() { *this = Head(); }
+
+private:
+    // The road ahead. GTA VI has no racing line to look along, so it is taken to be the bend the car is on now,
+    // carried on for as far as NeckFX looks ahead.
+    static void road(neckfx::Car& c, float ahead, float reach) {
+        const float v = std::hypot(c.side, ahead);
+        if (v <= 1.5f) return;
+        const float curve = (c.gSide * ahead - c.gForward * c.side) * 9.81f / (v * v * v);  // 1 / the bend's radius
+        const float way = std::atan2(c.side, ahead) + std::clamp(curve * reach / 2, -1.f, 1.f);
+        c.roadSide = std::sin(way), c.roadForward = std::cos(way);
+    }
+    // The front wheels' angle, for the steering look: the way the front axle goes over the ground, which is where a
+    // driver holds them, in a bend and against a slide. TURN: the nose's turning, radians a second, + to the right.
+    static void wheels(neckfx::Car& c, float ahead, float turn) {
+        const float axle = 1.35f, lock = 0.663f;  // metres ahead of the car's middle; 38 degrees
+        c.tyreSide = 0;  // (rolling, so not slipping)
+        const float side = c.side + std::clamp(turn, -10.f, 10.f) * axle;
+        const float angle = std::atan(side / std::max(std::fabs(ahead), 0.5f));
+        c.steer = std::clamp(ahead < -0.5f ? -angle : angle, -lock, lock);
+        c.tyreSpeed = std::hypot(side, ahead);
+    }
+
+    neckfx::Neck neck_;
+    neckfx::Lean lean_;
+    neckfx::Vec v_, rightWas_;
+    Packed was_{};
+    uint32_t ms_ = 0;
+    float mix_ = 0;
+    bool known_ = false, moving_ = false;
+};
+Head g_head;
+std::atomic_flag g_headBusy = ATOMIC_FLAG_INIT;
+
+void raise(std::atomic<float>& most, float v) {
+    if (v > most.load(std::memory_order_relaxed)) most.store(v, std::memory_order_relaxed);
+}
+
+void leanCamera(uint8_t* cam) {
+    auto* base = static_cast<uint8_t*>(pGameBase());
+    uint8_t* car = g_neckCar.load(std::memory_order_acquire);
+    if (!car) return g_head.reset();
+    struct { uint64_t vtable; uint8_t between[0x18]; Pose pose; } c;
+    Pose p;
+    if (!pMemRead(cam, &c, sizeof(c)) || c.vtable != reinterpret_cast<uint64_t>(base + kFirstPersonVtable)) return;
+    if (!pMemRead(car + 0x40, &p, sizeof(p)) || !sound(p) || !sound(c.pose)) return g_head.reset();
+    uint32_t ms;
+    float step;
+    memcpy(&ms, base + kGameMs, 4), memcpy(&step, base + kGameStep, 4);
+    // the player's own look round (the right stick, the mouse) goes before the head's
+    bool look = g_neckLook.load(std::memory_order_relaxed);
+    uint64_t helper = 0;
+    struct { uint32_t at; uint8_t now; } looked{};
+    if (look && pMemRead(cam + kLookHelper, &helper, 8) && helper == reinterpret_cast<uint64_t>(base + kLookVtable) &&
+        pMemRead(cam + kLookedAt, &looked, 5))
+        look = !looked.now && !(looked.at && ms - looked.at < kLookRestMs);
+
+    neckfx::Settings s;
+    s.slideLook = g_neckSlide.load(std::memory_order_relaxed), s.roadLook = g_neckTrack.load(std::memory_order_relaxed);
+    s.steerLook = g_neckSteer.load(std::memory_order_relaxed);
+    const neckfx::Lean l = g_head.at(p, ms, step, look, s, g_neckFar.load(std::memory_order_relaxed));
+    g_neckFrames.fetch_add(1, std::memory_order_relaxed);
+    const float most = std::max({std::fabs(l.lookSide), std::fabs(l.lookUp), std::fabs(l.tiltSide),
+                                 std::fabs(l.moveSide), std::fabs(l.moveUp), std::fabs(l.moveForward)});
+    if (!(most > 1e-6f)) return;  // nothing to add (standing), or not a number
+    neckfx::Vec right, forward = c.pose.forward.vec(), up = c.pose.up.vec(), shift;
+    neckfx::apply(l, p.right.vec(), p.up.vec(), p.forward.vec(), right, forward, up, shift);
+    c.pose.right.set(right), c.pose.forward.set(forward), c.pose.up.set(up);
+    c.pose.at = moved(c.pose.at, shift);
+    if (!sound(c.pose)) return;
+    memcpy(cam + 0x20, &c.pose, sizeof(Pose));  // (the camera the game is working on: alive and its own)
+    raise(g_neckTurn, std::fabs(l.lookSide));
+    raise(g_neckLean, std::sqrt(neckfx::dot(shift, shift)));
+}
+
+VS_MS_ABI void onFirstPerson(uint8_t* cam) {
+    if (!cam || g_headBusy.test_and_set(std::memory_order_acquire)) return;
+    leanCamera(cam);
+    g_headBusy.clear(std::memory_order_release);
+}
+
+// Our thunk's code: keeps every register the call's target may read, hands the camera (in rsi there) to onFirstPerson,
+// and jumps on to the game's function with the call's own return address still on the stack.
+size_t neckThunk(uint8_t* out, const void* target) {
+    uint8_t* p = out;
+    const auto put = [&](std::initializer_list<uint8_t> bytes) { for (uint8_t b : bytes) *p++ = b; };
+    const auto address = [&](const void* a) { memcpy(p, &a, 8), p += 8; };
+    put({0x9C, 0x50, 0x51, 0x52, 0x41, 0x50, 0x41, 0x51, 0x41, 0x52, 0x41, 0x53});  // pushfq; push rax rcx rdx r8-r11
+    put({0x48, 0x81, 0xEC, 0x88, 0, 0, 0});                                         // sub rsp, 88h: the stack aligned
+    for (int x = 0; x < 6; x++) put({0xF3, 0x0F, 0x7F, uint8_t(0x44 | x << 3), 0x24, uint8_t(0x20 + 16 * x)});
+    put({0x48, 0x89, 0xF1, 0x48, 0xB8}), address(reinterpret_cast<const void*>(&onFirstPerson));  // mov rcx, rsi
+    put({0xFF, 0xD0});                                                              // call rax
+    for (int x = 0; x < 6; x++) put({0xF3, 0x0F, 0x6F, uint8_t(0x44 | x << 3), 0x24, uint8_t(0x20 + 16 * x)});
+    put({0x48, 0x81, 0xC4, 0x88, 0, 0, 0});
+    put({0x41, 0x5B, 0x41, 0x5A, 0x41, 0x59, 0x41, 0x58, 0x5A, 0x59, 0x58, 0x9D});
+    put({0xFF, 0x25, 0, 0, 0, 0}), address(target);                                 // jmp [rip+0]
+    return size_t(p - out);
+}
+
+// The hook, once a load. NULL when it is in, else why not (plain words, no quotes: it goes into a JSON string).
+const char* hookNeck() {
+    if (g_neckIn) return nullptr;
+    if (g_neckWhy) return g_neckWhy;
+    if (!pGameBase || !pMemRead || !pMemWrite || !(pGameVersion || pGameBuildName))
+        return g_neckWhy = "ViceHook is too old for the in-car view";
+    char said[128];
+    if (!knownBuild(said, sizeof(said))) {
+        log("the in-car view is known in game build 1.0.2.1 only; ViceHook says this one is %s", said);
+        return g_neckWhy = "this game build isn't 1.0.2.1, the one the in-car view is known in";
+    }
+    auto* base = static_cast<uint8_t*>(pGameBase());
+    uint8_t* cell = base + (kFinalizeCall & ~uintptr_t(7));
+    uint8_t* const call = base + kFinalizeCall;
+    static_assert((kFinalizeCall & 7) <= 3, "the whole call is in one 8-byte cell");
+    uint8_t b[8];
+    if (!base || !pMemRead(cell, b, 8)) return g_neckWhy = "the game's first-person camera can't be read";
+    uint8_t* const at = b + (kFinalizeCall & 7);
+    if (memcmp(at, kFinalizeCallBytes, 5) != 0) {
+        const bool taken = at[0] == 0xE8 || at[0] == 0xE9;
+        log("the in-car view can't be used: %s (%02X %02X %02X %02X %02X)",
+            taken ? "another mod works the game's first-person camera already (fp-drivecam, FirstPersonRealism?)"
+                  : "the first-person camera isn't where game build 1.0.2.1 has it", at[0], at[1], at[2], at[3], at[4]);
+        return g_neckWhy = taken ? "another mod already works the game's first-person camera"
+                                 : "the game's first-person camera isn't where build 1.0.2.1 has it";
+    }
+    for (const uintptr_t rva : {kFinalize, kViewState, kGuidToVehicle}) {
+        uint8_t first = 0;
+        if (!pMemRead(base + rva, &first, 1) || first == 0xCC || first == 0x00) {
+            log("the in-car view can't be used: no function at +0x%llX", static_cast<unsigned long long>(rva));
+            return g_neckWhy = "a function the in-car view needs isn't where build 1.0.2.1 has it";
+        }
+    }
+    uint8_t code[192];
+    const size_t n = neckThunk(code, base + kFinalize);
+    uint8_t* thunk = codeNear(call, code, n);  // kept for the life of the process: a thread may be on its way through
+    if (!thunk) return g_neckWhy = "no memory near the game for the in-car view";
+    memcpy(&g_neckOld, b, 8);
+    const int32_t rel = static_cast<int32_t>(thunk - (call + 5));
+    memcpy(at + 1, &rel, 4);
+    memcpy(&g_neckNew, b, 8);
+    if (!swapHead(cell, g_neckNew, g_neckOld)) return g_neckWhy = "the game's code can't be changed";
+    g_neckCell = cell, g_neckIn = true;
+    log("the in-car view is ready (the game's first-person camera, %s)", said);
+    return nullptr;
+}
+
+void unhookNeck() {
+    g_neckCar.store(nullptr, std::memory_order_release);
+    if (!g_neckIn) return;
+    g_neckIn = false;
+    swapHead(g_neckCell, g_neckOld, g_neckNew);  // only if it's still ours
+}
+
+// The component that holds the view (third or first person). Null when it isn't there, as while the game loads.
+uint8_t* viewState() {
+    auto* base = static_cast<uint8_t*>(pGameBase());
+    auto* v = reinterpret_cast<uint8_t* (*)()>(base + kViewState)();
+    uint64_t vtable = 0;
+    return v && pMemRead(v, &vtable, 8) && vtable == reinterpret_cast<uint64_t>(base + kViewStateVtable) ? v : nullptr;
+}
+
+bool g_viewOurs;          // our request is in the component (script thread)
+int32_t g_viewWas;        // the request it had before
+ULONGLONG g_viewBackBy;   // giving it back: third person asked for until then
+
+void requestView(uint8_t* view, int32_t mode) {
+    int32_t now;
+    if (pMemRead(view + kViewRequest, &now, 4) && now != mode) pMemWrite(view + kViewRequest, &mode, 4);
+}
+
+// Each tick after the view was ours: third person first (the game's own "no request" never switches back), then the
+// request the component had.
+void giveViewBack(ULONGLONG now) {
+    if (!g_viewOurs) return;
+    if (!g_viewBackBy) {
+        g_viewBackBy = now + 3000;
+        log("the in-car view is given back: %u frames, the head turned up to %.0f degrees and moved up to %.0f mm",
+            static_cast<unsigned>(g_neckFrames.exchange(0)), std::atan(g_neckTurn.exchange(0.f)) * 57.29578f,
+            g_neckLean.exchange(0.f) * 1000.f);
+    }
+    uint8_t* view = viewState();
+    int32_t mode = kThird;
+    if (view && !pMemRead(view + kViewMode, &mode, 4)) view = nullptr;
+    if (view && mode != kThird && now < g_viewBackBy) return requestView(view, kThird);
+    if (view) requestView(view, g_viewWas);
+    g_viewOurs = false, g_viewBackBy = 0;
+}
+
+void neckTick(Ent car, bool driving, ULONGLONG now) {
+    static ULONGLONG sentAt;
+    static bool saidFirst;
+    const bool want = driving && g_neckWant.load(std::memory_order_relaxed) &&
+                      now - g_neckAt.load(std::memory_order_relaxed) < 1000;
+    if (!want) {
+        g_neckCar.store(nullptr, std::memory_order_release);
+        sentAt = 0, saidFirst = false;
+        return giveViewBack(now);
+    }
+    const char* why = hookNeck();
+    uint8_t* view = why ? nullptr : viewState();
+    if (!why && !view) why = "the game's view can't be found";
+    uint8_t* body = nullptr;
+    int32_t mode = kThird;
+    if (!why) {
+        body = static_cast<uint8_t*>(reinterpret_cast<GuidToVehicleFn>(static_cast<uint8_t*>(pGameBase()) +
+                                                                       kGuidToVehicle)(&car));
+        if (!g_viewOurs) {
+            int32_t was = kNoRequest;
+            pMemRead(view + kViewRequest, &was, 4);
+            g_viewWas = was == kThird || was == kFirstPerson ? kNoRequest : was;  // (a request some mod left there)
+        }
+        g_viewOurs = true, g_viewBackBy = 0;
+        requestView(view, kFirstPerson);
+        pMemRead(view + kViewMode, &mode, 4);
+    }
+    g_neckCar.store(body, std::memory_order_release);
+    const bool first = mode == kFirstPerson;
+    if (first != saidFirst && first) log("the in-car view: the game is in first person");
+    const bool changed = first != saidFirst;
+    saidFirst = first;
+    if (!changed && sentAt && now - sentAt < 200) return;
+    sentAt = now;
+    char json[160];
+    if (why) snprintf(json, sizeof(json), "{\"ok\":false,\"why\":\"%s\"}", why);
+    else snprintf(json, sizeof(json), "{\"ok\":true,\"first\":%s}", first ? "true" : "false");
+    if (pEmit) pEmit("viceshift:view", json);
+}
+
 // ---- events
 
 void sayHello() {
     char json[128];
-    snprintf(json, sizeof(json), "{\"version\":%d,\"build\":\"%s\",\"hooked\":%s,\"native\":true}", kProtocol,
+    snprintf(json, sizeof(json), "{\"version\":%d,\"build\":\"%s\",\"hooked\":%s,\"native\":true,\"inside\":true}", kProtocol,
              MG_VERSION_STR, g_hooked.load() ? "true" : "false");
     if (pEmit) pEmit("viceshift:plugin", json);
 }
@@ -572,6 +943,17 @@ void onState(const char*, const char* json, void*) {
     g_holdGear.store(gear >= 1 && gear <= 24 ? static_cast<int>(gear) : 0, std::memory_order_relaxed);
     g_stateAt.store(GetTickCount64(), std::memory_order_relaxed);
 }
+void onNeck(const char*, const char* json, void*) {
+    if (!json) return;
+    g_neckWant.store(field(json, "in", 0) > 0, std::memory_order_relaxed);
+    g_neckLook.store(field(json, "look", 0) > 0, std::memory_order_relaxed);
+    const auto option = [json](std::atomic<float>& o, const char* name, double usual, float low, float high) {
+        o.store(std::clamp(static_cast<float>(field(json, name, usual)), low, high), std::memory_order_relaxed);
+    };
+    option(g_neckSlide, "slide", 0.5, 0.f, 1.f), option(g_neckTrack, "track", 0.7, 0.f, 1.f);
+    option(g_neckSteer, "steer", 0, 0.f, 2.f), option(g_neckFar, "far", 20, 10.f, 40.f);
+    g_neckAt.store(GetTickCount64(), std::memory_order_relaxed);
+}
 void onHello(const char*, const char*, void*) { sayHello(); }
 
 // ---- the script: the speed cap on the player's car
@@ -590,17 +972,22 @@ void onUnload() {
     // the gearbox: left alone from here on, the hook out, and a moment for a physics thread still in the detour to
     // leave it before this module goes (ViceHook takes the hook out too, just before that)
     g_gearbox.store(nullptr, std::memory_order_release);
-    if (g_hookId && pHookRemove) {
-        pHookRemove(g_hookId);
-        g_hookId = 0;
-        Sleep(30);
-    }
+    const bool wait = g_hookId || g_neckIn;
+    if (g_hookId && pHookRemove) pHookRemove(g_hookId);
+    g_hookId = 0;
+    // the in-car view: the same, and third person asked for (there is no next tick to put "no request" back in)
+    if (g_viewOurs)
+        if (uint8_t* view = viewState()) requestView(view, kThird);
+    g_viewOurs = false, g_viewBackBy = 0;
+    unhookNeck();
+    if (wait) Sleep(30);
 }
 
 void scriptMain() {
     if (pSubscribe) {
         pSubscribe(g_module, "viceshift:state", onState, nullptr);
         pSubscribe(g_module, "viceshift:hello", onHello, nullptr);
+        pSubscribe(g_module, "viceshift:neck", onNeck, nullptr);
     }
     if (pUnloadHandlerRegister) pUnloadHandlerRegister(g_module, onUnload);
     const uint32_t hv = pHookVersion ? pHookVersion() : 0;
@@ -640,6 +1027,7 @@ void scriptMain() {
         const bool driving = car.valid() && driverOf(car) == me;
         const bool fresh = now - g_stateAt.load(std::memory_order_relaxed) < 1000;
         nativeTick(car, driving, now);
+        neckTick(car, driving, now);
         const float want = driving && fresh ? g_cap.load(std::memory_order_relaxed) : 0.f;
         if (g_capped.valid() && (g_capped != car || want <= 0)) dropCap(), applied = 0;
         if (car != refused) refused = Ent{};
@@ -675,6 +1063,7 @@ bool resolve() {
     pHookVersion = reinterpret_cast<HookVersionFn>(get("getHookVersion"));
     pGameBase = reinterpret_cast<GameBaseFn>(get("getGameBase"));
     pMemRead = reinterpret_cast<MemReadFn>(get("memRead"));
+    pMemWrite = reinterpret_cast<MemWriteFn>(get("memWrite"));
     pHookInstall = reinterpret_cast<HookInstallFn>(get("hookInstall"));
     pHookRemove = reinterpret_cast<HookRemoveFn>(get("hookRemove"));
     pGameVersion = reinterpret_cast<GameVersionFn>(get("getGameVersion"));
@@ -695,7 +1084,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         DisableThreadLibraryCalls(module);
         if (resolve()) pScriptRegister(module, scriptMain);
     } else if (reason == DLL_PROCESS_DETACH) {
-        unhook();  // in case the unload handler didn't run (an older ViceHook)
+        unhook(), unhookNeck();  // in case the unload handler didn't run (an older ViceHook)
         if (pScriptUnregister) pScriptUnregister(module);
     }
     return TRUE;
