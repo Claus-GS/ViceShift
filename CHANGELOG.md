@@ -2,6 +2,11 @@
 
 ## Next (not released)
 
+- **Nothing of the mod's stays over the pause menu or the map.** The menu, from any page, the gear panel, the key's
+  dial and the drift score's box leave the screen the moment Options (pause) or Share (map) is pressed, and come
+  back when you are in the game again; the menu stays shut. The game stops running mods while those screens are up
+  and the mod loader keeps showing a mod's last picture, so the fix in 1.5.0 could never act. The new
+  `ViceShift.asi` holds the press back for a frame or two until the picture is gone (restart the game).
 - **An in-car view that swings with the slide, like Assetto Corsa's NeckFX.** *In-car view >* in the menu has the
   switch (off as the mod comes) and NeckFX's own options under it: slide following and its amount, track following
   with its amount and distance, and steering following for when track following is off. With it on you drive in the

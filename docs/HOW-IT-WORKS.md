@@ -481,16 +481,26 @@ for GTA VI yet.
 | `viceshift:plugin` | plugin, at start, when hooked, and on hello | `{"version": 2, "build": "1.5.0", "hooked": bool, "native": true, "inside": true}` |
 | `viceshift:cap_refused` | plugin | `{}` |
 | `viceshift:neck` | Lua, five times a second while the in-car view is wanted, once more when it isn't | `{"in": 1 or 0, "look": 0 while the player aims or has the phone out, "slide", "track", "steer": how much the head follows each, 0 = off, "far": metres ahead}` |
+| `viceshift:shown` | Lua, on every change and five times a second or so while on | `{"on": 1 while the mod has something on screen}` |
+| `viceshift:hold` | plugin, when it holds a pause or map press back | `{"buttons": SDL button bits}` |
 | `viceshift:view` | plugin, five times a second meanwhile | `{"ok": true, "first": is the game in first person}` or `{"ok": false, "why": "..."}` |
 
 The plugin applies the cap to the player's car while the player drives it and the last state is under 1 s old, and
 resets it otherwise. Hidden buttons come back 0.4 s after the last state. So when the Lua mod stops (an error, a
 reload) nothing stays stuck.
 
-**The pause menu.** GTA VI has no native that says the game is paused, and the Lua mod may keep running then, so
-Circle (back, in the menus) would stay hidden. The game's clock (`vh.game_time`, `GET_GAME_TIMER`) stops while it is
-paused, so when it hasn't moved for 150 ms the mod sends no cap and no hidden buttons. It only trusts the clock once
-it has seen it move.
+**The pause menu and the map.** They hold the game's scripts, and ViceHook runs its mods from one of them: "Nothing
+in a mod runs while the pause menu is open" (its wiki), while its overlay goes on showing the last picture a mod
+drew. So a menu or gear panel that is up when such a screen comes stays over it, and the mod can't take it away
+then: the stopped clock (`vh.game_time`) is never seen from inside a pause. The picture has to be gone before the
+screen comes. Options opens the pause menu and Share the map. From the frame the mod sees one of them down (or
+Escape, with its menu shut) it shuts its menu and draws nothing, for 2 s after the button was last down
+(`HAND.shy`). The plugin makes it certain: while the mod says it has something on screen (`viceshift:shown`), a
+press of Options, Share or the touchpad is held back from the game until the mod says the picture is gone, a frame
+or two and never more than 250 ms; a tap let go meanwhile still reaches the game for 100 ms; a button the game
+already has is never taken away. Frames that stop for 0.4 s mean such a screen was up: the mod draws again at once,
+and a button still held from closing it counts for nothing until it is let go. Hidden buttons and the cap come back
+by themselves (0.4 s and 1 s after the last state).
 
 ## Keeping Circle and Square from the game
 

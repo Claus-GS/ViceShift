@@ -33,6 +33,16 @@
 //      Nothing of it is in the game until the mod asks for it. The facts about the game (the camera's last step, its
 //      fields, the view's component) are fp-drivecam's (github.com/reqlay/fp-drivecam), FirstPersonRealism's
 //      (github.com/watafoki/FirstPersonRealism) and ViceHook's own (camview.cpp), all MIT; the code here is our own.
+//   5. The pause menu and the map hold the game's scripts, so ViceHook runs no mod while one is up and goes on showing
+//      the last picture a mod drew: the mod's menu or gear panel lay over them. A mod can only take its picture away
+//      before such a screen comes. So while the mod has something on screen ("viceshift:shown" says so), a press of
+//      Options (the pause menu), Share (the map) or the touchpad is held back from the game until the mod says its
+//      picture is gone, which takes a frame or two, and never longer than a quarter of a second. A press let go
+//      meanwhile still reaches the game, as a tap. A button the game already has stays the game's.
+//   Lua -> plugin  "viceshift:shown"  {"on": 1 = the mod drew something this frame}, on every change and five times a
+//                                      second or so while on. Not gone by after 0.4 s of silence.
+//   plugin -> Lua  "viceshift:hold"   {"buttons": SDL_GamepadButton bits} : a press is being held back.
+//
 //   Lua -> plugin  "viceshift:neck"   {"in": 1 = first person wanted, "look": 1 = the head may turn (0 while the player
 //                                      aims or has the phone out), and NeckFX's options, 0 = off: "slide", "track",
 //                                      "steer" (how much of each it follows), "far" (metres the road look goes ahead)},
@@ -178,6 +188,68 @@ bool hiding(int button) {
     return GetTickCount64() - g_stateAt.load(std::memory_order_relaxed) < 400;
 }
 
+// ---- the pause menu and the map: their buttons held back until the mod's picture is off the screen
+//
+// A gated button is the game's at once (PASS) unless the mod has something on screen when it goes down. Then the
+// game doesn't get it (HELD) until the mod says its picture is gone, or stops talking, or kGateMaxMs are over. From
+// then it is the game's while it is down (PASS), or for kTapMs when it was let go meanwhile (TAP), so a short tap
+// still opens the screen. A button that is PASS stays so until it is let go: one the game already has (the press
+// that closed the pause menu, still down as the mod draws again) is never taken away and handed back.
+constexpr uint32_t kGated = (1u << 4) | (1u << 6) | (1u << 20);  // Share, Options, the touchpad
+constexpr ULONGLONG kGateMaxMs = 250;
+constexpr ULONGLONG kTapMs = 100;
+enum : int { GATE_IDLE, GATE_PASS, GATE_HELD, GATE_TAP };
+struct Gate {
+    std::atomic<int> state{GATE_IDLE};
+    std::atomic<ULONGLONG> at{0};  // HELD: since when. TAP: until when
+};
+Gate g_gate[32];
+std::atomic<bool> g_shown{false};       // the mod has something on screen
+std::atomic<ULONGLONG> g_shownAt{0};    // when it last said so (GetTickCount64)
+std::atomic<uint32_t> g_gateAsk{0};     // buttons held back that the mod hasn't been told of yet
+std::atomic<uint32_t> g_gateHeld{0};    // presses held back and then given to the game, so far
+std::atomic<uint32_t> g_gateLate{0};    // of them, those the mod didn't answer in time
+std::atomic<uint32_t> g_gateWaited{0};  // ms the last one was held back
+
+bool gateArmed(ULONGLONG now) {
+    return g_shown.load(std::memory_order_relaxed) && now - g_shownAt.load(std::memory_order_relaxed) < 400;
+}
+
+// What the game gets for a gated button that reads DOWN (or up) now.
+bool gate(int button, bool down, ULONGLONG now) {
+    Gate& g = g_gate[button];
+    switch (g.state.load(std::memory_order_relaxed)) {
+    case GATE_PASS:
+        if (!down) g.state.store(GATE_IDLE, std::memory_order_relaxed);
+        return down;
+    case GATE_HELD: {
+        const ULONGLONG waited = now - g.at.load(std::memory_order_relaxed);
+        const bool armed = gateArmed(now);
+        if (armed && waited < kGateMaxMs) return false;
+        g_gateWaited.store(static_cast<uint32_t>(waited), std::memory_order_relaxed);
+        g_gateHeld.fetch_add(1, std::memory_order_relaxed);
+        if (armed) g_gateLate.fetch_add(1, std::memory_order_relaxed);
+        if (!down) g.at.store(now + kTapMs, std::memory_order_relaxed);
+        g.state.store(down ? GATE_PASS : GATE_TAP, std::memory_order_relaxed);
+        return true;
+    }
+    case GATE_TAP:
+        if (now < g.at.load(std::memory_order_relaxed)) return true;
+        g.state.store(down ? GATE_PASS : GATE_IDLE, std::memory_order_relaxed);
+        return down;
+    default:
+        if (!down) return false;
+        if (!gateArmed(now)) {
+            g.state.store(GATE_PASS, std::memory_order_relaxed);
+            return true;
+        }
+        g.at.store(now, std::memory_order_relaxed);
+        g.state.store(GATE_HELD, std::memory_order_relaxed);
+        g_gateAsk.fetch_or(1u << button, std::memory_order_relaxed);
+        return false;
+    }
+}
+
 // What the game read, for ViceHook.log: each button's reads, and the reads where a held button was kept from it.
 std::atomic<uint32_t> g_reads[32];
 std::atomic<uint32_t> g_kept[32];
@@ -191,13 +263,38 @@ bool hkButton(void* pad, int button) {
         g_kept[button].fetch_add(1, std::memory_order_relaxed);
         return false;
     }
+    if (kGated & (1u << button)) return gate(button, down, GetTickCount64());
     return down;
 }
 
 const char* buttonName(int b) {
     static const char* const names[] = {"Cross", "Circle", "Square", "Triangle", "Share", "PS", "Options", "L3", "R3",
                                         "L1", "R1", "D-pad up", "D-pad down", "D-pad left", "D-pad right"};
-    return b >= 0 && b < 15 ? names[b] : "a button";
+    return b >= 0 && b < 15 ? names[b] : b == 20 ? "the touchpad" : "a button";
+}
+
+// On the script thread, every frame: tells the mod of a press being held back, and ViceHook.log of the first one
+// that was held back and of the first few the mod didn't answer in time.
+void gateTick() {
+    static uint32_t late;
+    static bool said;
+    if (const uint32_t ask = g_gateAsk.exchange(0, std::memory_order_relaxed)) {
+        char json[48];
+        snprintf(json, sizeof(json), "{\"buttons\":%u}", static_cast<unsigned>(ask));
+        if (pEmit) pEmit("viceshift:hold", json);
+    }
+    const unsigned waited = static_cast<unsigned>(g_gateWaited.load(std::memory_order_relaxed));
+    const uint32_t l = g_gateLate.load(std::memory_order_relaxed);
+    if (l != late) {
+        late = l;
+        if (l <= 5)
+            log("a pause or map press went to the game after %u ms with the mod's picture still up: the mod didn't "
+                "answer in time",
+                waited);
+    } else if (!said && g_gateHeld.load(std::memory_order_relaxed) > l) {
+        said = true;
+        log("a pause or map press was held back %u ms, until the mod's menu and panels were off the screen", waited);
+    }
 }
 
 // Once a second: says in ViceHook.log that the game reads the pad here, the first time each hidden button was
@@ -918,7 +1015,7 @@ void neckTick(Ent car, bool driving, ULONGLONG now) {
 
 void sayHello() {
     char json[128];
-    snprintf(json, sizeof(json), "{\"version\":%d,\"build\":\"%s\",\"hooked\":%s,\"native\":true,\"inside\":true}", kProtocol,
+    snprintf(json, sizeof(json), "{\"version\":%d,\"build\":\"%s\",\"hooked\":%s,\"native\":true,\"inside\":true,\"gate\":true}", kProtocol,
              MG_VERSION_STR, g_hooked.load() ? "true" : "false");
     if (pEmit) pEmit("viceshift:plugin", json);
 }
@@ -954,6 +1051,11 @@ void onNeck(const char*, const char* json, void*) {
     option(g_neckSteer, "steer", 0, 0.f, 2.f), option(g_neckFar, "far", 20, 10.f, 40.f);
     g_neckAt.store(GetTickCount64(), std::memory_order_relaxed);
 }
+void onShown(const char*, const char* json, void*) {
+    if (!json) return;
+    g_shown.store(field(json, "on", 0) > 0, std::memory_order_relaxed);
+    g_shownAt.store(GetTickCount64(), std::memory_order_relaxed);
+}
 void onHello(const char*, const char*, void*) { sayHello(); }
 
 // ---- the script: the speed cap on the player's car
@@ -988,6 +1090,7 @@ void scriptMain() {
         pSubscribe(g_module, "viceshift:state", onState, nullptr);
         pSubscribe(g_module, "viceshift:hello", onHello, nullptr);
         pSubscribe(g_module, "viceshift:neck", onNeck, nullptr);
+        pSubscribe(g_module, "viceshift:shown", onShown, nullptr);
     }
     if (pUnloadHandlerRegister) pUnloadHandlerRegister(g_module, onUnload);
     const uint32_t hv = pHookVersion ? pHookVersion() : 0;
@@ -1021,7 +1124,7 @@ void scriptMain() {
             }
         }
 
-        if (g_hooked.load()) reportReads(now);
+        if (g_hooked.load()) reportReads(now), gateTick();
         const Ent me = playerPed();
         const Ent car = me.valid() ? vehicleOf(me) : Ent{};
         const bool driving = car.valid() && driverOf(car) == me;

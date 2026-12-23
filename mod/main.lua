@@ -2836,7 +2836,8 @@ function HAND.UI.top()  -- where the indicator showing starts (panel units), for
 end
 
 local function hud(now)
-  if not HAS.draw then return end
+  if not HAS.draw or S.shy then return end
+  S.drew = true
   local g, U = panelGeometry(), HAND.UI
   HAND.keyDial(now, g)
   local st = U.BY[cfg.hud_style]
@@ -2981,7 +2982,10 @@ local function scoreTick(dt, car, fv)
     if sc.grace <= 0 then scoreBank(sc) sc.grace = 0 end
   end
 
-  if HAS.draw and not S.faded and (sc.alive or sc.shown > 0 or sc.lost > 0) then drawScore(sc, panelGeometry()) end
+  if HAS.draw and not S.faded and not S.shy and (sc.alive or sc.shown > 0 or sc.lost > 0) then
+    S.drew = true
+    drawScore(sc, panelGeometry())
+  end
 end
 
 -- ---- each frame ---------------------------------------------------------------------------------------------------
@@ -3258,7 +3262,8 @@ end
 function HAND.keyDial(now, g)
   local K = HAND.KD
   local started = S.keyStartedAt and now - S.keyStartedAt < 900
-  if not (S.engineCut or started) then return end
+  if not (S.engineCut or started) or S.shy then return end
+  S.drew = true
   local cx, cy, r = K.X, K.Y, K.R
   local function at(a, rr) return cx + g.W(rr or r) * math.cos(a), cy - g.H(rr or r) * math.sin(a) end
   local green = started or S.crankUntil
@@ -4393,7 +4398,7 @@ end
 
 local function toggleMenu()
   if not HAS.ui then return vh.notify(TAG .. ": this ViceHook has no in-game windows (needs 0.12 or newer)") end
-  if S.paused and not S.menuOpen then return end  -- (not over the pause menu or the map: HAND.menuShut)
+  if (S.paused or S.shy) and not S.menuOpen then return end  -- (not over the pause menu or the map: HAND.menuShut)
   S.menuOpen = not S.menuOpen
   S.menuTop, S.page = S.menuOpen, nil  -- the main page, the cursor on its top row, every time
   S.devPage = false  -- (the main page first, every time)
@@ -4409,6 +4414,78 @@ function HAND.menuShut()
   S.menuOpen, S.closeMenu, S.page, S.comboKeep = false, false, nil, nil
   S.devPage = false
   pcall(vh.ui.focus, nil)
+end
+
+-- Out of the way of the game's own screens. His word, Dec 22: "any menu and submenu and anything related to the mod
+-- that is left open when it's paused or goes into a pause menu is off ... every time that the map is open and all
+-- that stuff, or you pause the game, that it closes all the menus and overlays on top of the screen."
+-- Why they stayed: the pause menu and the map hold the game's scripts, and ViceHook runs its mods from one of them
+-- ("Nothing in a mod runs while the pause menu is open", its wiki says), while its overlay goes on showing the last
+-- picture a mod drew. So the mod can't take its picture away once such a screen is up (the stopped clock of
+-- pausedNow is never seen there): the picture has to be gone BEFORE the screen comes. Options opens the pause menu
+-- and Share the map (ViceHook's own test tool opens them so). From the frame one of them is pressed the menu is shut,
+-- from whatever page, and nothing of the mod's is drawn: no panel, no key dial, no score. That lasts SHY.MS after
+-- the button was last seen down; when no screen came after all, the panel is back then.
+-- The plugin makes it certain: while the mod has something on screen (it is told so, "viceshift:shown"), it holds a
+-- press of those buttons back from the game until the mod says its picture is gone, a frame or two, and tells the mod
+-- of a press it holds ("viceshift:hold": the touchpad too, which vh.pad doesn't give). Without the plugin, or with an
+-- older one, the game gets the press at once and the picture goes in the same frame, as well as it can.
+-- Frames that stop coming for SHY.GAP mean such a screen was up (or the game was out of view): the mod draws again
+-- at once, and a button still held from closing that screen counts for nothing until it is let go.
+-- Escape counts too with the mod's menu shut (in the menu it goes back a page and the game doesn't get it: a press
+-- that began there is the menu's until the key is let go).
+HAND.SHY = {MS = 2000, GAP = 400, BUTTONS = {{"start", "Options"}, {"back", "Share"}}, KEY = "ESCAPE"}
+function HAND.shy(now)
+  local Y = HAND.SHY
+  local gap = S.frameAt and now - S.frameAt or 0
+  S.frameAt = now
+  local down
+  local pad = HAS.pad and vh.pad() or nil
+  if pad then
+    for _, b in ipairs(Y.BUTTONS) do
+      if pad[b[1]] == true then down = b[2] break end
+    end
+  end
+  if Y.KEY and HAS.key_down then
+    local ok, esc = pcall(vh.key_down, Y.KEY)
+    if not ok then Y.KEY = nil end  -- (a ViceHook that doesn't know the key's name: not asked again)
+    esc = ok and esc == true
+    if not esc then S.escMenu = false elseif S.menuOpen then S.escMenu = true end
+    if esc and not S.escMenu and not down then down = "Escape" end
+  end
+  if not down and S.shyAsk then down = "a button the plugin held back" end
+  S.shyAsk = nil
+  if gap > Y.GAP then
+    -- >>> dev
+    vh.log(string.format("%s dev: the mod wasn't run for %.1f s (the pause menu, the map, or the game out of view); " ..
+      "its picture was %s%s", TAG, gap / 1000, S.drewLast and "STILL UP when that came" or "off the screen by then",
+      S.shyWhy and string.format(": %s seen %d frames before", S.shyWhy, S.shyFrames or 0) or ""))
+    -- <<< dev
+    S.shyUntil, S.shyWhy, S.shyWait = nil, nil, down ~= nil
+  end
+  if S.shyWait then
+    if down then return false end
+    S.shyWait = false
+  end
+  if down then
+    if not S.shyUntil then S.shyWhy, S.shyFrames = down, 0 end
+    S.shyUntil = now + Y.MS
+  elseif S.shyUntil and now >= S.shyUntil then
+    S.shyUntil, S.shyWhy = nil, nil
+  end
+  if S.shyUntil then S.shyFrames = (S.shyFrames or 0) + 1 end
+  return S.shyUntil ~= nil
+end
+-- What the plugin is told for that: whether anything of the mod's was drawn in this frame. At every change, and five
+-- times a second or so while something is (the plugin stops going by it after 0.4 s of silence).
+function HAND.shownSay(now)
+  local on = S.drew and 1 or 0
+  S.drewLast = S.drew
+  if S.plugin ~= true then return end
+  if on ~= (S.sentShown or 0) or (on == 1 and now - (S.shownAt or 0) >= 150) then
+    vh.emit("viceshift:shown", {on = on})
+    S.sentShown, S.shownAt = on, now
+  end
 end
 
 -- The Developer page, for trying the drift camera's inner numbers live while driving: dev.lua, a file beside
@@ -4675,18 +4752,25 @@ vh.on_frame(function()
   if S.failed then return end
   local now = vh.ticks()
   local dt = frameClock(now)
-  S.sentThisFrame = false
+  S.sentThisFrame, S.drew = false, false
   -- >>> dev
   HAND.lap(false)
   -- <<< dev
-  local ok, err = pcall(padMenu, now)
+  local ok, err = pcall(HAND.shy, now)
+  S.shy = ok and err == true
+  if S.shy then HAND.menuShut() end
+  if ok then ok, err = pcall(padMenu, now) end
   if ok then ok, err = pcall(tick, now, dt) end
   if ok then ok, err = pcall(HAND.insideTick, now) end
-  if ok and S.paused then HAND.menuShut() end
+  if ok and (S.paused or S.shy) then HAND.menuShut() end
   -- >>> dev
   HAND.lap("the rest of driving")
   -- <<< dev
-  if ok and S.menuOpen then ok, err = pcall(menu) end
+  if ok and S.menuOpen then
+    S.drew = true
+    ok, err = pcall(menu)
+  end
+  if ok then ok, err = pcall(HAND.shownSay, now) end
   -- >>> dev
   HAND.lap("the menu")
   HAND.lapSay()
@@ -4782,6 +4866,7 @@ vh.on("viceshift:plugin", function(_, v)
   end
 end)
 vh.on("viceshift:cap_refused", function() S.capRefused = true end)
+vh.on("viceshift:hold", function() S.shyAsk = true end)  -- (the plugin holds a pause or map press back: HAND.shy)
 vh.on("viceshift:view", function(_, v)
   local I = HAND.IN
   if type(v) ~= "table" or not I.since then return end
