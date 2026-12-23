@@ -1568,29 +1568,103 @@ HAND.PRESET_TIPS = {
   {"Preset: Rally", "Quicker, looks into slides and bends, more bumps"},
   {"Preset: Drift, sharp", "The fastest and furthest look into a slide"},
   {"Preset: Drift", "Follows the slide fast and far, and the wheels"},
-  {"Preset: Custom", "Your own values. Move it to pick a preset"},
+  {"Reset presets", "Every preset back to its built-in values"},
+  {"Sure? Press again", "Your own preset values will be lost"},
 }
--- Which preset the settings are now (0: none of them, the player's own)
-function HAND.presetNow()
-  for i, p in ipairs(HAND.PRESETS) do
-    local same = true
-    for k, key in ipairs(HAND.PRESET_KEYS) do
-      local a, b = cfg[key], p[k + 1]
-      if type(b) == "boolean" then same = same and a == b
-      else same = same and type(a) == "number" and math.abs(a - b) < 0.004 end
-    end
-    if same then return i end
+-- Each preset keeps what the player changed in it (his word, Dec 23, 1:06 AM: "maybe the user can save their own
+-- preferred settings on the category they've selected, and then they can be like a restart all to default. At the
+-- bottom just in case they fuck their saves ... I just made the rally a little better, for rallying, but you know
+-- you should be able to save it"). One preset is the chosen one (sel); the settings in force are its values. A
+-- setting of the Following or Head pages that is moved is kept as that preset's own (own[its name], only what
+-- differs from the built-in), in the store under "presets"; going to another preset and back brings it back.
+-- Before, a changed setting made the preset "Custom", and the next move of the slider lost it.
+HAND.PRE = {own = {}, sel = 3, SURE = 3000}
+HAND.PRESET_KEY = {}
+for k, key in ipairs(HAND.PRESET_KEYS) do HAND.PRESET_KEY[key] = k end
+function HAND.presetSame(a, b)
+  if type(b) == "boolean" then return a == b end
+  return type(a) == "number" and type(b) == "number" and math.abs(a - b) < 0.004
+end
+-- A preset's value for its k-th setting: the player's own, else the built-in
+function HAND.presetValue(i, k)
+  local p = HAND.PRESETS[i]
+  local own = HAND.PRE.own[p[1]]
+  if own and own[HAND.PRESET_KEYS[k]] ~= nil then return own[HAND.PRESET_KEYS[k]] end
+  return p[k + 1]
+end
+function HAND.presetSave()
+  local own, any = {}, false
+  for name, t in pairs(HAND.PRE.own) do own[name], any = t, true end
+  vh.store.set("presets", {sel = HAND.PRESETS[HAND.PRE.sel][1], own = any and own or nil})
+end
+-- The settings in force are the chosen preset's: what differs from its built-in values is the player's own.
+-- Says whether that changed anything (then it is kept).
+function HAND.presetOwn()
+  local P = HAND.PRE
+  local p = HAND.PRESETS[P.sel]
+  local mine, any, was = {}, false, P.own[p[1]]
+  local changed = false
+  for k, key in ipairs(HAND.PRESET_KEYS) do
+    if not HAND.presetSame(cfg[key], p[k + 1]) then mine[key], any = cfg[key], true end
+    if (was and was[key]) ~= mine[key] then changed = true end
   end
-  return 0
+  P.own[p[1]] = any and mine or nil
+  if changed then HAND.presetSave() end
+  return changed
+end
+-- At the start, and after Reset to config.lua: what is kept, read with care (a store written by hand or by an older
+-- version), and the chosen preset. None chosen yet (the first run of this version): the built-in the settings are,
+-- else the nearest one, which takes them as its own (his Rally of Dec 23, made while it still said "Custom").
+function HAND.presetLoad()
+  local P = HAND.PRE
+  P.own, P.sel, P.sure = {}, nil, nil
+  local t = vh.store.get("presets", nil)
+  for i, p in ipairs(HAND.PRESETS) do
+    if type(t) == "table" and t.sel == p[1] then P.sel = i end
+    local o = type(t) == "table" and type(t.own) == "table" and t.own[p[1]]
+    if type(o) == "table" then
+      local mine = {}
+      for k, key in ipairs(HAND.PRESET_KEYS) do
+        local v, r = o[key], RANGES[key]
+        if type(v) == "boolean" and type(p[k + 1]) == "boolean" then
+          mine[key] = v
+        elseif type(v) == "number" and v == v and type(p[k + 1]) == "number" then
+          mine[key] = r and clamp(v, r[1], r[2]) or v
+        end
+      end
+      if next(mine) then P.own[p[1]] = mine end
+    end
+  end
+  if not P.sel then
+    local least
+    for i, p in ipairs(HAND.PRESETS) do
+      local n = 0
+      for k, key in ipairs(HAND.PRESET_KEYS) do
+        if not HAND.presetSame(cfg[key], p[k + 1]) then n = n + 1 end
+      end
+      if not least or n < least then P.sel, least = i, n end
+    end
+  end
+  HAND.presetOwn()
 end
 function HAND.presetSet(i)
-  local p = HAND.PRESETS[i]
-  if not p then return end
+  if not HAND.PRESETS[i] then return end
+  HAND.PRE.sel = i
   local t = vh.store.get("menu", {})
   if type(t) ~= "table" then t = {} end
-  for k, key in ipairs(HAND.PRESET_KEYS) do cfg[key], t[key] = p[k + 1], p[k + 1] end
+  for k, key in ipairs(HAND.PRESET_KEYS) do
+    local v = HAND.presetValue(i, k)
+    cfg[key], t[key] = v, v
+  end
   vh.store.set("menu", t)
+  HAND.presetSave()
 end
+-- Every preset back to its built-in values; the chosen one stays the chosen one
+function HAND.presetReset()
+  HAND.PRE.own, HAND.PRE.sure = {}, nil
+  HAND.presetSet(HAND.PRE.sel)
+end
+HAND.presetLoad()
 -- leftAt: the view was given back then, and the plugin hasn't said yet that the game is in third person again
 HAND.IN = {WAIT = 4000, LEAVE = 1000}
 function HAND.insideTick(now)
@@ -4373,6 +4447,7 @@ local function keep(key, value)
   if type(t) ~= "table" then t = {} end
   t[key] = value
   vh.store.set("menu", t)
+  if HAND.PRESET_KEY[key] then HAND.presetOwn() end  -- (a setting of the in-car view's preset: now that preset's own)
   return true
 end
 
@@ -4426,7 +4501,7 @@ end
 HAND.PAGES = {gearing = "GEARING", braking = "BRAKING", camera = "DRIFT CAMERA", inside = "IN-CAR VIEW",
   inside_follow = "IN-CAR VIEW: FOLLOWING", inside_head = "IN-CAR VIEW: HEAD AND POSITION"}
 HAND.PARENT = {inside_follow = "inside", inside_head = "inside"}
-HAND.PAGE_ROWS = {main = 19, gearing = 12, braking = 4, camera = 6, inside = 7, inside_follow = 10, inside_head = 8,
+HAND.PAGE_ROWS = {main = 19, gearing = 12, braking = 4, camera = 6, inside = 8, inside_follow = 10, inside_head = 8,
   dev = 22}  -- about what's under
 -- Into a page, the cursor on its top row (menuTop, in menu). Back out of it, the cursor on the row that opened it:
 -- his word (Dec 23, 12:57 AM), "once you hit back out of a sub menu, make sure it stays on the same that you were as
@@ -4505,14 +4580,27 @@ function HAND.menuPage(page)
       local pick = math.floor(vh.ui.slider("View: " .. HAND.VIEWS[was][1], was, 1, #HAND.VIEWS, 1) + 0.5)
       if pick ~= was and HAND.VIEWS[pick] then keep("neck_view", pick) end
     end
-    do  -- ready-made settings, the calmest first; "Custom" only while the settings are none of them
-      local was = HAND.presetNow()
-      local pick = math.floor(vh.ui.slider("Preset: " .. (was > 0 and HAND.PRESETS[was][1] or "Custom"), was,
-        was > 0 and 1 or 0, #HAND.PRESETS, 1) + 0.5)
-      if pick ~= was and pick >= 1 then HAND.presetSet(pick) end
+    do  -- ready-made settings, the calmest first; each keeps what he changed in it ("yours")
+      local was = HAND.PRE.sel
+      local name = HAND.PRESETS[was][1]
+      local pick = math.floor(vh.ui.slider("Preset: " .. name .. (HAND.PRE.own[name] and " (yours)" or ""), was, 1,
+        #HAND.PRESETS, 1) + 0.5)
+      if pick ~= was and HAND.PRESETS[pick] then HAND.presetSet(pick) end
     end
     if vh.ui.button("Following >") then HAND.menuGo("inside_follow") end
     if vh.ui.button("Head and position >") then HAND.menuGo("inside_head") end
+    do  -- at the bottom, "just in case": every preset as it came. Two presses, so a slip of the thumb loses nothing
+      local now = vh.ticks()
+      local sure = HAND.PRE.sure and now - HAND.PRE.sure < HAND.PRE.SURE
+      if vh.ui.button(sure and "Sure? Press again" or "Reset presets to default") then
+        if sure then
+          HAND.presetReset()
+          vh.notify(TAG .. ": in-car presets back to default")
+        else
+          HAND.PRE.sure = now
+        end
+      end
+    end
   elseif page == "inside_follow" then
     checkbox("neck_slide", "Slide following")
     if cfg.neck_slide then
@@ -4676,8 +4764,10 @@ local function menu()
     if cfg.spawn_point then checkbox("spawn_fix", "Fix car on respawn (L1 + up)") end
     if vh.ui.button("Reset to config.lua") then
       vh.store.delete("menu")
+      vh.store.delete("presets")
       local was = S.on
       cfg = loadConfig()
+      HAND.presetLoad()
       S.on = was
       setOn(cfg.enabled)
       if not cfg.drift_cam then camOff() end
@@ -4856,7 +4946,7 @@ local function padMenu(now)
     for k, v in pairs(type(saved) == "table" and saved or {}) do was[k] = v end
     local c = {}
     for k, v in pairs(cfg) do if type(v) ~= "table" then c[k] = v end end
-    S.comboKeep = {menu = was, cfg = c}
+    S.comboKeep = {menu = was, cfg = c, pre = vh.store.get("presets", nil)}
     if HAND.dev and HAND.dev.keep then S.comboKeep.dev = HAND.dev.keep() end
   end
   if not all then
@@ -4875,6 +4965,9 @@ local function padMenu(now)
       end
       if moved then
         vh.store.set("menu", back.menu)
+        -- (a preset's setting put back is put back in the preset too, and so is which preset is the chosen one)
+        if back.pre == nil then vh.store.delete("presets") else vh.store.set("presets", back.pre) end
+        HAND.presetLoad()
         S.ready = false  -- (the gears are spread again, in case a gear setting moved)
       end
       if back.dev and HAND.dev and HAND.dev.back then HAND.dev.back(back.dev) end

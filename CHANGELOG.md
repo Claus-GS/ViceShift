@@ -27,7 +27,9 @@
   with *In-car view settings >* under it, as the drift camera has. There: **View** (driver's seat, hood, bumper:
   the hood and bumper views are the game's own first person moved onto the car's middle line, fixed to the car),
   **Preset** (Steady, Race, Standard, Rally, Drift, Drift sharp: from a fixed view to the fastest look into a slide;
-  Standard is NeckFX's own; your own values show as Custom), and two pages, *Following >* (slide, track and steering
+  Standard is NeckFX's own; what you change on the two pages below is kept as that preset's own, marked
+  "(yours)", and is there again when you come back to it; *Reset presets to default* at the bottom, pressed twice,
+  puts every preset back as it came), and two pages, *Following >* (slide, track and steering
   following, each with its amount and now its **speed**, and from how small a slide the look starts) and *Head and
   position >* (lean, tilt, braking and power, bumps, and each view's height and forward). NeckFX's own look is about
   half a second behind a fast change of direction: slide speed 250 % or 400 % (the Drift presets) keeps up with it.
