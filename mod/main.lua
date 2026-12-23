@@ -1721,23 +1721,33 @@ function HAND.inside(now)
 end
 
 -- ---- the one camera ---------------------------------------------------------------------------------------------
--- With ViceShift.asi (its hello says "chase") the drift camera is one camera: the game's own third-person camera,
+-- With ViceShift.asi (its hello says "rule") the drift camera is one camera: the game's own third-person camera,
 -- which the plugin places on every frame the game draws. His "Build it" (Dec 23, 12:15 AM) on the research's finding:
 -- every chase camera looked at moves one camera every drawn frame and none blends, while this mod's two script
 -- cameras are blended by the game and each blend ends a few milliseconds off its frame, which is the twitch that
--- was left in slow driving. The rule is the one below, unchanged (the swing, the hold, the ease, the looks): only
--- what it is shown with changes. This side works the view out as ever and says it on each of its frames
--- ("viceshift:chase": the view's yaw and its turning speed, the distance, the height, the road's slope, the lens);
--- there are no script cameras, no blends and no changes of camera kind. Same angle, distance and height: the plugin
+-- was left in slow driving.
+-- And the plugin works the view out itself, with the rule below, number for number (the swing, the hold, the ease,
+-- the spring): his word (Dec 23, 1:51 AM) after the in-car view, which the plugin works out on every drawn frame:
+-- "it has to be like the current perfect chase cam by just using the neck effects physics for complete smoothness".
+-- This side is run on fewer and less even frames than the game draws, so a view worked out here has to be carried
+-- over the frames in between; worked out there, from the car's place on every frame, nothing has to be. This side
+-- says on each of its frames ("viceshift:chase") the rule's numbers (the menu's, the Developer page's), the
+-- distance, the height, the road's slope, the lens, a held look, and its own swing, which it goes on working out
+-- as ever: the plugin's begins there (the first frame, after a break, after a respawn: "anew" counts those).
+-- There are no script cameras, no blends and no changes of camera kind. Same angle, distance and height: the plugin
 -- puts the camera where ringOffset puts a camera steady in the world, looking where POINT_CAM_AT_ENTITY looks.
 -- The plugin answers twice a second ("viceshift:chased"). When it can't (another game build, another mod on that
 -- camera), doesn't answer, or says for two seconds that it placed no frame while the game's own camera shows, the
 -- two blended script cameras are used as before, until the plugin says hello again; the log says why. cam_one =
--- false (config only) keeps them too, and so does the Developer page's "One camera" switch (HAND.ONE.off).
+-- false (config only) keeps them too, and so does the Developer page's "Frame-by-frame chase cam" switch
+-- (HAND.ONE.off): the two cameras are the camera as it was, kept as it is (his word: "let's keep the original one").
+-- (The first one camera, Dec 23, had this side's own swing carried on by the plugin between this side's frames,
+-- "yaw" and "rate". His word, 1:52 AM: "Remove one cam chase cam from the next update. And just store it in the
+-- background for us now." The plugin still does that for a word without "rule"; this side no longer asks for it.)
 HAND.ONE = {WAIT = 2000}
 function HAND.oneOk()
   local O = HAND.ONE
-  return cfg.cam_one ~= false and not O.off and not O.bad and S.pluginInfo ~= nil and S.pluginInfo.chase == true
+  return cfg.cam_one ~= false and not O.off and not O.bad and S.pluginInfo ~= nil and S.pluginInfo.rule == true
 end
 -- SW: the swing (its yaw and turning speed); SNAP: a held look's angle, or nil. True: this frame is the one camera's.
 function HAND.one(now, sw, snap)
@@ -1755,12 +1765,25 @@ function HAND.one(now, sw, snap)
     S.one, O.since, O.heard, O.idle, O.why = true, now, nil, 0, nil
     if not O.said then
       O.said = true
-      vh.log(TAG .. ": the drift camera is the game's own camera, placed by ViceShift.asi on every frame drawn")
+      vh.log(TAG .. ": the drift camera is the game's own camera, placed by ViceShift.asi on every frame drawn, " ..
+        "its view worked out there on every frame too")
     end
   end
   local G = cfg.cam_follow_road and S.grade or nil
-  vh.emit("viceshift:chase", {on = 1, yaw = wrap(sw.y + (snap or 0)), rate = sw.v, dist = cfg.cam_distance,
-    height = camH(), aim = aimAt().z, gx = G and G.x or 0, gy = G and G.y or 0, fov = cfg.cam_fov})
+  if sw ~= O.sw then O.sw, O.anew = sw, (O.anew or 0) % 1000 + 1 end  -- (this side's swing begun anew)
+  local m = O.word  -- (one table, filled anew on every frame)
+  if not m then
+    m = {on = 1, rule = 1}
+    O.word = m
+  end
+  m.yaw, m.rate, m.look, m.anew = wrap(sw.y + (snap or 0)), sw.v, snap or 0, O.anew
+  m.dist, m.height, m.aim, m.fov = cfg.cam_distance, camH(), aimAt().z, cfg.cam_fov
+  m.gx, m.gy, m.tvx, m.tvy = G and G.x or 0, G and G.y or 0, S.tvx or 0, S.tvy or 0
+  -- the rule's numbers, as they are now (chasefx.h has the same ones as built)
+  m.swing, m.lag, m.ease, m.far = cfg.cam_swing, cfg.cam_lag, HAND.EASE_AIM, HAND.FAR
+  m.dead, m.din, m.still, m.quiet = HAND.DEAD, HAND.DEAD_IN, HAND.DEAD_STILL, HAND.DEAD_QUIET
+  m.turn, m.dslide, m.straight, m.doff = HAND.DEAD_TURN, HAND.DEAD_SLIDE, HAND.DEAD_STRAIGHT, HAND.DEAD_OFF
+  vh.emit("viceshift:chase", m)
   local why = O.why
   if not why and now - O.since >= O.WAIT then
     if not O.heard or now - O.heard > 1500 then

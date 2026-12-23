@@ -37,7 +37,7 @@ local TIPS = {
   {"Frames after a look's cut", "Frames a camera rests after a look's cut"},
   {"Stick look speed", "How fast the right stick turns the view"},
   {"Look back when reversing", "The view turns behind as you back up"},
-  {"One camera", "The game's own camera, placed every frame"},
+  {"Frame-by-frame chase cam", "Worked out on every frame drawn. Off: two cameras"},
   {"Game's own gearbox", "The car's real gears. Can cost frame rate"},
   {"Back to built-in", "Every value on this page back as built"},
   {"Main menu", "Back to the main page"},
@@ -65,16 +65,18 @@ end
 -- The view behind when reversing (HAND.AUTO_BACK). Off in the build: after a crash, backing out could twitch the
 -- view. A switch here to try it again: it is kept like the sliders.
 if type(kept) == "table" and kept.AUTO_BACK == true then HAND.AUTO_BACK = true end
--- The one camera (HAND.one, with ViceShift.asi). On in the build; off here, the two blended script cameras are used,
--- to compare the two or if the one camera misbehaves. Kept like the sliders.
-if type(kept) == "table" and kept.ONE_OFF == true and HAND.ONE then HAND.ONE.off = true end
+-- The chase cam worked out frame by frame (HAND.one, with ViceShift.asi): the game's own camera, placed by the plugin
+-- on every frame drawn with the mod's rule. On in the build; off here, the two blended script cameras are used, the
+-- camera as it was: to compare the two, or if the new one misbehaves. Kept like the sliders. (Under a name of its
+-- own: the switch of the first one camera, "One camera", was kept as ONE_OFF, and isn't carried over.)
+if type(kept) == "table" and kept.FRAME_OFF == true and HAND.ONE then HAND.ONE.off = true end
 local function save()
   local t = {}
   for _, r in ipairs(ROWS) do
     if HAND[r[1]] ~= built[r[1]] then t[r[1]] = shown(r) end
   end
   if HAND.AUTO_BACK == true then t.AUTO_BACK = true end
-  if HAND.ONE and HAND.ONE.off == true then t.ONE_OFF = true end
+  if HAND.ONE and HAND.ONE.off == true then t.FRAME_OFF = true end
   vh.store.set("dev", t)
 end
 
@@ -182,12 +184,17 @@ function DEV.page()
     vh.log("Vice Shift dev: the view behind when reversing is " .. (back and "on" or "off"))
   end
   if HAND.ONE then
-    local one = vh.ui.checkbox("One camera", HAND.ONE.off ~= true)
+    -- (the plugin in the game's memory is the one from before an install until the game is started again)
+    local info = S.pluginInfo
+    local name = "Frame-by-frame chase cam" .. (info == nil and " (needs ViceShift.asi)" or
+      (info.rule ~= true and " (restart the game)" or ""))
+    local one = vh.ui.checkbox(name, HAND.ONE.off ~= true)
     if one ~= (HAND.ONE.off ~= true) then
       HAND.ONE.off = not one
       if one then HAND.ONE.bad = nil end  -- (tried again)
       save()
-      vh.log("Vice Shift dev: the one camera is " .. (one and "on" or "off: the two blended cameras"))
+      vh.log("Vice Shift dev: the chase cam is " .. (one and "worked out frame by frame, by the plugin" or
+        "the two blended cameras"))
     end
   end
   if HAND.nativeGearsRow then HAND.nativeGearsRow() end
@@ -196,7 +203,7 @@ function DEV.page()
   vh.ui.label(string.format("Frame %.1f ms (%.0f fps), %d km/h", ms, ms > 0 and 1000 / ms or 0,
     math.floor((S.speed or 0) * 3.6 + 0.5)), 0xE8BFD4FF)
   if S.one then
-    vh.ui.label("Camera: the game's own, placed every frame", 0xE8BFD4FF)
+    vh.ui.label("Camera: frame by frame (the plugin's)", 0xE8BFD4FF)
   else
     vh.ui.label(string.format("Camera: %s, last change: %s", S.carFrame and "with the car" or "steady in the world",
       tostring(S.kindWhy or "none")), 0xE8BFD4FF)

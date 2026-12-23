@@ -59,6 +59,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "chasefx.h"
 #include "neckfx.h"
 #include "version.h"
 
@@ -1118,6 +1119,13 @@ void neckTick(Ent car, bool driving, ULONGLONG now) {
 // this very frame, the yaw carried on for the frames the mod wasn't run on. Same angle, distance and height as the
 // script cameras had: the camera sits DIST behind the view's direction in the world's axes, HEIGHT up (plus the
 // road's rise), and looks at the car's middle AIM up, with no roll.
+// And the rule itself worked out here ("rule": 1 in the mod's word; chasefx.h, ruleHere below): his word, Dec 23,
+// 1:51 AM, after the in-car view, which is worked out here on every drawn frame and is "super smooth at every
+// single speed": the chase cam "has to be like the current perfect chase cam by just using the neck effects physics
+// for complete smoothness". The mod's rule, number for number, run on every frame the game draws from the car's
+// place on that frame, so nothing has to be carried over the frames the mod isn't run on. The mod's word then
+// brings the rule's numbers, a held look, and where its own swing is, to begin from. This is the camera the mod
+// asks for; the yaw-and-rate way above is kept for a mod that sends no "rule" (the first one camera, Dec 23).
 // The plumbing is the in-car view's: the two follow cameras finish through the same function as the first-person
 // one, called from two places (found in FirstPersonRealism by watafoki, MIT, for game build 1.0.2.1; the bytes
 // there are checked before anything is changed). Only the camera the game's director shows is touched, in third
@@ -1139,6 +1147,13 @@ constexpr float kChaseGrade = 0.6f;      // (the mod's GRADE_MAX)
 struct ChaseView {  // the mod's word
     bool on = false;
     float yaw = 0, rate = 0, dist = 5.5f, height = 1.6f, aim = 0.7f, gx = 0, gy = 0, lens = 0;
+    // The rule worked out here (ruleHere below): its numbers as the mod has them, the player's own look (behind, to
+    // a side) on top, the car's travel as the mod has it, and a count that changes when the mod began its own swing
+    // anew (a respawn): the rule begins anew from the mod's yaw then.
+    bool rule = false;
+    chasefx::Settings set;
+    float look = 0, tvx = 0, tvy = 0;
+    int anew = 0;
     uint32_t ms = 0;  // the game's time when it came
 };
 ChaseView g_chaseView;
@@ -1147,6 +1162,7 @@ std::atomic<ULONGLONG> g_chaseAt{0}, g_chaseWroteAt{0};  // when the mod last sp
 std::atomic<uint8_t*> g_chaseCar{nullptr};               // the player's CVehicle while he drives in third person
 std::atomic<uint32_t> g_chaseFrames{0}, g_chaseCalls{0}, g_chaseFarOff{0};
 std::atomic<float> g_chaseWeight{0.f}, g_chaseLens{0.f}, g_gameLens{0.f};
+std::atomic<bool> g_chaseRule{false};  // (for the log: the view is worked out here)
 struct CallSite {
     uintptr_t rva;
     const uint8_t* bytes;  // as the game has them
@@ -1162,6 +1178,13 @@ struct Chaser {  // (the thread the game works its camera out on)
     uint32_t ms = 0;
     bool has = false;
     Pose wrote;
+    // the rule worked out here (ruleHere): its state, the game's time and the car's place on the frame before, and
+    // the mod's count of new beginnings
+    chasefx::Rule rule;
+    uint32_t ruleMs = 0;
+    Packed was{};
+    int anew = -1;
+    float nose = 0;
 } g_chaser;
 
 ChaseView chaseView() {
@@ -1174,6 +1197,31 @@ ChaseView chaseView() {
 // From one place to another, metres.
 neckfx::Vec between(const Packed& from, const Packed& to) {
     return {to.x - from.x + 32.f * float(to.sx - from.sx), to.y - from.y + 32.f * float(to.sy - from.sy), to.z - from.z};
+}
+
+// The view's direction in the world for this frame (radians), by the mod's rule worked out here from the car's place
+// now (chasefx.h). It begins where the mod's own swing is (its yaw, less a held look), with the car's travel as the
+// mod has it: on the first frame, after a break (another camera showed), and when the mod began its swing anew.
+// From then on nothing of the mod's frames is in it but the rule's numbers and the look.
+constexpr uint32_t kRuleFreshMs = 150;  // the mod's word no older than this is of this moment
+float ruleHere(Chaser& k, const ChaseView& v, const Pose& car, uint32_t ms, float step) {
+    const neckfx::Vec f = car.forward.vec();
+    if (f.x * f.x + f.y * f.y > 0.01f) k.nose = std::atan2(f.y, f.x);  // (not of a car on its nose or its tail)
+    const uint32_t gap = ms - k.ruleMs;
+    if (!k.rule.begun() || gap > 350 || v.anew != k.anew) {
+        k.anew = v.anew, k.ruleMs = ms, k.was = car.at;
+        if (v.on && ms - v.ms <= kRuleFreshMs) k.rule.start(v.yaw - v.look, true, v.tvx, v.tvy);
+        else k.rule.start(k.nose);
+        return k.rule.yaw() + v.look;
+    }
+    if (gap == 0) return k.rule.yaw() + v.look;  // the same frame again, or the game is paused: as it is
+    // the time since the last frame: the game's own step, or its timer when a frame was missed in between
+    float dt = std::isfinite(step) && step >= 0.0005f && step <= 0.25f ? step : float(gap) * 0.001f;
+    if (float(gap) > dt * 1500.f + 1.5f) dt = float(gap) * 0.001f;
+    k.ruleMs = ms;
+    const neckfx::Vec m = between(k.was, car.at);
+    k.was = car.at;
+    return k.rule.step(k.nose, m.x, m.y, dt, v.set) + v.look;
 }
 
 void placeCamera(uint8_t* cam) {
@@ -1200,14 +1248,16 @@ void placeCamera(uint8_t* cam) {
     Pose game, p;
     if (!pMemRead(cam + 0x20, &game, sizeof(game)) || !sound(game)) return;
     if (k.has && memcmp(&game, &k.wrote, sizeof(Pose)) == 0) return;  // ours already: the second call of a frame
-    if (ms - k.ms > kChaseBreakMs) k.w = 0;
+    if (ms - k.ms > kChaseBreakMs) k.w = 0, k.rule.reset();
     k.ms = ms;
     const float dt = step > 0 ? std::min(step, 0.1f) : 0.f;
     k.w = std::clamp(k.w + (wanted ? dt : -dt) / kChaseEase, 0.f, 1.f);
     if (!(k.w > 0) || !pMemRead(car + 0x40, &p, sizeof(p)) || !sound(p)) return none();
     // where the mod's rule has the camera: behind the view's direction, in the world's axes, from the car's place now
     const float age = std::min(float(ms - v.ms) / 1000.f, kChaseAhead);
-    const float yaw = v.yaw + v.rate * age, d = v.dist;
+    const float yaw = v.rule ? ruleHere(k, v, p, ms, step) : v.yaw + v.rate * age, d = v.dist;
+    if (!v.rule) k.rule.reset();
+    g_chaseRule.store(v.rule, std::memory_order_relaxed);
     neckfx::Vec off{-d * std::cos(yaw), -d * std::sin(yaw), 0};
     off.z = v.height + std::clamp(v.gx * off.x + v.gy * off.y, -kChaseGrade * d, kChaseGrade * d);
     neckfx::Vec f = neckfx::unit(p.up.vec() * v.aim + off * -1.f);  // at the car's middle, AIM up
@@ -1403,7 +1453,8 @@ void chaseTick(Ent car, bool driving, ULONGLONG now) {
     if (frames && !saidPlaced) {
         saidPlaced = true;
         log("the one camera places the view (%u of the game's last %u camera frames; the game's own field of view "
-            "%.1f, the mod's %.1f)", frames, calls, g_gameLens.load(), g_chaseLens.load());
+            "%.1f, the mod's %.1f; the view is %s)", frames, calls, g_gameLens.load(), g_chaseLens.load(),
+            g_chaseRule.load() ? "worked out here on every frame" : "the mod's, carried on between its frames");
     }
     char json[200];
     if (why) snprintf(json, sizeof(json), "{\"ok\":false,\"why\":\"%s\"}", why);
@@ -1419,7 +1470,7 @@ void sayHello() {
     char json[192];
     snprintf(json, sizeof(json),
              "{\"version\":%d,\"build\":\"%s\",\"hooked\":%s,\"native\":true,\"inside\":true,\"gate\":true,"
-             "\"back\":true,\"chase\":true}", kProtocol,
+             "\"back\":true,\"chase\":true,\"rule\":true}", kProtocol,
              MG_VERSION_STR, g_hooked.load() ? "true" : "false");
     if (pEmit) pEmit("viceshift:plugin", json);
 }
@@ -1476,12 +1527,27 @@ void onChase(const char*, const char* json, void*) {
     v.aim = number("aim", 0.7, -2.f, 5.f);
     v.gx = number("gx", 0, -kChaseGrade, kChaseGrade), v.gy = number("gy", 0, -kChaseGrade, kChaseGrade);
     v.lens = number("fov", 0, 0.f, 120.f);
+    // the rule worked out here: its numbers as main.lua has them (each held to what makes sense)
+    v.rule = field(json, "rule", 0) > 0;
+    const chasefx::Settings built;
+    v.set.swing = number("swing", built.swing, 0.f, 1.5f), v.set.lag = number("lag", built.lag, 0.5f, 40.f);
+    v.set.easeAim = number("ease", built.easeAim, 0.5f, 60.f), v.set.dead = number("dead", built.dead, 0.f, 1.f);
+    v.set.deadIn = number("din", built.deadIn, 0.05f, 5.f), v.set.deadStill = number("still", built.deadStill, 0.f, 5.f);
+    v.set.deadQuiet = number("quiet", built.deadQuiet, 0.f, 1.f), v.set.deadTurn = number("turn", built.deadTurn, 0.f, 6.f);
+    v.set.deadSlide = number("dslide", built.deadSlide, 0.f, 3.2f);
+    v.set.deadStraight = number("straight", built.deadStraight, 0.f, 1.f);
+    v.set.deadOff = number("doff", built.deadOff, 0.f, 1.f);
+    v.set.farthest = number("far", built.farthest, 0.5f, 3.1416f);
+    v.look = number("look", 0, -3.2f, 3.2f);
+    v.tvx = number("tvx", 0, -200.f, 200.f), v.tvy = number("tvy", 0, -200.f, 200.f);
+    v.anew = static_cast<int>(number("anew", 0, 0.f, 1e6f));
     if (pGameBase) memcpy(&v.ms, static_cast<uint8_t*>(pGameBase()) + kGameMs, 4);
     while (g_chaseLock.test_and_set(std::memory_order_acquire)) {}
     if (!v.on) {  // (off: the view it had is kept for the way out)
         const ChaseView was = g_chaseView;
         v.yaw = was.yaw, v.rate = 0, v.dist = was.dist, v.height = was.height, v.aim = was.aim;
         v.gx = was.gx, v.gy = was.gy, v.lens = was.lens;
+        v.rule = was.rule, v.set = was.set, v.look = was.look, v.tvx = was.tvx, v.tvy = was.tvy, v.anew = was.anew;
     }
     g_chaseView = v;
     g_chaseLock.clear(std::memory_order_release);

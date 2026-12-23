@@ -481,7 +481,7 @@ for GTA VI yet.
 | `viceshift:plugin` | plugin, at start, when hooked, and on hello | `{"version": 2, "build": "1.5.0", "hooked": bool, "native": true, "inside": true}` |
 | `viceshift:cap_refused` | plugin | `{}` |
 | `viceshift:neck` | Lua, five times a second while the in-car view is wanted, once more when it isn't | `{"in": 1 or 0, "look": 0 while the player aims or has the phone out, "slide", "track", "steer": how much the head follows each, 0 = off, "far": metres ahead, "sspeed", "tspeed", "stspeed": how fast each follows (1 = NeckFX's own), "from": the slide's dead zone (1 = NeckFX's own, 0 = none), "lean", "tilt", "push", "bumps": the head's shares, "view": 0 driver's seat, 1 hood, 2 bumper, "up", "fwd": that view's height and forward in metres}` |
-| `viceshift:chase` | Lua, on every frame while the one camera is wanted, once with `"on": 0` when it isn't | `{"on": 1, "yaw": where the view looks, world radians, "rate": how fast it turns, "dist", "height", "aim": metres, "gx", "gy": the road's slope, "fov"}` |
+| `viceshift:chase` | Lua, on every frame while the one camera is wanted, once with `"on": 0` when it isn't | `{"on": 1, "rule": 1 (the plugin works the view out), "yaw": the mod's own swing plus the look, world radians, "rate": how fast it turns, "look": a held look's angle, "anew": counts the times the mod began its swing anew, "tvx", "tvy": the car's travel as the mod has it, "dist", "height", "aim": metres, "gx", "gy": the road's slope, "fov", and the rule's numbers: "swing", "lag", "ease", "dead", "din", "still", "quiet", "turn", "dslide", "straight", "doff", "far"}` |
 | `viceshift:chased` | plugin, twice a second meanwhile | `{"ok": true, "frames": camera frames placed since the last, "calls", "first": the game is in first person, "lens": the field of view is ours too, "far"}` or `{"ok": false, "why": "..."}` |
 | `viceshift:shown` | Lua, on every change and five times a second or so while on | `{"on": 1 while the mod has something on screen}` |
 | `viceshift:hold` | plugin, when it holds a pause or map press back | `{"buttons": SDL button bits}` |
@@ -660,9 +660,10 @@ found with `vh.entities_owned`.
 ## The one camera
 
 Since the build after 1.5.0 the drift camera is shown with one camera when `ViceShift.asi` is there: the game's own
-third-person camera, placed by the plugin on every frame the game draws. Everything above about blends, camera kinds
-and hand-overs is what is used without the plugin (`cam_one = false`, another game build, another mod on that
-camera); the rule itself (the swing's spring, the hold, the ease, the looks) is the same in both.
+third-person camera, placed by the plugin on every frame the game draws, the view worked out by the plugin on each
+of those frames. Everything above about blends, camera kinds and hand-overs is what is used without the plugin
+(`cam_one = false`, the Developer page's *Frame-by-frame chase cam* switch off, another game build, another mod on
+that camera); the rule itself (the swing's spring, the hold, the ease, the looks) is the same in both.
 
 Why: every chase camera looked at in other games moves one camera every drawn frame, and none blends. The mod's
 script cameras are blended by the game, each blend a straight line that ends a few milliseconds off its frame, and
@@ -675,12 +676,35 @@ at `+0x00FBCEB5` and `+0x03223153` with the camera in `rsi` and its pose at `+0x
 director shows (`[+0x099FECE8] + 0x238`), in third person, while the player drives and the mod's last word is under
 0.4 s of game time old. The camera goes `dist` behind the view's direction in the world's axes from the car's place
 on that very frame, `height` up plus the road's rise, and looks at the car's middle `aim` up, with no roll: where
-`ringOffset` and `POINT_CAM_AT_ENTITY` put a script camera. Between the mod's words the yaw is carried on at its
-turning speed, a tenth of a second at most. Starting and stopping is eased over 0.35 s between the game's own pose
-and ours. The field of view is set where the game stores it for the frame (`+0x053AFAC5`), eased the same way. The
+`ringOffset` and `POINT_CAM_AT_ENTITY` put a script camera. Starting and stopping is eased over 0.35 s between the
+game's own pose and ours. The field of view is set where the game stores it for the frame (`+0x053AFAC5`), eased the same way. The
 bytes at all three places are checked before anything is changed, and put back on unload. A call that lies across
 two 8-byte cells is changed in three atomic writes, with a two-byte wait in between, so that no thread can run half
 of the old bytes and half of the new.
+
+**The rule, frame by frame.** The view's direction is worked out in the plugin (`plugin/chasefx.h`), which is
+`main.lua`'s rule again, number for number: `swingTarget` (behind where the car goes in a slide), `HAND.dead` (the
+view rests while the car only swivels), the eased aim, the critically damped spring of stiffness `cam_lag`, and
+`HAND.FAR`. It runs once per drawn frame on the car's nose and on how far the car moved since the frame before, with
+the game's own frame length. The reason is the one that makes the in-car view smooth: the mod's script is run on
+fewer and less even frames than the game draws (and not at all on some), so a view worked out there has to be
+carried over the frames in between, and is a little off when the next word comes. The mod still works its own swing
+out as ever and says it with every word: the plugin's begins there on its first frame, after a break (another
+camera showed), and when the mod began its own anew (`anew` counts: a respawn, the camera back after the phone).
+From then on nothing of the mod's frames is in the view but the rule's numbers and a held look, which is added on
+top at once, as a cut.
+
+Checked on the stand-in with 29 drives (slow circles, donuts, corners, drifts from side to side, lane changes,
+parking; `scratch` tools `rule-dump.lua` and `rule-replay.cpp`): with the mod run on every frame of an even 60 a
+second, the plugin's view and the mod's own are the same to a hundredth of a degree on every frame. With frames as
+the game has them (uneven, the mod's clock in steps of 15.6 ms, the mod not run on three frames in ten) they stay
+within a degree on average and 3.2 at worst (in a donut turned the other way), and the view's turning speed steps
+by 1 to 9 degrees a second from frame to frame at worst, against 5 to 24 for the mod's own swing shown on its own
+frames.
+
+The first one camera (Dec 23) had the mod's own swing carried on by the plugin between the mod's frames at its
+turning speed (`yaw` and `rate`, a tenth of a second at most). The plugin still does that for a word without
+`"rule"`; the mod no longer asks for it.
 
 The mod falls back to the script cameras when the plugin says it can't, doesn't answer for two seconds, or says for
 two seconds that it placed no frame while the game's own camera shows.

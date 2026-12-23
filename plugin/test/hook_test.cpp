@@ -5,6 +5,7 @@
 // And the in-car view: the same image with the call that finishes the game's first-person camera at its place, made
 // for real through the plugin's thunk, a car driven past it frame by frame, and a stand-in for the game's view.
 //   g++ -std=c++17 -I plugin/test plugin/test/hook_test.cpp -o build/hook_test && build/hook_test
+#include <vector>
 #include <cstddef>
 #include <cstdio>
 #include <cwchar>
@@ -517,9 +518,9 @@ static void inCarTests() {
     run(4, 14, 40, -40);
     CHECK(std::fabs(turned()) < 0.4f, "all of it off: no look at all, only the body's lean");
     const auto bend = [&](const char* json) { return neck(json), run(5, 18, 0, 25), turned(); };
-    const float near = bend("{\"in\":1,\"look\":1,\"slide\":0.5,\"track\":0.7,\"steer\":0,\"far\":10}");
-    const float far = bend("{\"in\":1,\"look\":1,\"slide\":0.5,\"track\":0.7,\"steer\":0,\"far\":40}");
-    CHECK(near > 2 && far > near * 2, "track following: into the bend, further with a longer distance");
+    const float shortLook = bend("{\"in\":1,\"look\":1,\"slide\":0.5,\"track\":0.7,\"steer\":0,\"far\":10}");
+    const float longLook = bend("{\"in\":1,\"look\":1,\"slide\":0.5,\"track\":0.7,\"steer\":0,\"far\":40}");
+    CHECK(shortLook > 2 && longLook > shortLook * 2, "track following: into the bend, further with a longer distance");
     const float steered = bend("{\"in\":1,\"look\":1,\"slide\":0.5,\"track\":0,\"steer\":1.4,\"far\":20}");
     const float half = bend("{\"in\":1,\"look\":1,\"slide\":0.5,\"track\":0,\"steer\":0.7,\"far\":20}");
     CHECK(half > 0.5f && std::fabs(steered - 2 * half) < 0.5f, "steering following, for when track following is off");
@@ -1111,6 +1112,180 @@ static void chaseTests() {
               "values out of range are held to it");
         chase("garbage");
         CHECK(!g_chaseView.on, "not JSON: off");
+    }
+    // The rule worked out here on every drawn frame ("rule"): main.lua's own, from the car's place on each frame. The
+    // mod's word brings the rule's numbers, a held look, and where its own swing is, to begin from.
+    {
+        int anew = 1;
+        double modYaw = 0;  // the mod's own swing, from the nose (radians): where the rule begins
+        const auto rule = [&](double look = 0, double v = 0, const char* more = "") {
+            const double nose = noseYaw(d);
+            char json[640];
+            snprintf(json, sizeof(json), "{\"on\":1,\"yaw\":%.9g,\"dist\":5.5,\"height\":1.6,\"aim\":0.7,\"gx\":0,\"gy\":0,"
+                     "\"fov\":62,\"rule\":1,\"swing\":0.9,\"lag\":5,\"ease\":8,\"dead\":0.13962634,\"din\":0.8,\"still\":0.7,"
+                     "\"quiet\":0.04363323,\"turn\":0.13962634,\"dslide\":0.10471976,\"straight\":0.01745329,"
+                     "\"doff\":0.01745329,\"far\":2.0943951,\"look\":%.9g,\"tvx\":%.9g,\"tvy\":%.9g,\"anew\":%d%s}",
+                     nose + modYaw + look, look, v * std::cos(nose), v * std::sin(nose), anew, more);
+            chase(json);
+        };
+        // where the view looks along, in the mod's measure, and how far that is round from behind the nose (degrees,
+        // + = towards the car's right)
+        const auto viewYaw = [&] {
+            const neckfx::Vec c = fromCar();
+            return std::atan2(-c.y, -c.x);
+        };
+        const auto turned = [&] { return std::remainder(noseYaw(d) - viewYaw(), 6.283185307179586) * kRad; };
+        const auto settle = [&](double v) {
+            g_chaser = Chaser();
+            modYaw = 0;
+            for (int i = 0; i < 40; i++) rule(0, v), frame(v);
+        };
+        settle(20);
+        CHECK(ours(noseYaw(d)) && looksAtCar(), "rule: straight on, behind the nose, 5.5 m back and 1.6 m up as ever");
+
+        // a slow tight turn: the view trails the nose by the spring's lag (twice the turning speed over cam_lag), the
+        // same on every frame whether the mod is run on it or not
+        const Drive from = d;
+        const uint64_t nowWas = g_testNow;
+        std::vector<double> every, third;
+        for (int pass = 0; pass < 2; pass++) {
+            d = from, g_testNow = nowWas;
+            settle(3);
+            for (int i = 0; i < 300; i++) {
+                if (pass == 0 || i % 3 == 0) rule(0, 3);
+                frame(3, 0, 40);
+                (pass == 0 ? every : third).push_back(turned());
+            }
+        }
+        double apart = 0, jerk = 0;
+        for (size_t i = 0; i < every.size(); i++) apart = std::max(apart, std::fabs(every[i] - third[i]));
+        for (size_t i = 2; i < every.size(); i++)
+            jerk = std::max(jerk, std::fabs(every[i] - 2 * every[i - 1] + every[i - 2]));
+        // (twice the turning speed over cam_lag is 16 degrees; a third of a degree less at 60 frames a second, where
+        // each frame sees the nose where it was at the frame's start)
+        CHECK(std::fabs(every.back() + 15.67) < 0.2, "a slow tight turn: the view trails the nose by 16 degrees, as the mod's spring has it");
+        CHECK(apart < 1e-3, "the same view on every frame with the mod run on one frame in three as on all of them");
+        CHECK(jerk < 0.05, "and no step in it: its turning changes by under a twentieth of a degree from frame to frame");
+
+        // the dead point: the car swivels a few degrees and back, the view rests
+        settle(20);
+        const double rest = viewYaw();
+        double moved = 0;
+        for (int i = 0; i < 120; i++) {
+            rule(0, 20), frame(20, 0, i < 30 ? 10 : (i < 90 ? -10 : 10));  // 5 degrees right, 5 left of straight, back
+            moved = std::max(moved, std::fabs(std::remainder(viewYaw() - rest, 6.283185307179586)) * kRad);
+        }
+        CHECK(moved < 0.01, "the car swivels 5 degrees each way: the view rests (the dead point)");
+
+        // a slide of 30 degrees to the right, held: the view goes 27 of them (cam_swing 0.9), eased, never jumping
+        settle(20);
+        double was = 0, most = 0, early = 0;
+        bool onward = true, good = true;
+        for (int i = 0; i < 420; i++) {
+            rule(0, 20), frame(20, 30, 0);
+            const double t = turned();
+            most = std::max(most, std::fabs(t - was));
+            onward = onward && t >= was - 1e-3;
+            was = t;
+            if (i == 5) early = t;
+            good = good && looksAtCar();
+        }
+        CHECK(std::fabs(was - 27) < 0.3, "a held slide of 30 degrees: the view is 27 degrees round towards where the car goes");
+        CHECK(early < 1 && most < 1.0 && most > 0.1 && onward && good,
+              "eased there: at rest for the first tenth of a second, never a degree a frame, never back");
+        // the same slide at 30 and at 120 frames a second: the same view, a second in (while it turns at its fastest,
+        // 40 degrees a second: within what a frame of 30 a second makes of that) and once it is there
+        double at30 = 0, at120 = 0, end30 = 0, end120 = 0;
+        for (int rate : {30, 120}) {
+            settle(20);
+            for (int i = 0; i < rate * 3; i++) {
+                rule(0, 20);
+                d.frame(20, 30, 0, 1.0 / rate), gameFollow(d), tick(), finalizeAt(kFollowCallA);
+                if (i == rate - 1) (rate == 30 ? at30 : at120) = turned();
+            }
+            (rate == 30 ? end30 : end120) = turned();
+        }
+        CHECK(at30 > 8 && std::fabs(at30 - at120) < 2.5 && std::fabs(end30 - end120) < 0.3 && std::fabs(end120 - 27) < 1.5,
+              "the same view at 30 and at 120 frames a second: a second into the slide, and at its end");
+        // let go: back behind the nose
+        for (int i = 0; i < 360; i++) rule(0, 20), frame(20);
+        CHECK(std::fabs(turned()) < 0.2, "the slide over: behind the nose again");
+        // backing up: the car goes the other way from its nose, and the view stays behind the nose
+        settle(0);
+        for (int i = 0; i < 180; i++) rule(0, 0), frame(8, 180, 0);
+        CHECK(std::fabs(turned()) < 0.2, "backing up: no swing");
+        // the player's look, on top
+        settle(20);
+        rule(3.14159265, 20);
+        frame(20);
+        CHECK(ours(noseYaw(d) + 3.14159265) && looksAtCar(), "a look behind: there at once");
+        rule(0, 20);
+        frame(20);
+        CHECK(ours(noseYaw(d)), "and back at once");
+        // the game paused: its clock stands, the view stays
+        for (int i = 0; i < 120; i++) rule(0, 20), frame(20, 30, 0);
+        const double held = turned();
+        for (int i = 0; i < 30; i++) rule(0, 20), gameFollow(d), tick(), finalizeAt(kFollowCallA);
+        CHECK(held > 3 && std::fabs(turned() - held) < 1e-3, "paused in a slide: the view as it was");
+        // it begins where the mod's own swing is
+        g_chaser = Chaser();
+        modYaw = 20 / kRad;
+        rule(0, 20), frame(20);
+        CHECK(std::fabs(std::remainder(g_chaser.rule.yaw() - (noseYaw(d) + modYaw), 6.283185307179586)) < 1e-4,
+              "the first frame: the rule begins where the mod's own swing is");
+        // the mod began its swing anew (the car put back on the road): at once behind where the mod has it
+        modYaw = 0;
+        for (int i = 0; i < 240; i++) rule(0, 20), frame(20, 30, 0);
+        CHECK(turned() > 20, "(swung into a slide)");
+        anew++;
+        rule(0, 20), frame(20);
+        CHECK(ours(noseYaw(d)), "the mod's swing begun anew: the view is where the mod has it, at once");
+        // the mod silent while the view is eased back to the game's camera: the rule goes on by itself
+        for (int i = 0; i < 12; i++) frame(20, 30, 0);
+        CHECK(g_chaser.rule.begun() && std::isfinite(g_chaser.rule.yaw()), "(the mod silent for a fifth of a second: the rule goes on)");
+        // not asked for: the mod's own yaw, as the first one camera had it
+        chaseYaw(noseYaw(d) + 40 / kRad);
+        frame(20);
+        CHECK(ours(noseYaw(d) + 40 / kRad) && !g_chaser.rule.begun(), "no \"rule\" in the mod's word: the mod's own yaw");
+        chase("{\"on\":1,\"yaw\":0,\"rule\":1,\"lag\":999,\"swing\":7,\"dead\":-1,\"din\":0,\"far\":9,\"tvx\":1e9,\"anew\":-5}");
+        CHECK(g_chaseView.rule && g_chaseView.set.lag == 40 && g_chaseView.set.swing == 1.5f && g_chaseView.set.dead == 0 &&
+              g_chaseView.set.deadIn == 0.05f && std::fabs(g_chaseView.set.farthest - 3.1416f) < 1e-6f && g_chaseView.tvx == 200 &&
+              g_chaseView.anew == 0, "its values out of range are held to it");
+        chase("{\"on\":1,\"yaw\":0,\"rule\":1}");
+        const chasefx::Settings built;
+        CHECK(g_chaseView.set.swing == built.swing && g_chaseView.set.lag == built.lag && g_chaseView.set.dead == built.dead &&
+              g_chaseView.set.farthest == built.farthest, "and the ones not said are main.lua's as built");
+        CHECK(has(g_helloJson, "\"rule\":true"), "the hello says the plugin can");
+    }
+    // the rule by itself (chasefx.h): the car's travel
+    {
+        const chasefx::Settings set;
+        const float dt = 1 / 30.f;
+        // begun with no travel known, the car already at 250 km/h: the swing is there within a few frames
+        chasefx::Rule r;
+        r.start(0);
+        float yaw = 0;
+        for (int i = 0; i < 90; i++) yaw = r.step(0, 70 * dt * std::cos(0.5f), 70 * dt * std::sin(0.5f), dt, set);
+        CHECK(std::fabs(yaw - 0.45f) < 0.01f, "begun at 250 km/h with no travel known: the view swings into the slide all the same");
+        // the travel known as none (a respawn), the car rolling fast: the same
+        r.start(0, true, 0, 0);
+        for (int i = 0; i < 90; i++) yaw = r.step(0, 70 * dt * std::cos(0.5f), 70 * dt * std::sin(0.5f), dt, set);
+        CHECK(std::fabs(yaw - 0.45f) < 0.01f, "nor does a travel of nothing at 250 km/h keep the swing away");
+        // one frame's jump (the car put somewhere else: further than a quarter of a second's travel, as main.lua has
+        // it) is no travel: the view stays
+        bool still = true;
+        for (float jump : {6.4f, 30.f, 500.f}) {
+            r.start(0, true, 20, 0);
+            for (int i = 0; i < 60; i++) yaw = r.step(0, 20 * dt, 0, dt, set);
+            still = still && std::fabs(yaw) < 1e-4f;
+            yaw = r.step(0, 20 * dt, jump, dt, set);
+            for (int i = 0; i < 30; i++) yaw = r.step(0, 20 * dt, 0, dt, set), still = still && std::fabs(yaw) < 1e-4f;
+        }
+        CHECK(still, "the car put 6, 30 or 500 m aside in one frame: nothing swings");
+        // a frame of no length, or of nonsense: the view as it was
+        const float was = r.yaw();
+        CHECK(r.step(0.3f, 1, 1, 0, set) == was && r.step(NAN, 1, 1, dt, set) == was && r.step(0.3f, 1, 1, 5, set) == was &&
+              std::isfinite(r.step(0, NAN, 0, dt, set)), "a frame of no length, or with no number in it, changes nothing");
     }
     // a reload: everything as the game had it
     onUnload();

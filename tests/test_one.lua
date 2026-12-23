@@ -1,9 +1,13 @@
--- The one camera (cam_one): with a ViceShift.asi that says "chase", the drift camera is the game's own camera, placed
--- by the plugin on every frame drawn. This side works the view out with the same rule as ever and says it on each of
--- its frames; there are no script cameras. When the plugin can't, the two blended script cameras are used as before.
--- (The placing itself is the plugin's: plugin/test/hook_test.cpp.)
+-- The chase cam worked out frame by frame (cam_one): with a ViceShift.asi that says "rule", the drift camera is the
+-- game's own camera, placed by the plugin on every frame drawn, its view worked out there with this mod's rule. This
+-- side says the rule's numbers on each of its frames, and its own swing (worked out as ever) for the plugin's to begin
+-- from; there are no script cameras. When the plugin can't, the two blended script cameras are used as before.
+-- (The rule there and the placing are the plugin's: plugin/chasefx.h, plugin/test/hook_test.cpp.)
 local H = dofile("tests/support/sim.lua")
-local CHASE = '{"version":2,"build":"1.5.0","hooked":true,"native":true,"inside":true,"back":true,"chase":true}'
+local CHASE = '{"version":2,"build":"1.5.0","hooked":true,"native":true,"inside":true,"back":true,"chase":true,' ..
+  '"rule":true}'
+-- the plugin of the first one camera (Dec 23): it places the camera, with this side's swing carried on between frames
+local FIRST = '{"version":2,"build":"1.5.0","hooked":true,"native":true,"inside":true,"back":true,"chase":true}'
 local OLD = '{"version":2,"build":"1.5.0","hooked":true,"native":true,"inside":true,"back":true}'
 local PLACED, NONE = '{"ok":true,"frames":30,"calls":60,"first":false,"lens":true,"far":0}',
   '{"ok":true,"frames":0,"calls":60,"first":false,"lens":true,"far":0}'
@@ -57,6 +61,19 @@ test("with the plugin's one camera: no script camera at all, the view said on ev
   ok(math.abs(a.rate) < 0.01, "and doesn't turn")
   eq(a.dist, 5.5, "the menu's distance") eq(a.fov, 62, "its field of view")
   ok(math.abs(a.height - 1.6) < 1e-9, "its height")
+  -- the plugin is asked to work the view out itself, and is given the rule's numbers and where this side's swing is
+  eq(a.rule, 1, "the rule is the plugin's to work out") eq(a.look, 0, "no look held")
+  eq(a.swing, 0.9, "cam_swing") eq(a.lag, 5, "cam_lag") eq(a.ease, 8, "the aim's ease")
+  ok(math.abs(a.dead - math.rad(8)) < 1e-9 and a.din == 0.8 and a.still == 0.7,
+    "the dead point, its catch-up, the rest")
+  ok(math.abs(a.quiet - math.rad(2.5)) < 1e-9 and math.abs(a.turn - math.rad(8)) < 1e-9 and
+     math.abs(a.dslide - math.rad(6)) < 1e-9 and math.abs(a.straight - math.rad(1)) < 1e-9 and
+     math.abs(a.doff - math.rad(1)) < 1e-9 and math.abs(a.far - math.rad(120)) < 1e-9,
+    "and the rest of the hold's numbers")
+  local tv = math.sqrt(a.tvx * a.tvx + a.tvy * a.tvy)
+  ok(math.abs(tv - w.st.speed) < 0.5 and a.tvy > 0 and math.abs(a.tvx) < 0.1,
+    "the car's travel as this side has it: " .. a.tvx .. ", " .. a.tvy)
+  eq(a.anew, 1, "this side's swing begun once")
   ok(math.abs(a.aim - 0.7) < 1e-9, "looking at the car's middle, 0.7 m up, as the script cameras did")
   ok(w.logged("the game's own camera, placed by ViceShift.asi"), "the log says which camera it is, once")
   local n = #said()
@@ -151,6 +168,7 @@ test("it stands aside for the phone as the script cameras did, and is straight b
   fake.phone_open = false
   drive(w, 5, PLACED)
   eq(last().on, 1, "put away: straight back")
+  eq(last().anew, 2, "this side's swing begun anew: the plugin's begins there too")
   eq(#w.st.cams, 0, "with no script camera in between")
 end)
 test("race mode keeps the game's camera", function()
@@ -240,26 +258,87 @@ test("no ViceShift.asi: the two script cameras as before", function()
   ok(w.st.rendering ~= nil, "the script cameras show")
 end)
 
-test("the Developer page's One camera switch: off, the two script cameras; on again, the one camera; kept", function()
+-- his word (Dec 23, 1:51 AM): "let's keep the original one ... the dual cam that has been working"; 1:52 AM: the names
+-- we tell them apart by aren't the menu's
+test("the Developer page's Frame-by-frame chase cam switch: off, the two script cameras as they were; on again; kept",
+function()
   fake.files["dev.lua"] = assert(io.open("mod/dev.lua", "rb")):read("a")
   local w = H.sim({config = H.with({drift_cam = true}), pluginJson = CHASE})
   fake.enter(w.car)
   drive(w, 120, PLACED)
-  eq(#w.st.cams, 0, "the one camera as it comes")
+  eq(#w.st.cams, 0, "frame by frame as it comes")
   fake.press("F12")
   w.step(2, 1)
   ok(w.click("Developer >"), "the Developer page")
   w.step(2, 1)
-  ok(w.click("One camera"), "its switch")
+  ok(w.label("Camera: frame by frame (the plugin's)"), "the page says which camera shows")
+  ok(not w.label("One camera") and not w.label("NeckFX swing"), "one switch for the camera, under a plain name")
+  ok(w.click("Frame-by-frame chase cam"), "its switch")
   drive(w, 120, PLACED)
   ok(#w.st.cams >= 2 and w.st.rendering ~= nil, "off: the script cameras show")
   eq(last().on, 0, "and the plugin was told off")
-  ok(w.store():find('"ONE_OFF":true', 1, true), "kept: " .. w.store())
-  ok(w.click("One camera"), "switched on again")
+  ok(w.has("Camera: steady in the world") or w.has("Camera: with the car"), "the page says so")
+  ok(w.store():find('"FRAME_OFF":true', 1, true), "kept: " .. w.store())
+  ok(w.click("Frame-by-frame chase cam"), "switched on again")
   drive(w, 120, PLACED)
   eq(w.st.rendering, nil, "on: the game's own camera shows again")
-  eq(last().on, 1, "and the plugin is asked")
-  ok(not w.store():find("ONE_OFF", 1, true), "kept: " .. w.store())
+  eq(last().on, 1, "and the plugin is asked") eq(last().rule, 1, "for its own working out")
+  ok(not w.store():find("FRAME_OFF", 1, true), "kept: " .. w.store())
+end)
+test("the first one camera's switch isn't carried over: with it off in the store, the new camera is on", function()
+  fake.files["dev.lua"] = assert(io.open("mod/dev.lua", "rb")):read("a")
+  local w = H.sim({config = H.with({drift_cam = true}), pluginJson = CHASE,
+                   store = '{"dev":{"ONE_OFF":true,"NECK":true,"DEAD":10,"DEAD_IN":0.55,"EASE_AIM":7.5}}'})
+  fake.enter(w.car)
+  drive(w, 120, PLACED)
+  eq(#w.st.cams, 0, "no script camera") eq(last().on, 1, "the plugin is asked")
+  -- and the Developer page's own numbers are the ones the plugin's rule gets
+  local a = last()
+  ok(math.abs(a.dead - math.rad(10)) < 1e-9, "his dead point, 10 degrees: " .. math.deg(a.dead))
+  eq(a.din, 0.55, "his catch-up") eq(a.ease, 7.5, "his aim ease")
+end)
+test("the menu's swing and lag go to the plugin's rule", function()
+  local w = start({cam_swing = 0.6, cam_lag = 8})
+  drive(w, 60, PLACED)
+  eq(last().swing, 0.6, "cam_swing") eq(last().lag, 8, "cam_lag")
+end)
+test("a held look goes to the plugin as a look of its own, on top of this side's swing", function()
+  local w = start()
+  drive(w, 120, PLACED)
+  local ahead = last().yaw
+  fake.pad_state.rs = true  -- R3: the look behind
+  drive(w, 5, PLACED)
+  ok(math.abs(math.abs(last().look) - math.pi) < 1e-6, "a look behind: " .. tostring(last().look))
+  ok(math.abs(wrapDeg(math.deg(last().yaw - last().look - ahead))) < 0.5, "the yaw less the look is the swing itself")
+  eq(last().anew, 1, "the swing isn't begun anew for a look")
+  fake.pad_state.rs = false
+  drive(w, 5, PLACED)
+  eq(last().look, 0, "let go")
+end)
+test("the plugin of the first one camera, before a restart: the two script cameras, and the switch says to restart",
+function()
+  fake.files["dev.lua"] = assert(io.open("mod/dev.lua", "rb")):read("a")
+  local w = H.sim({config = H.with({drift_cam = true}), pluginJson = FIRST})
+  fake.enter(w.car)
+  drive(w, 120, PLACED)
+  eq(#said(), 0, "nothing asked of that plugin: its way is out of this build")
+  ok(#w.st.cams >= 2 and w.st.rendering ~= nil, "the script cameras show")
+  fake.press("F12")
+  w.step(2, 1)
+  ok(w.click("Developer >"), "the Developer page")
+  w.step(2, 1)
+  ok(w.label("Frame-by-frame chase cam (restart the game)") and not w.label("Frame-by-frame chase cam"), "says so")
+end)
+test("no plugin at all: the switch says what it needs", function()
+  fake.files["dev.lua"] = assert(io.open("mod/dev.lua", "rb")):read("a")
+  local w = H.sim({config = H.with({drift_cam = true}), plugin = false})
+  fake.enter(w.car)
+  w.step(120, 1)
+  fake.press("F12")
+  w.step(2, 1)
+  ok(w.click("Developer >"), "the Developer page")
+  w.step(2, 1)
+  ok(w.label("Frame-by-frame chase cam (needs ViceShift.asi)"), "says so")
 end)
 
 -- his word (Dec 23, 1:40 AM): the recorder on for his test of the new camera. It only wrote with a script camera.

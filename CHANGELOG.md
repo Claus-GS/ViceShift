@@ -2,14 +2,18 @@
 
 ## Next (not released)
 
-- **The drift camera is one camera.** With `ViceShift.asi`, the drift camera is now the game's own third-person
-  camera, which the plugin places on every frame the game draws, with the same rule as before (the swing, the hold,
-  the looks) and the same angle, distance, height and field of view. There are no script cameras and no blends
-  any more, which is where the small twitches in slow driving came from: each blend ended a few milliseconds off
-  its frame. Coming and going (the phone, getting out) is eased over a third of a second instead of a cut. Without
-  the plugin, on another game build, or with another mod on that camera, the two blended script cameras are used
-  as before, and `ViceHook.log` says why; `cam_one = false` in `config.lua` or the Developer page's *One camera*
-  switch keeps them too. The follow camera's addresses are from
+- **The drift camera is worked out frame by frame.** With `ViceShift.asi`, the drift camera is now the game's own
+  third-person camera, which the plugin places on every frame the game draws, and the plugin works the view out
+  itself on each of those frames, from where the car is on that frame, the way it does the in-car view. The rule is
+  the same as before, number for number (the swing into a slide, the dead point, the lag behind the nose, the
+  looks), with the same angle, distance, height and field of view; the menu's and the Developer page's numbers
+  apply to it as before. There are no script cameras and no blends, which is where the small twitches in slow
+  driving came from: the mod's script is run on fewer and less even frames than the game draws, and each blend
+  between them ended a few milliseconds off its frame. Coming and going (the phone, getting out) is eased over a
+  third of a second instead of a cut. The camera as it was, two blended script cameras, is kept as it is: it is
+  used without the plugin, on another game build or with another mod on that camera (`ViceHook.log` says why), with
+  `cam_one = false` in `config.lua`, and with the Developer page's *Frame-by-frame chase cam* switch off, to
+  compare the two. The follow camera's addresses are from
   [FirstPersonRealism](https://github.com/watafoki/FirstPersonRealism) by watafoki (MIT).
 - **Back keeps your place in the menu.** Back, Circle or Escape out of a page leaves the cursor on the row that
   opened it, instead of the page's top row. Opening a page still starts on its first row.

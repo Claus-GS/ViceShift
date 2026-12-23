@@ -15,6 +15,9 @@ typedef unsigned long long ULONGLONG;
 typedef void* LPVOID;
 typedef void* HMODULE;
 typedef struct { DWORD dwAllocationGranularity; } SYSTEM_INFO;
+// (two words the real header makes macros of, from 16-bit days: a field or a variable can't be named so)
+#define far
+#define near
 #define TRUE 1
 #define FALSE 0
 #define APIENTRY

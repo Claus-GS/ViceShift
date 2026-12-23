@@ -87,8 +87,9 @@ return {
                              -- (false: level in the world, so high over the road behind a car that climbs)
   cam_height = 1.6,          -- metres up (0.5 to 4), kept the same above the road on low and high cars
   cam_fov = 62.0,            -- field of view (40 to 100)
-  cam_one = true,            -- with "blend" and ViceShift.asi: the drift camera is the game's own camera, placed on
-                             -- every frame drawn (the smoothest). false: two script cameras blended, as before 1.6
+  cam_one = true,            -- with "blend" and ViceShift.asi: the drift camera is the game's own camera, worked
+                             -- out and placed on every frame drawn (the smoothest). false: two script cameras
+                             -- blended, as before 1.6
   cam_method = "blend",      -- "blend" (swings with the slide; the smoothest), "prop" (swings, on a hidden prop)
                              -- or "fixed" (always straight behind)
   cam_ride_with_car = true,  -- true: in a donut or a spin the camera turns with the car (one switch into it, one
