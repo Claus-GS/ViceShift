@@ -41,6 +41,13 @@ local function drive(w, n, answer, throttle)
     w.step(1, throttle or 1)
   end
 end
+-- one frame more: is the view the plugin's on it (asked of it, and no script camera)?
+local function plugins(w)
+  local n = #said()
+  w.step(1, 1)
+  local t = said()
+  return #t == n + 1 and t[#t].on == 1 and #w.st.cams == 0
+end
 -- a slide: the nose 45 degrees left of where the car goes, which has turned 20 degrees with it (tests/test_camera.lua)
 local function slide(w)
   w.st.steady = true
@@ -212,6 +219,46 @@ test("the plugin doesn't answer: the two script cameras after two seconds", func
   ok(w.logged("ViceShift.asi doesn't answer"), "no answer for two seconds: said")
   drive(w, 60)
   ok(w.st.rendering ~= nil, "the script cameras show")
+end)
+-- His first drive on the one camera (Dec 23, 1:38 AM): 9.6 s in the pause menu's Options, and on the first frame
+-- back "ViceShift.asi doesn't answer": the two cameras for the rest of the drive. The mod isn't run in the pause
+-- menu, on the map or with the game out of front, and the plugin, hearing nothing, says nothing.
+for _, away in ipairs({450, 1600, 9600, 600000}) do  -- (ms; 9600 is his pause)
+  test("back from the pause menu, the map or the game out of front, " .. away .. " ms: the camera stays the plugin's",
+    function()
+      local w = start()
+      drive(w, 60 * 4, PLACED)
+      ok(plugins(w), "the one camera shows")
+      fake.now = fake.now + away  -- (the mod isn't run, the clock goes on)
+      ok(plugins(w), "the first frame back: still the plugin's")
+      ok(not w.logged("the one camera can't be used"), "nothing given up")
+      drive(w, 60 * 4, PLACED)  -- (it answers again, as it does once it hears)
+      ok(plugins(w), "and it stays so: no script camera")
+      fake.now = fake.now + away  -- (and a second time)
+      drive(w, 60 * 4, PLACED)
+      ok(plugins(w) and not w.logged("the one camera can't be used"), "nor the second time")
+    end)
+end
+test("a plugin that stays silent after the pause is still found out, two seconds on", function()
+  local w = start()
+  drive(w, 60 * 4, PLACED)
+  fake.now = fake.now + 9600
+  drive(w, 100)  -- (1.6 s back, nothing heard: still waited for)
+  ok(plugins(w) and not w.logged("ViceShift.asi doesn't answer"), "waited for anew, for two seconds")
+  drive(w, 60)
+  ok(w.logged("ViceShift.asi doesn't answer"), "then said")
+  drive(w, 60)
+  ok(w.st.rendering ~= nil, "and the script cameras show")
+end)
+test("a long frame is no pause: the plugin's answers still count as they came", function()
+  local w = start()
+  drive(w, 60 * 4, PLACED)
+  for _ = 1, 20 do  -- (frames of a third of a second, as a loading stutter: under the gap, the answers go on)
+    fake.now = fake.now + 300
+    fake.event("viceshift:chased", PLACED)
+    w.step(1, 1)
+  end
+  ok(plugins(w) and not w.logged("the one camera can't be used"), "nothing given up")
 end)
 test("the plugin answers but places no frame, with the game's own camera showing: the two script cameras", function()
   local w = start()

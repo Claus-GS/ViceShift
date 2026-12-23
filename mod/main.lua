@@ -1744,7 +1744,12 @@ end
 -- (The first one camera, Dec 23, had this side's own swing carried on by the plugin between this side's frames,
 -- "yaw" and "rate". His word, 1:52 AM: "Remove one cam chase cam from the next update. And just store it in the
 -- background for us now." The plugin still does that for a word without "rule"; this side no longer asks for it.)
-HAND.ONE = {WAIT = 2000}
+-- (A time in which this side wasn't run is no silence of the plugin's: the pause menu, the map, the game out of
+-- front. It heard nothing then and said nothing. His first drive on the one camera, Dec 23, 1:38 AM: back from 9.6 s
+-- in the pause menu's Options the first frame found the last answer ten seconds old, "ViceShift.asi doesn't
+-- answer", and the rest of that drive was on the two cameras. After a gap of HAND.ONE.GAP the answer is waited for
+-- anew; 400 ms is where the plugin lets go of the camera for want of a word from here.)
+HAND.ONE = {WAIT = 2000, GAP = 400}
 function HAND.oneOk()
   local O = HAND.ONE
   return cfg.cam_one ~= false and not O.off and not O.bad and S.pluginInfo ~= nil and S.pluginInfo.rule == true
@@ -1768,7 +1773,10 @@ function HAND.one(now, sw, snap)
       vh.log(TAG .. ": the drift camera is the game's own camera, placed by ViceShift.asi on every frame drawn, " ..
         "its view worked out there on every frame too")
     end
+  elseif now - (O.ran or now) > O.GAP then  -- (this side wasn't run: the plugin is waited for anew)
+    O.since, O.heard, O.idle = now, nil, 0
   end
+  O.ran = now
   local G = cfg.cam_follow_road and S.grade or nil
   if sw ~= O.sw then O.sw, O.anew = sw, (O.anew or 0) % 1000 + 1 end  -- (this side's swing begun anew)
   local m = O.word  -- (one table, filled anew on every frame)
