@@ -1,7 +1,41 @@
 # Vice Shift
 
-A Forza-style **sequential manual gearbox** and a **drift chase camera** for GTA VI story mode on PC, as a
-[ViceHook](https://github.com/0x000NULL/vicehook) mod.
+A Forza-style **sequential manual gearbox**, a **drift chase camera** and an **in-car view** for GTA VI story mode
+on PC, as a [ViceHook](https://github.com/0x000NULL/vicehook) mod.
+
+<p align="center">
+  <img src="docs/media/chase-cam.webp" width="800"
+       alt="Gameplay: the drift chase camera swings out as the car slides under a hotel canopy, with the gear panel in the corner">
+</p>
+<p align="center">
+  <em>The drift chase camera swings out with the slide. It is worked out anew on every frame the game draws,
+  and it never cuts.</em>
+</p>
+
+<p align="center">
+  <img src="docs/media/in-car-bumper.jpg" width="32%"
+       alt="The in-car view from the bumper, with its page of the menu">
+  <img src="docs/media/in-car-hood.jpg" width="32%"
+       alt="The in-car view from the hood, with its page of the menu">
+  <img src="docs/media/in-car-seat.jpg" width="32%"
+       alt="The in-car view from the driver's seat, with the head and position sliders">
+</p>
+<p align="center">
+  <em>The in-car view from the bumper, from the hood and from the driver's seat, each set in the menu.</em>
+</p>
+
+<p align="center">
+  <img src="docs/media/in-car-view.webp" width="800"
+       alt="Gameplay: the in-car view from the driver's seat, the head leaning into a drift under the same canopy">
+</p>
+<p align="center">
+  <em>In the driver's seat your head leans and looks into the slide.</em>
+</p>
+
+<p align="center">
+  <b><a href="https://libertycity.net/files/gta-6/250846-vice-shift-manual-gearbox-drift-chase.html">Download Vice Shift on LibertyCity</a></b>,
+  where the full clips play with sound.
+</p>
 
 Circle shifts up, Square shifts down, and L1 can be a clutch. Each gear has a real rev limiter, which buzzes the
 pad: on it the car gains no more speed, and the game's own physics are otherwise left alone, so slides and drifts
@@ -86,7 +120,8 @@ If you can help with any of these, open an issue or a pull request.
 Close the game first.
 
 **With ViceHook's installer** (recommended): download `ViceShift-<version>.zip` from
-[Releases](../../releases), then from a command prompt in ViceHook's folder:
+[LibertyCity](https://libertycity.net/files/gta-6/250846-vice-shift-manual-gearbox-drift-chase.html), which has the
+newest version, or from [Releases](../../releases), then from a command prompt in ViceHook's folder:
 
 ```
 install.bat -Mod path\to\ViceShift-1.6.0.zip
