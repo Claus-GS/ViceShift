@@ -1362,7 +1362,7 @@ local function camRecord(now, dt, pos, fx, fy, L, moved, rx, angles)
   end
   local slide = math.deg(wrap(math.atan(S.vy, S.vx) - math.atan(fy, fx)))
   REC.lines[#REC.lines + 1] = string.format("%d,%.1f,%.2f,%.1f,%.2f,%.3f,%.3f,%d,%s,%s,%s", now - REC.from, dt * 1000,
-    S.speed, slide, rx, L.x, L.y, moved and 1 or 0, rel(try("CAM::GET_CAM_COORD", S.cam)),
+    S.speed, slide, rx, L.x, L.y, moved and 1 or 0, rel(S.cam and try("CAM::GET_CAM_COORD", S.cam) or nil),
     rel(try("CAM::GET_FINAL_RENDERED_CAM_COORD")),
     S.prop and rel(try("ENTITY::GET_ENTITY_COORDS", S.prop, true)) or ",")
   local fc = try("CAM::GET_FINAL_RENDERED_CAM_COORD")
@@ -1845,7 +1845,17 @@ local function camTick(car, pos, fv, dt, pad, now)
       if math.abs(far) > HAND.FAR then sw.y = wrap(tw - (far > 0 and HAND.FAR or -HAND.FAR)) end
     end
     -- the one camera (HAND.one): the view goes to the plugin, and nothing below is needed
-    if HAND.one(now, sw, snap) then return end
+    if HAND.one(now, sw, snap) then
+      -- (the record, cam_debug, as with the script cameras: what the mod asked for on this tick, and what the game
+      -- showed. There is no script camera and no blend: cam_x/cam_y are empty, moved and blend_ms are 0)
+      if cfg.cam_debug and S.one then
+        local view = wrap(sw.y + (snap or 0))
+        local ox, oy = -cfg.cam_distance * math.cos(view), -cfg.cam_distance * math.sin(view)
+        camRecord(now, dt, pos, fx, fy, {x = ox * fy - oy * fx, y = ox * fx + oy * fy}, false, rx,
+          {nose = nose, tw = tw, y = sw.y, aim = view, raw = raw, rigid = false, tv = tv, ms = 0, look = snap})
+      end
+      return
+    end
     -- Below about 30 km/h the camera is carried in whichever frame its aim moves least in: turning with the car
     -- through a slow turn, a donut or at a crawl (the game carries it every frame it draws, whether the mod ran on
     -- that frame or not; the body's lean is taken out as it is attached: levelOffset); steady in the world where the

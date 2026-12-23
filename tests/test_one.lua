@@ -261,3 +261,33 @@ test("the Developer page's One camera switch: off, the two script cameras; on ag
   eq(last().on, 1, "and the plugin is asked")
   ok(not w.store():find("ONE_OFF", 1, true), "kept: " .. w.store())
 end)
+
+-- his word (Dec 23, 1:40 AM): the recorder on for his test of the new camera. It only wrote with a script camera.
+test("the recorder (cam_debug) writes with the one camera too: the view asked for and what the game showed", function()
+  local w = start({cam_debug = true})
+  drive(w, 60 * 14, PLACED)
+  eq(#w.st.cams, 0, "no script camera")
+  ok(w.logged("camdebug-banshee.csv written"), "logged")
+  local csv = fake.files["camdebug-banshee.csv"] or ""
+  ok(csv:find("^ms,dt_ms,speed"), "header")
+  local head, rows = nil, {}
+  for line in csv:gmatch("[^\n]+") do
+    local t = {}
+    for cell in (line .. ","):gmatch("([^,]*),") do t[#t + 1] = cell end
+    if not head then head = t else rows[#rows + 1] = t end
+  end
+  ok(#rows > 500, "rows: " .. #rows)
+  local col = {}
+  for i, name in ipairs(head) do col[name] = i end
+  local r = rows[#rows]
+  eq(#r, #head, "as many cells as columns")
+  eq(r[col.cam_x], "", "no script camera's place")
+  eq(tonumber(r[col.moved]), 0, "no blend") eq(tonumber(r[col.blend_ms]), 0, "of any length")
+  local wx, wy = tonumber(r[col.want_x]), tonumber(r[col.want_y])
+  ok(math.abs(math.sqrt(wx * wx + wy * wy) - 5.5) < 0.01,
+    "the view asked for, at the camera's distance: " .. wx .. ", " .. wy)
+  ok(wy < -5, "behind the car on a straight")
+  ok(tonumber(r[col.clock]) and tonumber(r[col.rot_z]) and tonumber(r[col.frame]),
+    "the clock, the view shown, the frame")
+  ok(not w.logged("failed"), "no game call failed")
+end)
