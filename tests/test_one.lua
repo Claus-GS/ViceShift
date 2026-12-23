@@ -426,7 +426,7 @@ test("the developer's meter asks the plugin once a second, and its ten seconds' 
   local w = H.sim({config = H.with({drift_cam = true}), pluginJson = CHASE})
   fake.enter(w.car)
   local spent = '{"cam":0.40,"camMost":3.0,"camN":50,"tick":2.50,"tickMost":9.0,"tickN":50,"guard":800.0,' ..
-    '"guardMost":1300.0,"guardN":2,"lensN":50}'
+    '"guardMost":1300.0,"guardN":2,"quick":0.35,"quickMost":1.5,"quickN":250,"lensN":50}'
   for i = 1, 700 do
     if i % 30 == 1 then fake.event("viceshift:chased", PLACED) end
     if i % 60 == 0 then fake.event("viceshift:spent", spent) end
@@ -443,7 +443,8 @@ test("the developer's meter asks the plugin once a second, and its ten seconds' 
   ok(line:find("camera frame by frame", 1, true), "it says which camera showed: " .. line)
   ok(line:find("its camera work 0.40 us a call (3 at most,", 1, true), "the camera's time, the calls weighed: " .. line)
   ok(line:find("its script 2.50 us a tick (9 at most,", 1, true), "the script's: " .. line)
-  ok(line:find("guarded reads of 800 us (1300 at most)", 1, true), "and the guarded reads: " .. line)
+  ok(line:find("guarded reads of 800 us (1300 at most)", 1, true), "the guarded reads: " .. line)
+  ok(line:find("quick page checks of 0.35 us (1.5 at most)", 1, true), "and the quick page checks: " .. line)
 end)
 
 test("the meter's line names the two cameras when they show, and the game's own with the drift camera off", function()

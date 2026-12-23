@@ -50,6 +50,9 @@
 //   plugin -> Lua  "viceshift:view"   {"ok": true, "first": is the game in first person} five times a second, or
 //                                      {"ok": false, "why": "..."} when it can't.
 #include <windows.h>
+#ifdef _WIN32
+#include <psapi.h>  // (for the shape of PSAPI_WORKING_SET_EX_INFORMATION alone: nothing of psapi.dll is used)
+#endif
 
 #include <atomic>
 #include <cmath>
@@ -139,12 +142,15 @@ void log(const char* fmt, ...) {
 // frame rate: his report, Dec 23, 2:49 AM ("with the frame by frame chase cam, I lose about 20 FPS"), and his log
 // (41 frames a second against 45 with the two cameras, the mod's own time the same; ViceHook: "plugin ViceShift.asi
 // takes 5.0 ms a frame").
-// So a place in this code that reads the same block again and again asks once: when the block is first read there,
-// when it is on other pages than the last time, and again every kPeekMs (each place a little apart from the others,
-// kPeekApart, so that no frame waits for several). In between it is copied as it is. What the guarded read is for
-// stays: memory that isn't there (another build, the game still loading) is found on the first read, and what the
-// game takes away later within kPeekMs. The car is the one thing a camera reads that the game can take away while
-// the camera runs: see carVouched().
+// (ViceHook 0.31.0 asks Windows the quick way, 0.35 us by its notes; his is 0.24.0, and the release has to be good
+// on any.)
+// So a place in this code that reads the same block on every frame asks Windows itself, the quick way: are these one
+// or two pages in the working set (so there, touched, no guard page) and readable (K32QueryWorkingSetEx, about the
+// pages alone: under a microsecond). Yes: the block is copied as it is. No, or not known (a large page, a page not
+// touched yet, a Windows without the call): ViceHook's guarded read, the long way, and its yes stands for that place
+// and those pages for kPeekMs (each place a little apart from the others, kPeekApart, so that no frame waits for
+// several). What the guarded read is for stays: memory that isn't there is never read. The car is the one thing a
+// camera reads that the game can take away while the script thread is held: see carVouched().
 // For the one camera only so far (his word, Dec 23, 3:08 AM: "it also has to be done for the neck effects once it's
 // figured out and fixed for Chase Cam. But let's do the testing on Chase Cam first"): the in-car view's frame and the
 // game's own gearbox, which ask on every frame and ten times a second, still ask every time.
@@ -182,7 +188,34 @@ struct Spent {
         *avg = c ? double(s) * us / double(c) : 0.0, *top = double(m) * us, *count = c;
     }
 };
-Spent g_spentGuard, g_spentCamera, g_spentScript;  // the guarded reads, the one camera's frame, the script's tick
+Spent g_spentGuard, g_spentQuick, g_spentCamera, g_spentScript;  // ViceHook's guarded reads, the quick page questions,
+                                                                 // the one camera's frame, the script's tick
+
+// Windows' quick question about pages, from kernel32 by name (Windows 7 on); without it everything goes the long way.
+using PagesFn = BOOL (WINAPI*)(HANDLE, PVOID, DWORD);
+PagesFn pPages;
+constexpr DWORD kReadable = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE |
+                            PAGE_EXECUTE_WRITECOPY;
+// Pages FIRST to LAST are in the working set and readable, as far as Windows says now. A guard, no-access, free or
+// never touched page is never in the working set; a large page is left to the long way, as ViceHook leaves it.
+bool pagesThere(uintptr_t first, uintptr_t last) {
+    if (!pPages || last - first > 1) return false;  // (what is read here is well under a page: one page or two)
+    PSAPI_WORKING_SET_EX_INFORMATION ws[2];
+    memset(ws, 0, sizeof(ws));
+    const DWORD count = static_cast<DWORD>(last - first + 1);
+    for (DWORD i = 0; i < count; i++) ws[i].VirtualAddress = reinterpret_cast<void*>((first + i) << 12);
+    const int64_t t0 = perfNow();
+    const BOOL ok = pPages(GetCurrentProcess(), ws, count * static_cast<DWORD>(sizeof(ws[0])));
+    g_spentQuick.add(perfNow() - t0);
+    if (!ok) return false;
+    for (DWORD i = 0; i < count; i++) {
+        const auto& v = ws[i].VirtualAttributes;
+        const DWORD protection = static_cast<DWORD>(v.Win32Protection);
+        if (!v.Valid || v.LargePage || v.Bad || !(protection & kReadable) || (protection & (PAGE_GUARD | PAGE_NOACCESS)))
+            return false;
+    }
+    return true;
+}
 
 // ViceHook's guarded read, its time counted
 bool ask(const void* from, void* out, size_t n) {
@@ -196,9 +229,9 @@ bool peek(Peek& k, const void* from, void* out, size_t n) {
     if (a < 0x10000 || !n || a + n < a) return false;
     const uintptr_t first = a >> 12, last = (a + n - 1) >> 12;
     const ULONGLONG now = GetTickCount64();
-    // (each place asks again at its own pace, so that no frame has to wait for several of them)
+    // (the long way's yes: each place asks again at its own pace, so that no frame has to wait for several of them)
     const ULONGLONG every = kPeekMs + kPeekApart * ((reinterpret_cast<uintptr_t>(&k) / sizeof(Peek)) % 8);
-    if (first == k.first && last == k.last && now - k.at < every) {
+    if ((first == k.first && last == k.last && now - k.at < every) || pagesThere(first, last)) {
         memcpy(out, from, n);
         return true;
     }
@@ -1644,24 +1677,25 @@ void onChase(const char*, const char* json, void*) {
     g_chaseAt.store(GetTickCount64(), std::memory_order_relaxed);
 }
 // The developer's meter (dev.lua, not in the release) asks once a second; while it does, the plugin says once a second
-// what its own work took: the one camera's frame, the script thread's tick, and the guarded reads (microseconds: the
-// average, the most, how many). Nothing is said to a mod that doesn't ask.
+// what its own work took: the one camera's frame, the script thread's tick, ViceHook's guarded reads and the quick
+// page questions (microseconds: the average, the most, how many). Nothing is said to a mod that doesn't ask.
 std::atomic<ULONGLONG> g_meterAt{0};
 void onMeter(const char*, const char*, void*) { g_meterAt.store(GetTickCount64(), std::memory_order_relaxed); }
 void spentTick(ULONGLONG now) {
     static ULONGLONG sentAt;
     if (now - g_meterAt.load(std::memory_order_relaxed) >= 3000 || now - sentAt < 1000) return;
-    double c, cm, t, tm, g, gm;
-    uint32_t cn, tn, gn;
+    double c, cm, t, tm, g, gm, q, qm;
+    uint32_t cn, tn, gn, qn;
     g_spentCamera.take(&c, &cm, &cn), g_spentScript.take(&t, &tm, &tn), g_spentGuard.take(&g, &gm, &gn);
+    g_spentQuick.take(&q, &qm, &qn);
     const uint32_t lens = g_lensCalls.exchange(0, std::memory_order_relaxed);
     const bool first = now - sentAt > 5000;  // (what gathered while nobody asked isn't of this second)
     sentAt = now;
     if (first || !pEmit) return;
-    char json[320];
+    char json[400];
     snprintf(json, sizeof(json), "{\"cam\":%.2f,\"camMost\":%.1f,\"camN\":%u,\"tick\":%.2f,\"tickMost\":%.1f,"
-             "\"tickN\":%u,\"guard\":%.1f,\"guardMost\":%.1f,\"guardN\":%u,\"lensN\":%u}",
-             c, cm, cn, t, tm, tn, g, gm, gn, lens);
+             "\"tickN\":%u,\"guard\":%.1f,\"guardMost\":%.1f,\"guardN\":%u,\"quick\":%.2f,\"quickMost\":%.1f,"
+             "\"quickN\":%u,\"lensN\":%u}", c, cm, cn, t, tm, tn, g, gm, gn, q, qm, qn, lens);
     pEmit("viceshift:spent", json);
 }
 void onShown(const char*, const char* json, void*) {
@@ -1711,8 +1745,9 @@ void scriptMain() {
     if (pUnloadHandlerRegister) pUnloadHandlerRegister(g_module, onUnload);
     const uint32_t hv = pHookVersion ? pHookVersion() : 0;
     log("%s loaded, under ViceHook %u.%u.%u", MG_VERSION_STR, (hv >> 16) & 0xFF, (hv >> 8) & 0xFF, hv & 0xFF);
-    log("the game's memory is asked about once where it is read, then read as it is (asked again every %u ms)",
-        static_cast<unsigned>(kPeekMs));
+    if (pPages) log("what the one camera reads on every frame is asked of Windows the quick way (the pages alone)");
+    else log("Windows' quick question about pages isn't there: what the one camera reads on every frame is asked of "
+             "ViceHook, and that stands for %u ms", static_cast<unsigned>(kPeekMs));
     sayHello();
     Ent refused{};      // a car whose cap couldn't be set
     float applied = 0;  // the cap on g_capped
@@ -1788,6 +1823,8 @@ bool resolve() {
     pHookVersion = reinterpret_cast<HookVersionFn>(get("getHookVersion"));
     pGameBase = reinterpret_cast<GameBaseFn>(get("getGameBase"));
     pMemRead = reinterpret_cast<MemReadFn>(get("memRead"));
+    if (HMODULE k32 = GetModuleHandleW(L"kernel32.dll"))
+        pPages = reinterpret_cast<PagesFn>(reinterpret_cast<void*>(GetProcAddress(k32, "K32QueryWorkingSetEx")));
     pMemWrite = reinterpret_cast<MemWriteFn>(get("memWrite"));
     pHookInstall = reinterpret_cast<HookInstallFn>(get("hookInstall"));
     pHookRemove = reinterpret_cast<HookRemoveFn>(get("hookRemove"));

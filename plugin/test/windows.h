@@ -13,6 +13,8 @@ typedef long LONG;
 typedef long long LONG64;
 typedef unsigned long long ULONGLONG;
 typedef void* LPVOID;
+typedef void* PVOID;
+typedef void* HANDLE;
 typedef void* HMODULE;
 typedef struct { DWORD dwAllocationGranularity; } SYSTEM_INFO;
 // (two words the real header makes macros of, from 16-bit days: a field or a variable can't be named so)
@@ -21,11 +23,26 @@ typedef struct { DWORD dwAllocationGranularity; } SYSTEM_INFO;
 #define TRUE 1
 #define FALSE 0
 #define APIENTRY
+#define WINAPI
 #define MEM_RESERVE 0x2000
 #define MEM_COMMIT 0x1000
 #define MEM_RELEASE 0x8000
-#define PAGE_EXECUTE_READWRITE 0x40
+#define PAGE_NOACCESS 0x01
+#define PAGE_READONLY 0x02
+#define PAGE_READWRITE 0x04
+#define PAGE_WRITECOPY 0x08
 #define PAGE_EXECUTE_READ 0x20
+#define PAGE_EXECUTE_READWRITE 0x40
+#define PAGE_EXECUTE_WRITECOPY 0x80
+#define PAGE_GUARD 0x100
+// <psapi.h>'s record of one page, as K32QueryWorkingSetEx fills it in
+typedef struct {
+    PVOID VirtualAddress;
+    struct {
+        uintptr_t Valid : 1, ShareCount : 3, Win32Protection : 11, Shared : 1, Node : 6, Locked : 1, LargePage : 1,
+            Reserved : 7, Bad : 1, ReservedUlong : 32;
+    } VirtualAttributes;
+} PSAPI_WORKING_SET_EX_INFORMATION;
 #define DLL_PROCESS_ATTACH 1
 #define DLL_PROCESS_DETACH 0
 

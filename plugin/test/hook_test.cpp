@@ -97,6 +97,25 @@ static BOOL fakeMemRead(const void* at, void* out, size_t n) {
     memcpy(out, at, n);
     return TRUE;
 }
+// Windows' quick question about pages (K32QueryWorkingSetEx), as the test has it answer
+enum Quick { QUICK_YES, QUICK_LARGE, QUICK_AWAY, QUICK_NOACCESS, QUICK_GUARD, QUICK_BAD, QUICK_FAILS };
+static Quick g_quick;
+static int g_quickCalls, g_quickPages, g_quickBad = -1;  // calls so far; pages in the last; which page of it isn't there
+static BOOL fakePages(HANDLE, PVOID info, DWORD bytes) {
+    auto* ws = static_cast<PSAPI_WORKING_SET_EX_INFORMATION*>(info);
+    const DWORD count = bytes / sizeof(*ws);
+    g_quickCalls++, g_quickPages = static_cast<int>(count);
+    if (g_quick == QUICK_FAILS) return FALSE;
+    for (DWORD i = 0; i < count; i++) {
+        if (reinterpret_cast<uintptr_t>(ws[i].VirtualAddress) & 4095) g_quickPages = -1;  // (not asked by the page)
+        auto& v = ws[i].VirtualAttributes;
+        v.Valid = g_quick != QUICK_AWAY && static_cast<int>(i) != g_quickBad;
+        v.LargePage = g_quick == QUICK_LARGE, v.Bad = g_quick == QUICK_BAD;
+        v.Win32Protection = g_quick == QUICK_NOACCESS ? PAGE_NOACCESS
+                            : g_quick == QUICK_GUARD ? PAGE_READWRITE | PAGE_GUARD : PAGE_READWRITE;
+    }
+    return TRUE;
+}
 static int g_writes;
 static BOOL fakeMemWrite(void* at, const void* from, size_t n) {
     g_writes++;
@@ -1325,7 +1344,35 @@ static void chaseTests() {
               !peek(k, reinterpret_cast<void*>(~uintptr_t(3)), &got, 8) && g_asks == 7,
               "no address, a small one, no length, or one past the end of memory: no, and nothing read");
 
-        // the one camera's own frames
+        // Windows' quick question about the pages says yes: read, and ViceHook isn't asked at all
+        pPages = fakePages;
+        {
+            Peek q;
+            g_quick = QUICK_YES, g_quickCalls = 0, g_asks = 0;
+            cell = 9, read = true;
+            for (int i = 0; i < 100; i++) g_testNow += 16, read = read && peek(q, &cell, &got, 8);
+            CHECK(read && got == 9 && g_asks == 0 && g_quickCalls == 100 && g_quickPages == 1,
+                  "Windows says the page is there: read on each of 100 frames, its one page asked about, ViceHook never");
+            CHECK(peek(q, pages + edge - 4, &got, 8) && g_quickPages == 2 && g_asks == 0, "a block over two pages: both asked about");
+            g_quickBad = 1;
+            CHECK(peek(q, pages + edge - 4, &got, 8) && g_asks == 1, "the second of them not there for Windows: ViceHook is asked");
+            g_quickBad = -1;
+            bool longWay = true;
+            for (Quick how : {QUICK_LARGE, QUICK_AWAY, QUICK_NOACCESS, QUICK_GUARD, QUICK_BAD, QUICK_FAILS}) {
+                Peek z;
+                g_quick = how, g_asks = 0;
+                longWay = longWay && peek(z, &cell, &got, 8) && g_asks == 1 && peek(z, &cell, &got, 8) && g_asks == 1;
+            }
+            CHECK(longWay, "a large page, a page not touched, no access, a guard page, a bad page, the question failing: "
+                           "ViceHook is asked, once, and its yes stands");
+            Peek z;
+            g_quick = QUICK_AWAY, g_refuseRead = true, got = 3;
+            CHECK(!peek(z, &cell, &got, 8) && got == 3, "neither says yes: nothing is read");
+            g_refuseRead = false, g_quick = QUICK_YES;
+        }
+        pPages = nullptr;
+
+        // the one camera's own frames, the long way (a Windows without the quick question)
         int placed = 0, askedIn = 0;  // frames the one camera placed, and frames with a guarded read in them
         const auto drive = [&](int frames) {
             for (int i = 0; i < frames; i++) {
@@ -1359,6 +1406,25 @@ static void chaseTests() {
         drive(30);
         CHECK(askedIn <= 5, "it runs again: read as it is again (at most each place's own asking in half a second)");
 
+        // and the quick way, as on his PC: ViceHook isn't asked on any frame, whatever the script thread does
+        pPages = fakePages;
+        g_testNow += 2 * kPeekMs + 16 * kPeekApart;  // (the long way's answers have run out)
+        drive(5);
+        g_asks = 0, g_quickCalls = 0, placed = 0;
+        drive(600);
+        CHECK(placed == 600 && g_asks == 0, "ten seconds of the one camera's frames with Windows' quick answer: ViceHook not asked once");
+        CHECK(g_quickCalls >= 600 * 3 && g_quickCalls <= 600 * 7, "(a few quick questions a frame: the camera's three places, the script's two)");
+        g_testNow += kVouchMs + 1;
+        for (int i = 0; i < 8; i++) d.frame(10, 0, 0), gameFollow(d), finalizeAt(kFollowCallA);
+        CHECK(g_asks == 0, "the script thread silent: the car's page is asked of Windows on every frame all the same");
+        g_quick = QUICK_LARGE;  // the game's memory on large pages: the long way, and its answers stand
+        drive(40);
+        g_asks = 0;
+        drive(60);
+        CHECK(g_asks == 0, "large pages: asked of ViceHook once at each place, then a second of frames without it");
+        g_quick = QUICK_YES;
+        drive(3);
+
         // what it took, for the developer's meter alone
         g_spentSaid = 0;
         for (int i = 0; i < 130; i++) drive(1), spentTick(g_testNow);
@@ -1369,8 +1435,11 @@ static void chaseTests() {
         }
         CHECK(g_spentSaid == 2 || g_spentSaid == 3, "the meter asks: said once a second (the first, of the time before, is left out)");
         CHECK(has(g_spentJson, "\"cam\":") && has(g_spentJson, "\"camMost\":") && has(g_spentJson, "\"tick\":") &&
-              has(g_spentJson, "\"guard\":") && has(g_spentJson, "\"guardN\":") && has(g_spentJson, "\"lensN\":"),
-              "the camera's frame, the script's tick, the guarded reads and the lens are in it");
+              has(g_spentJson, "\"guard\":") && has(g_spentJson, "\"guardN\":") && has(g_spentJson, "\"lensN\":") &&
+              has(g_spentJson, "\"quick\":") && has(g_spentJson, "\"quickMost\":") && strlen(g_spentJson) < 399,
+              "the camera's frame, the script's tick, the guarded reads, the quick questions and the lens are in it");
+        CHECK(field(g_spentJson, "quickN", 0) >= 60 * 3 && field(g_spentJson, "guardN", -1) == 0,
+              "a second's quick questions are counted, and no guarded read");
         const double camN = field(g_spentJson, "camN", 0), tickN = field(g_spentJson, "tickN", 0);
         CHECK(camN >= 55 && camN <= 70 && tickN >= 55 && tickN <= 70, "a second's worth of each: about sixty");
         CHECK(field(g_spentJson, "cam", -1) >= 0 && field(g_spentJson, "cam", -1) < 200 &&

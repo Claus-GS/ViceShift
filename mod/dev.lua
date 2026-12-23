@@ -115,14 +115,15 @@ local P = fresh()
 -- The plugin's own time (his report, Dec 23, 2:49 AM: "with the frame by frame chase cam, I lose about 20 FPS"; his
 -- log: 35 frames a second against 49 on the two cameras, the mod's own time the same). Asked for once a second, and
 -- ViceShift.asi says once a second what its work took ("viceshift:spent", microseconds: the one camera's frame, its
--- script's tick, its guarded reads of the game's memory, and how often the game set a field of view). Summed here
--- for the ten seconds' line, which also says which camera showed.
+-- script's tick, its guarded reads of the game's memory through ViceHook, its quick questions to Windows about a
+-- page, and how often the game set a field of view). Summed here for the ten seconds' line, which also says which
+-- camera showed.
 local function plugin() return {cam = 0, camN = 0, camMost = 0, tick = 0, tickN = 0, tickMost = 0, guard = 0,
-                                guardN = 0, guardMost = 0, lensN = 0} end
+                                guardN = 0, guardMost = 0, quick = 0, quickN = 0, quickMost = 0, lensN = 0} end
 local Q, askedAt = plugin(), 0
 vh.on("viceshift:spent", function(_, v)
   if type(v) ~= "table" then return end
-  for _, k in ipairs({"cam", "tick", "guard"}) do
+  for _, k in ipairs({"cam", "tick", "guard", "quick"}) do
     local n = tonumber(v[k .. "N"]) or 0
     Q[k], Q[k .. "N"] = Q[k] + (tonumber(v[k]) or 0) * n, Q[k .. "N"] + n
     Q[k .. "Most"] = math.max(Q[k .. "Most"], tonumber(v[k .. "Most"]) or 0)
@@ -191,9 +192,10 @@ function DEV.frame()
   table.sort(views)
   local function per(k) return Q[k .. "N"] > 0 and Q[k] / Q[k .. "N"] or 0 end
   vh.log(string.format("Vice Shift dev: perf, the plugin, camera %s: its camera work %.2f us a call (%.0f at most, " ..
-    "%d calls), its script %.2f us a tick (%.0f at most, %d ticks), %d guarded reads of %.0f us (%.0f at most), " ..
-    "the game set a field of view %d times", table.concat(views, ", "), per("cam"), Q.camMost, Q.camN, per("tick"),
-    Q.tickMost, Q.tickN, Q.guardN, per("guard"), Q.guardMost, Q.lensN))
+    "%d calls), its script %.2f us a tick (%.0f at most, %d ticks), %d quick page checks of %.2f us (%.1f at most), " ..
+    "%d guarded reads of %.0f us (%.0f at most), the game set a field of view %d times", table.concat(views, ", "),
+    per("cam"), Q.camMost, Q.camN, per("tick"), Q.tickMost, Q.tickN, Q.quickN, per("quick"), Q.quickMost, Q.guardN,
+    per("guard"), Q.guardMost, Q.lensN))
   Q = plugin()
   P = fresh()
 end
