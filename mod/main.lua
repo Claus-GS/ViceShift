@@ -1739,7 +1739,7 @@ end
 -- The plugin answers twice a second ("viceshift:chased"). When it can't (another game build, another mod on that
 -- camera), doesn't answer, or says for two seconds that it placed no frame while the game's own camera shows, the
 -- two blended script cameras are used as before, until the plugin says hello again; the log says why. cam_one =
--- false (config only) keeps them too, and so does the Developer page's "Frame-by-frame chase cam" switch
+-- false (config only) keeps them too, and so does the Developer page's "Classic chase cam" switch, ticked
 -- (HAND.ONE.off): the two cameras are the camera as it was, kept as it is (his word: "let's keep the original one").
 -- (The first one camera, Dec 23, had this side's own swing carried on by the plugin between this side's frames,
 -- "yaw" and "rate". His word, 1:52 AM: "Remove one cam chase cam from the next update. And just store it in the

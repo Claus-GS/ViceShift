@@ -12,7 +12,7 @@
   between them ended a few milliseconds off its frame. Coming and going (the phone, getting out) is eased over a
   third of a second instead of a cut. The camera as it was, two blended script cameras, is kept as it is: it is
   used without the plugin, on another game build or with another mod on that camera (`ViceHook.log` says why), with
-  `cam_one = false` in `config.lua`, and with the Developer page's *Frame-by-frame chase cam* switch off, to
+  `cam_one = false` in `config.lua`, and with the Developer page's *Classic chase cam* switch ticked, to
   compare the two. The follow camera's addresses are from
   [FirstPersonRealism](https://github.com/watafoki/FirstPersonRealism) by watafoki (MIT).
 - **Back keeps your place in the menu.** Back, Circle or Escape out of a page leaves the cursor on the row that

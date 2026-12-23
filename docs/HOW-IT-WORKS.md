@@ -662,7 +662,7 @@ found with `vh.entities_owned`.
 Since the build after 1.5.0 the drift camera is shown with one camera when `ViceShift.asi` is there: the game's own
 third-person camera, placed by the plugin on every frame the game draws, the view worked out by the plugin on each
 of those frames. Everything above about blends, camera kinds and hand-overs is what is used without the plugin
-(`cam_one = false`, the Developer page's *Frame-by-frame chase cam* switch off, another game build, another mod on
+(`cam_one = false`, the Developer page's *Classic chase cam* switch ticked, another game build, another mod on
 that camera); the rule itself (the swing's spring, the hold, the ease, the looks) is the same in both.
 
 Why: every chase camera looked at in other games moves one camera every drawn frame, and none blends. The mod's

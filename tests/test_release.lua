@@ -95,7 +95,7 @@ local MEASURING = {">>> dev", "<<< dev", "HAND.lap", "LAP_MS", "kindSay", "DEV.f
 local ROWS = {"Blend length (ms)", "Blend most turn (deg)", "Full length from (deg/s)", "Aim ease (1/s)",
   "Nose lag (s)", "Dead point (deg)", "Dead point catch-up (s)", "Settle before rest (s)", "No-hurry make-up (s)",
   "No-hurry most (deg)", "Frames after a look's cut", "Stick look speed (deg/s)", "Look back when reversing",
-  "Frame-by-frame chase cam (restart the game)",  -- (the rig's plugin is one from before it)
+  "Classic chase cam",
   "Game's own gearbox",
   "Back to built-in", "Main menu", "Close"}
 local TITLE = "DEVELOPER: the drift camera's numbers"
@@ -128,7 +128,9 @@ test("the release's main.lua and dev.lua have none of the measuring tools, and t
   ok(click(w, "Developer >"), "clicked")
   ok(w.label(TITLE) and not w.label("Reset to config.lua"), "the page shows")
   for _, l in ipairs(ROWS) do ok(w.label(l), "on the Developer page: " .. l) end
-  ok(w.has("Frame ") and w.has("Camera: steady in the world"), "what the camera does now is said")
+  -- (the rig's plugin is one from before the frame-by-frame camera: the classic one, and the page says why)
+  ok(w.has("Frame ") and w.label("Camera: classic (restart the game for the main one)"),
+    "what the camera does now is said")
   onScreen("the Developer page")
   ok(click(w, "Main menu"), "Main menu")
   ok(w.label("Reset to config.lua") and not w.label(TITLE), "back on the main page")
