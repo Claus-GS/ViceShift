@@ -86,8 +86,17 @@ slowed (rolling and air included), which shows whether the game takes the number
 **The stall** (`stall`, with `lug`). In third or higher, below 7 % of the gear's top speed with the clutch out for
 half a second, the engine stalls: no drive, no extra power, the needle at nothing, STALLED on the panel. In first or
 second, with the clutch in, in reverse or above 12 % it cranks for 0.6 s and runs again (with the key, `ignition`:
-0.2 s after the half turn, which has taken its time already). The brake alone is left to
+on the game's starter, below). The brake alone is left to
 the game while stalled, since that is also how the car is put into reverse.
+
+**The starter** (`starter_sound`, with `ignition`). The key's start asks the game for its own start
+(`SET_VEHICLE_ENGINE_ON` with "at once" false): the starter turns and is heard, and the engine runs when the game has
+it running, as when the game starts a car itself. "At once" is the game's way of skipping that, and was why the
+key's start was silent. Nothing tells a mod when the engine has caught, so the mod's own engine counts as running
+from the turn of the key (the gear is on the panel, the pedals are its own) and for a second and a half nothing
+more is asked of the game's: an "at once" would cut its starter short. Then the engine is put on at once, in case
+the game didn't, and held on for a second and a half more. With `starter_sound` off the engine is on at once, 0.2 s
+after the half turn, with no starter.
 
 **Launch control** (`launch_control`). Standing in first with the brake over half and the throttle over 90 % for
 0.4 s arms it: the cap holds the car, the needle holds at 62 % and the panel says LAUNCH. The brake let go, the power

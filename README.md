@@ -182,7 +182,8 @@ opens each; **Back**, Esc or Circle goes back, with the cursor on the row that o
   the game), whether the plugin's limiter and button hiding are working and each gear's top speed, race mode, the
   drift camera on/off, the in-car view on/off, the pad's shift rumble, the gear panel, the drift score, fixing the car on respawn;
 - **Gearing**: the number of gears, gear spread (lower = shorter, punchier low gears), gear length,
-  drift torque, shift time, the bog and the stall, the ignition start (turn the key after a stall) on/off,
+  drift torque, shift time, the bog and the stall, the ignition start (turn the key after a stall) on/off and
+  its starter sound (the game's own starter turns; off: the engine is on at once),
   rev-matched downshifts, the clutch and its kick;
 - **Braking**: brake strength, engine braking, the handbrake drift assist;
 - **Drift camera settings**: swing, swing speed, distance, height, field of view, and the reverse view on/off (the

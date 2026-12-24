@@ -39,6 +39,8 @@ return {
                              -- it: it catches in first or second, or with the clutch in. false: as before
   key_ignition = "",         -- keyboard: a key that starts it too, e.g. "I". With no pad and no key set here there
                              -- is no key to turn: the engine stays the game's own
+  starter_sound = true,      -- the key's start is the game's own start: the starter turns and is heard, and the
+                             -- engine runs when the game has it running (about a second). false: on at once, silent
   native_gears = false,      -- the game's own gearbox instead of the mod's gears (also a switch in the menu). Each
                              -- car keeps its own gear count, ratios and shifts; you pick the gear by hand. Reverse
                              -- is from first, as in the game; braking to a stop in a higher gear drops to first.

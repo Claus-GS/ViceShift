@@ -50,6 +50,7 @@ local DEFAULTS = {
   ignition = true,           -- a stall turns the engine off, and so does getting into a standing car: a half turn of
                              -- the left stick (like a key) starts it
   key_ignition = "",         -- keyboard: this key starts it too; "" for none
+  starter_sound = true,      -- the key's start is the game's own start: its starter is heard (false: on at once)
   native_gears = false,      -- the game's own gearbox, each car's own gears, shifted by hand (through the plugin)
   car_gears = false,         -- the mod's own gears, as many as the car has of its own (read through the plugin)
   protect_downshift = true,  -- refuse a downshift that would pass the rev limiter
@@ -153,8 +154,8 @@ local CHOICES = {units = {kmh = true, mph = true}}
 local MENU_KEYS = {
   mod_on = true,
   enabled = true, gears = true, bike_gears = true, spacing = true, top_speed_scale = true, shift_time = true,
-  lug = true, stall = true, ignition = true, protect_downshift = true, rev_match = true, handbrake_assist = true,
-  block_buttons = true, hud = true, units = true,
+  lug = true, stall = true, ignition = true, starter_sound = true, protect_downshift = true, rev_match = true,
+  handbrake_assist = true, block_buttons = true, hud = true, units = true,
   hud_scale = true, hud_x = true, hud_y = true, low_gear_torque = true, engine_braking = true, drift_cam = true,
   cam_swing = true, cam_lag = true, cam_distance = true, cam_height = true, cam_fov = true, cam_reverse = true,
   race = true, clutch = true, clutch_kick = true, limiter_buzz = true, drift_score = true, buzz_strength = true,
@@ -1648,6 +1649,7 @@ HAND.TIPS = {
   {"Bog in too high a gear", "Too high a gear pulls weakly, like a real car"},
   {"Stall in too high a gear", "Far too high a gear at a crawl kills the engine"},
   {"Ignition start", "Engine off after a stall: turn the stick to start"},
+  {"Starter sound", "The key start cranks the game's starter. Off: instant"},
   {"Rev-match downshifts", "Downshifts blip the throttle: no jolt"},
   {"Clutch kick", "How hard the car kicks as the clutch comes up"},
   {"Clutch", "Hold to free the engine, let go for a kick"},
@@ -2453,9 +2455,20 @@ HAND.KEY_CRANK = 200
 -- off) running on after the mod's and taking the engine through its starter once more. A stall and each turn of the
 -- key say a line in the log (the first forty), so the next time it shows what the mod did.
 HAND.KEY_HOLD = 1500
+-- The starter (Dec 24: a LibertyCity commenter's word, which he took up, "turning the stick to ignite the engine it
+-- now does not have an ignition sound any longer ... The starter sound is what makes it cool"). The key's start put
+-- the engine on "at once", which is the game's way of skipping its own start: no starter turns and none is heard.
+-- With starter_sound the key's start asks for the game's own start instead (SET_VEHICLE_ENGINE_ON's third argument
+-- false): the starter turns, is heard, and the engine runs when the game has it running, as when the game starts
+-- a car itself. Nothing tells the mod when that is. So the mod's own engine counts as running from the turn of the
+-- key (the gear on the panel, the pedals its own), and for KEY_STARTER ms nothing more is asked of the game's: an
+-- "at once" would cut its starter short. After that the engine is put on at once, in case the game didn't, and
+-- held on for KEY_HOLD as before. The pretended starter time before it (KEY_CRANK) is left out: the real one comes.
+HAND.KEY_STARTER = 1500
 function HAND.keyHold(now, car)
   if not S.keyHoldUntil then return end
-  if now >= S.keyHoldUntil or S.stalled or S.engineCut then S.keyHoldUntil = nil return end
+  if now >= S.keyHoldUntil or S.stalled or S.engineCut then S.keyHoldUntil, S.starterUntil = nil, nil return end
+  if S.starterUntil and now < S.starterUntil then return end  -- on the game's starter
   try(HAND.KEYS.ENGINE, car, true, true, false)
 end
 function HAND.keySay(fmt, ...)
@@ -2494,10 +2507,17 @@ function HAND.keyTick(now, dt, car, pad, busy, speed, throttle, catches)
     if now >= S.crankUntil then
       S.crankUntil = nil
       if catches then
-        S.stalled, S.keyOff, S.keyStartedAt, S.keyHoldUntil = false, false, now, now + HAND.KEY_HOLD
-        HAND.engine(car, true)
-        HAND.keySay("the key turned: the engine started (gear %d, %.0f km/h, throttle %.0f %%)", S.gear, speed * 3.6,
-          throttle * 100)
+        S.stalled, S.keyOff, S.keyStartedAt = false, false, now
+        if cfg.starter_sound then
+          try(HAND.KEYS.ENGINE, car, true, false, false)  -- the game's own start: not at once, its starter turns
+          S.engineCut, S.starterUntil = false, now + HAND.KEY_STARTER
+        else
+          S.starterUntil = nil
+          HAND.engine(car, true)
+        end
+        S.keyHoldUntil = (S.starterUntil or now) + HAND.KEY_HOLD
+        HAND.keySay("the key turned: the engine %s (gear %d, %.0f km/h, throttle %.0f %%)",
+          cfg.starter_sound and "is on the game's starter" or "started", S.gear, speed * 3.6, throttle * 100)
       else
         S.keyNoCatch = now  -- turned over, didn't catch: in gear, the clutch out
         HAND.keySay("the key turned: no start in gear %d with the clutch out (first or second starts it)", S.gear)
@@ -2505,7 +2525,7 @@ function HAND.keyTick(now, dt, car, pad, busy, speed, throttle, catches)
       end
     end
   elseif HAND.keyTurned(pad, now, busy) then
-    S.crankUntil = now + HAND.KEY_CRANK
+    S.crankUntil = now + (cfg.starter_sound and 0 or HAND.KEY_CRANK)
   end
 end
 -- What the panel says with the engine off (steady: how to start it is on the key's dial, HAND.keyDial)
@@ -3594,6 +3614,7 @@ function HAND.menuPage(page)
     if cfg.lug then checkbox("stall", "Stall in too high a gear") end
     -- (his word, Dec 23, 12:59 AM: "let's add in gearing switchable on off for the ignition start")
     checkbox("ignition", "Ignition start")
+    if cfg.ignition then checkbox("starter_sound", "Starter sound") end
     checkbox("rev_match", "Rev-match downshifts")
     local where = cfg.pad_clutch ~= "" and PAD_NAME[cfg.pad_clutch] or (cfg.key_clutch ~= "" and cfg.key_clutch)
     if checkbox("clutch", "Clutch" .. (where and " on " .. where or ": no button set")) then claimClutch() end

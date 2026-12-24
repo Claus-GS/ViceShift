@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **The starter is heard.** Turning the key (the left stick's half turn) asks the game for its own start: the
+  starter turns, and the engine runs when the game has it running, about a second. The key's start was "at once",
+  which skips the game's starter and was silent. *Starter sound* on the Gearing page (`starter_sound`) switches it:
+  off, the engine is on at once as before.
 - **Nothing of the mod's over the game's held menus.** Holding the D-pad's down, right or left arrow opens a menu of
   the game's (down is its Quick Navigation). From the moment one of them goes down the gear panel, the key's dial
   and the drift score's box leave the screen and the mod's menu can't be opened. They are back once the arrow is

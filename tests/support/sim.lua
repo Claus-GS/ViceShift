@@ -101,10 +101,22 @@ function H.sim(opts)
            (h == HANDBRAKE and st.handbrake == true)
   end
   -- the engine: off, the throttle does nothing; and the game starts it again by itself on the throttle unless it
-  -- was told not to (opts.engineStaysOn: a game that doesn't take it being turned off)
-  st.engine, st.noAutoStart = true, false
-  N["VEHICLE::SET_VEHICLE_ENGINE_ON"] = function(v, on, _, noAuto)
+  -- was told not to (opts.engineStaysOn: a game that doesn't take it being turned off). Asked for "not at once",
+  -- the game starts it its own way: the starter turns, and is heard, for opts.starterMs (0.7 s), then the engine
+  -- runs (opts.starterNever: it doesn't). Anything asked "at once" meanwhile ends the starter: st.starterCut, and
+  -- st.starterRan says how long it had turned
+  st.engine, st.noAutoStart, st.starters = true, false, 0
+  N["VEHICLE::SET_VEHICLE_ENGINE_ON"] = function(v, on, atOnce, noAuto)
     if v ~= car or (not on and opts.engineStaysOn) then return end
+    if on and atOnce == false then
+      st.noAutoStart = noAuto == true
+      if not st.engine and not st.starterUntil then
+        st.starters, st.starterFrom = st.starters + 1, fake.now
+        st.starterUntil = opts.starterNever and math.huge or fake.now + (opts.starterMs or 700)
+      end
+      return
+    end
+    if st.starterUntil then st.starterCut, st.starterRan, st.starterUntil = true, fake.now - st.starterFrom, nil end
     st.engine, st.noAutoStart = on, noAuto == true
   end
   st.pushes, st.pushed, st.twist, st.twistNet, st.twists = 0, 0, 0, 0, 0
@@ -261,7 +273,11 @@ function H.sim(opts)
         pad.rt, pad.lt = st.keyThrottle and 0 or (throttle or 0), brake or 0
         fake.pad_state = pad
       end
-      if not st.engine and t > 0 and not st.noAutoStart and st.driver and fake.player_vehicle == car then
+      if st.starterUntil and fake.now >= st.starterUntil then  -- the starter has turned its time: it runs
+        st.engine, st.starterRan, st.starterUntil = true, fake.now - st.starterFrom, nil
+      end
+      if not st.engine and t > 0 and not st.noAutoStart and not st.starterUntil and st.driver and
+         fake.player_vehicle == car then
         st.engine = true  -- the game's own start
       end
       if not st.engine then t = 0 end
