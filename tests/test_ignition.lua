@@ -1216,6 +1216,22 @@ test("the same car, got out of and into again with nobody at the wheel, has its 
   eq(w.count("this car was taken from its driver"), 1, "said for the one time it was taken")
 end)
 
+test("another car than the one with a driver in it has its key: he gave that one up", function()
+  local w = sim()
+  local other = fake.vehicle(0xB1, {x = 6, y = 0, z = 0}, 0)
+  local seat = fake.natives["VEHICLE::GET_PED_IN_VEHICLE_SEAT"]
+  fake.natives["VEHICLE::GET_PED_IN_VEHICLE_SEAT"] = function(v, i)  -- (the driver sits in the other car)
+    if v == other then return i == -1 and 4711 or nil end
+    return seat(v, i)
+  end
+  fake.enter(other)
+  w.step(20, 0)
+  fake.enter(w.car)
+  w.step(10, 0)
+  ok(shows(w, "ENGINE OFF"), "a parked car: the key")
+  eq(w.count("this car was taken from its driver"), 0, "nobody was at its wheel")
+end)
+
 test("a driver who left the wheel long before the player took it doesn't count: the key as ever", function()
   -- (a ride beside the driver; he gets out, and a quarter of a minute later the player takes the wheel)
   local w = sim()
@@ -1318,6 +1334,28 @@ test("a dead car got into has no key to turn, and the game is never asked to put
     ok(w.st.speed < 0.5, c[1] .. ": the wreck stands: " .. w.kmh())
     eq(w.count("stopped after an error"), 0, c[1] .. ": no error")
   end
+end)
+
+test("a dead car that is the first one of the run doesn't teach the mod that its reading is a running car's", function()
+  local w = sim()
+  w.st.health, w.st.broken = 0, true  -- (before any car has been driven)
+  fake.enter(w.car)
+  w.step(60, 1)
+  fake.enter(nil)
+  w.step(5, 0)
+  w.st.health, w.st.broken = 1000, false
+  fake.enter(w.car)
+  w.step(10, 0)
+  if not w.st.engine then turnKey(w, math.pi * 1.02, 30) w.step(150, 0) end
+  w.step(240, 1)
+  ok(w.st.speed > 8, "a sound one is driven: " .. w.kmh())
+  w.st.speed = 0
+  w.st.health, w.st.broken = 0, true
+  fake.enter(nil)
+  w.step(5, 0)
+  fake.enter(w.car)
+  w.step(10, 0)
+  ok(w.logged("its engine is destroyed: no key to turn"), "a dead one after it is known for one")
 end)
 
 test("an engine that died while it was off: the key's turn starts nothing and gives the engine back to the game",

@@ -480,13 +480,9 @@ local function unitName() return cfg.units == "mph" and "mph" or "km/h" end
 
 local sendState  -- (set below, once HAND is there: the file is at Lua's 200 locals, and it reads HAND.OWN)
 
-local function hideMask()
-  local m = 0
-  for _, b in ipairs({cfg.pad_up, cfg.pad_down, cfg.clutch and cfg.pad_clutch or ""}) do
-    local n = SDL_BUTTON[b]
-    if n then m = m | (1 << n) end
-  end
-  return m
+local function hideMask()  -- (every frame: no table made for it)
+  local up, down, clutch = SDL_BUTTON[cfg.pad_up], SDL_BUTTON[cfg.pad_down], cfg.clutch and SDL_BUTTON[cfg.pad_clutch]
+  return (up and 1 << up or 0) | (down and 1 << down or 0) | (clutch and 1 << clutch or 0)
 end
 
 -- While this mod's menu is open, the buttons that work it (the d-pad, Cross, Circle) and the other face buttons are
@@ -3110,9 +3106,9 @@ local function gearbox(now, dt, car, pad, speed)
   if S.n ~= S.simN and S.simN then S.n = S.simN S.gear = clamp(S.gear, 1, S.n) end
   if S.wantBest then S.gear, S.wantBest, S.limiting, S.limCap, S.neutral = bestGear(speed), false, false, nil, false end
   -- how long the car has stood, for Neutral: counted in frames, so that one that comes late isn't a wait
-  if HAND.neutralOn() then
+  if cfg.neutral and HAND.neutralOn() then
     S.stood = speed < HAND.N.IN and (S.stood or 0) + math.min(dt, 0.033) * 1000 or nil
-  else
+  elseif S.neutral or S.stood then
     S.neutral, S.stood = false, nil  -- (switched off in the menu while in it: first)
   end
   if S.wantUp then shiftUp(now, clutch) end
@@ -4751,8 +4747,8 @@ end
 -- first, the combo takes it when its other buttons follow within HOLD.GRACE: the game saw a tap. Later than that the
 -- arrow is the game's until it is let go, and the combo opens nothing over the game's menu.
 -- With the phone, another mod's menu or a shop up the arrows work those: nothing is hidden for them, nothing taken.
-HAND.HOLD = {ARROWS = {"down", "left", "right"}, NAME = {down = "the down arrow", left = "the left arrow",
-  right = "the right arrow"}, TAIL = 500, GRACE = 350, st = {}}
+HAND.HOLD = {ARROWS = {"down", "left", "right"}, NONE = {}, NAME = {down = "the down arrow",
+  left = "the left arrow", right = "the right arrow"}, TAIL = 500, GRACE = 350, st = {}}
 -- Is every button of the menu's combo down but SKIP, one of its arrows?
 function HAND.comboRest(pad, skip)
   local combo, n, has = cfg.menu_combo, 0, false
@@ -4791,13 +4787,15 @@ function HAND.holdTick(now, pad, stale)
   local sent = stale and 0 or (S.sentHide or 0)
   local elsewhere  -- (nil: not asked yet)
   local hide, why, game, had = 0, nil, false, 0
+  -- (nearly every frame: no arrow down, and none was before: none to go through)
+  local arrows = (pad.down or pad.left or pad.right or next(O.st)) and O.ARROWS or O.NONE
   -- (the arrows the game has had since before this frame: with one of them held every button is its menu's, and
   -- the combo takes no other arrow)
-  for _, name in ipairs(O.ARROWS) do
+  for _, name in ipairs(arrows) do
     local st = O.st[name]
     if st and not st.mine and pad[name] == true then had = had + 1 end
   end
-  for _, name in ipairs(O.ARROWS) do
+  for _, name in ipairs(arrows) do
     local bit = 1 << SDL_BUTTON[name]
     local st = O.st[name]
     if pad[name] == true then
@@ -4841,7 +4839,8 @@ function HAND.holdTick(now, pad, stale)
     end
   end
   -- the combo's arrow before it is pressed (not with an arrow of the game's held: every button is its menu's then)
-  if not (game or elsewhere or S.menuOpen) then
+  local combo = cfg.menu_combo  -- (neither of its first two down: no arrow is all that is missing)
+  if combo and (pad[combo[1]] or pad[combo[2]]) and not (game or elsewhere or S.menuOpen) then
     for _, name in ipairs(O.ARROWS) do
       if not O.st[name] and HAND.comboRest(pad, name) then
         if elsewhere == nil then elsewhere = HAND.holdElsewhere() end
@@ -4980,8 +4979,13 @@ end
 function HAND.quickTick(now)
   local view, gears = cfg.view_combo, cfg.toggle_combo
   local pad = (view or gears) and HAS.pad and not S.paused and HAND.pad() or nil
-  HAND.quick(HAND.QUICK[1], view, pad, now)
-  HAND.quick(HAND.QUICK[2], gears, pad, now)
+  local V, G = HAND.QUICK[1], HAND.QUICK[2]
+  if pad and view and gears and V.was == false and G.was == false and not S.stale and
+     not (pad[view[1]] or pad[gears[1]] or pad[view.last] or pad[gears.last]) then
+    return  -- (nearly every frame: neither's first button nor its last is down, and none was before)
+  end
+  HAND.quick(V, view, pad, now)
+  HAND.quick(G, gears, pad, now)
 end
 -- The main page's rows for the two say their quick buttons too, where there are any and the line fits the window
 function HAND.quickTip()
@@ -5351,7 +5355,7 @@ vh.on_frame(function()
     S.drew = true
     ok, err = pcall(menu)
   end
-  if ok then ok, err = pcall(HAND.menuTold) end
+  if ok and S.menuOpen ~= HAND.MENUS.told then ok, err = pcall(HAND.menuTold) end
   if ok then ok, err = pcall(HAND.shownSay, now) end
   -- >>> dev
   HAND.lap("the menu")
