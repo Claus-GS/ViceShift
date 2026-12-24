@@ -86,6 +86,9 @@ local DEFAULTS = {
   key_down = "PAGEDOWN",
   key_menu = "F12",          -- opens and closes the menu
   pad_menu = "rb+right",     -- config only: these pad buttons held together for half a second do too; "" for none
+  pad_view = "rb+up",        -- config only: the in-car view's quick button: with the first button held, a press of
+                             -- the last one switches the view on and off while driving; "" for none
+  key_view = "",             -- config only: a key that switches the in-car view the same way; "" for none
   key_toggle = "",           -- a straight on/off key too, if wanted
   block_buttons = true,      -- keep the shift buttons from the game while in manual (needs the plugin)
   limiter_buzz = true,       -- the pad rumbles, held, from the shift point until you shift up
@@ -245,6 +248,20 @@ local function loadConfig()
     combo = {"rb", "right"}
   end
   cfg.menu_combo = cfg.pad_menu ~= "" and combo or nil
+  -- the in-car view's quick button: its first buttons held, then its last one pressed (HAND.viewTick)
+  local view, twice = {}, {}
+  good = true
+  for b in cfg.pad_view:gmatch("[^+%s]+") do
+    good = good and PAD_READ[b] == true and not twice[b]
+    view[#view + 1], twice[b] = b, true
+  end
+  if cfg.pad_view ~= "" and not (good and #view >= 2) then
+    vh.log(TAG .. ": pad_view \"" .. cfg.pad_view .. "\" isn't two or more different pad buttons with + between " ..
+      "them (rb+up, lb+rs, ...): back to R1 + D-pad up")
+    cfg.pad_view = DEFAULTS.pad_view
+    view = {"rb", "up"}
+  end
+  cfg.view_combo = cfg.pad_view ~= "" and view or nil
   if cfg.pad_up ~= "" and cfg.pad_up == cfg.pad_down then
     vh.log(TAG .. ": pad_up and pad_down are the same button: back to Circle and Square")
     cfg.pad_up, cfg.pad_down = DEFAULTS.pad_up, DEFAULTS.pad_down
@@ -252,6 +269,25 @@ local function loadConfig()
   if cfg.pad_clutch ~= "" and (cfg.pad_clutch == cfg.pad_up or cfg.pad_clutch == cfg.pad_down) then
     vh.log(TAG .. ": pad_clutch is a shift button too: no clutch button")
     cfg.pad_clutch = ""
+  end
+  if cfg.view_combo then
+    -- the button pressed can't be one the mod has other work for: a press of it would do both
+    local last, why = view[#view], nil
+    for _, b in ipairs(cfg.menu_combo or {}) do
+      if b == last then why = "its last button is one of the menu's (pad_menu)" end
+    end
+    if last == cfg.pad_up or last == cfg.pad_down or last == cfg.pad_clutch then
+      why = "its last button is a shift or clutch button"
+    end
+    if cfg.spawn_point and (last == "up" or last == "down") then
+      for i = 1, #view - 1 do
+        if view[i] == "lb" then why = "L1 with that arrow is the spawn point's" end
+      end
+    end
+    if why then
+      vh.log(TAG .. ": pad_view \"" .. cfg.pad_view .. "\": " .. why .. ": no quick button for the in-car view")
+      cfg.view_combo = nil
+    end
   end
   return cfg
 end
@@ -3831,7 +3867,7 @@ local function menu()
       HAND.ROWS.from.dev, HAND.ROWS.name.dev = HAND.ROWS.n, HAND.ROWS.btn
     end
     if vh.ui.button("Close (" .. (cfg.key_menu ~= "" and cfg.key_menu or "Esc") .. ")") then S.closeMenu = true end
-    HAND.tip()
+    HAND.tip(HAND.viewTip())
   end)
   if tinted > 0 then vh.ui.pop_color(tinted) end
   if not ok then error(open, 0) end
@@ -3892,6 +3928,7 @@ function HAND.shy(now)
   local Y = HAND.SHY
   local gap = S.frameAt and now - S.frameAt or 0
   S.frameAt = now
+  S.stale = gap > Y.GAP  -- (the mod wasn't run for a while: for HAND.viewTick too)
   local down
   local pad = HAS.pad and HAND.pad() or nil
   -- >>> dev
@@ -4074,6 +4111,99 @@ function HAND.holdTick(now, pad, stale)
   if S.arrowUntil and now < S.arrowUntil then return true end
   S.arrowUntil, S.holdWhy = nil, nil
   return false
+end
+
+-- The in-car view's quick button. A LibertyCity comment on 1.6.0: "I don't know how to switch from 1st to 3rd person
+-- once inside the car"; the menu's "In-car view" row was the only way. pad_view's buttons, R1 and the D-pad's up
+-- arrow as the mod comes: with the first held, a press of the last switches the in-car view on, and the next press
+-- off again. It is the menu row's setting, kept as the menu keeps it. At the press, not after a hold: it is a view
+-- button. Only while the player drives a car the view can show in, with the mod's menu shut; not over the game's
+-- pause menu, map or hold menus, nor with the phone, a shop or another mod's menu up, nor with L1 held for the spawn
+-- point (whose arrows up and down are): the buttons are theirs then.
+--
+-- The up arrow is the phone's button, and the phone comes at the press. So from the frame R1 is held the plugin
+-- keeps the arrow from the game (as it does the spawn point's arrows from L1 on, and the menu combo's arrow): pressed
+-- then, the game never sees it. Both pressed in one frame, or the arrow a moment (VIEW.GRACE) before R1, switch the
+-- view all the same, but the game has had the press by then, and the phone may come up with it. So: R1 first.
+-- A button the plugin kept from the game at its press stays kept until it is let go, whatever it was kept for (R1
+-- or L1 let go before the arrow handed the game an arrow held down). An arrow of the game's hold menus as the last
+-- button (rb+left) takes R1 first every time: pressed before R1 it is the game's (HAND.holdTick).
+-- A key can do the same (key_view; none as the mod comes).
+HAND.VIEW = {GRACE = 200}
+-- Does the player drive a car the in-car view can show in? (The plugin makes the view, and keeps the button.)
+function HAND.viewCan()
+  return cfg.mod_on and S.plugin == true and S.car ~= nil and S.ready == true and S.camOk == true and
+         not S.twoWheels and not S.menuOpen and not S.paused
+end
+-- Are the pad's buttons the mod's to take for it now? (Asked only with one of them down: the phone is asked after.)
+function HAND.viewFree(pad, name)
+  if not HAND.viewCan() or S.shy then return false end
+  if cfg.spawn_point and pad.lb == true and (name == "up" or name == "down") then return false end
+  return not HAND.holdElsewhere()
+end
+function HAND.viewSwitch(how)
+  local V = HAND.VIEW
+  keep("cam_inside", not cfg.cam_inside)
+  if (V.said or 0) < 20 then
+    V.said = (V.said or 0) + 1
+    vh.log(string.format("%s: the in-car view was switched %s with %s", TAG, cfg.cam_inside and "on" or "off", how))
+  end
+end
+-- Once a frame, after HAND.shy (HAND.holdTick has made S.arrowHide for this frame: the button's bit joins it).
+function HAND.viewTick(now)
+  local V, combo = HAND.VIEW, cfg.view_combo
+  local pad = combo and HAS.pad and not S.paused and HAND.pad() or nil
+  if not pad then
+    V.was, V.mine, V.at, V.free, V.done = nil, nil, nil, nil, nil
+    return
+  end
+  local n = #combo
+  local name = combo[n]
+  local bit = 1 << SDL_BUTTON[name]
+  local down, rest = pad[name] == true, true
+  for i = 1, n - 1 do rest = rest and pad[combo[i]] == true end
+  if V.was == nil or S.stale then
+    -- (the first frame, or the first after a pause or the map, where the button worked the game's screen: held
+    -- now, it is no press, and the game's until it is let go)
+    V.was, V.mine, V.at, V.free, V.done = down, nil, now, false, nil
+  end
+  if not down then
+    V.was, V.mine, V.done = false, nil, nil
+    -- with the rest held, the button is kept from the game before it is pressed
+    if rest and HAND.viewFree(pad, name) then S.arrowHide = (S.arrowHide or 0) | bit end
+    return
+  end
+  if not V.was then  -- pressed in this frame
+    local sent = (S.stale or (S.sentHide or 0) < 0) and 0 or S.sentHide
+    V.was, V.at = true, now
+    V.mine = sent & bit ~= 0  -- the plugin kept the press from the game: the mod's until it is let go
+    V.free = HAND.viewFree(pad, name)
+  end
+  if V.free and not V.done and rest and (V.mine or now - V.at <= V.GRACE) and HAND.viewCan() then
+    V.done = true
+    -- >>> dev
+    if not V.mine then
+      vh.log(string.format("%s dev: the in-car view's button (%s) reached the game before the rest was held: " ..
+        "the game had the press too", TAG, PAD_NAME[name] or name))
+    end
+    -- <<< dev
+    V.mine = true
+    HAND.viewSwitch("its button")
+  end
+  if V.mine then S.arrowHide = (S.arrowHide or 0) | bit end
+end
+-- The main page's "In-car view" row says its quick button too, when there is one and the line fits the window
+function HAND.viewTip()
+  local combo = cfg.view_combo
+  if not combo then return nil end
+  local names, own = {}, nil
+  for i, b in ipairs(combo) do names[i] = PAD_NAME[b] or b end
+  local says = "First person at the wheel. Quick: " .. table.concat(names, " + ")
+  if #says > 50 then return nil end
+  for _, t in ipairs(HAND.TIPS) do
+    if t[1] == "In-car view settings >" then own = t end
+  end
+  return {own or {"In-car view settings >", ""}, {"In-car view", says}}
 end
 
 -- The Developer page, for trying the drift camera's inner numbers live while driving: dev.lua, a file beside
@@ -4403,6 +4533,7 @@ vh.on_frame(function()
   local ok, err = pcall(HAND.shy, now)
   S.shy = ok and err == true
   if S.shy then HAND.menuShut() end
+  if ok then ok, err = pcall(HAND.viewTick, now) end
   if ok then ok, err = pcall(padMenu, now) end
   -- >>> dev
   HAND.lap("the pause check and the menu's buttons")
@@ -4476,6 +4607,7 @@ bind(cfg.key_up, "shift up", function() S.wantUp = true end)
 bind(cfg.key_down, "shift down", function() S.wantDown = true end)
 bind(cfg.key_menu, "menu", toggleMenu)
 bind(cfg.key_toggle, "on/off", function() keep("enabled", not S.on) setOn(not S.on) end)
+bind(cfg.key_view, "in-car view", function() if HAND.viewCan() then HAND.viewSwitch("its key") end end)
 if cfg.pad_up ~= "" then claim(PAD_VK[cfg.pad_up], "shift up") end
 if cfg.pad_down ~= "" then claim(PAD_VK[cfg.pad_down], "shift down") end
 local clutchClaims = {}

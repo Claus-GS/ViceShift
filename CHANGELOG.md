@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **A quick button for the in-car view.** Hold R1 and press D-pad up while you drive: first person, and the same
+  again for the chase camera. It switches the menu's *In-car view* setting and is kept like it. With R1 held the
+  up arrow is kept from the game, so the phone doesn't come up; the arrow before R1 is the game's as ever.
+  `pad_view` in `config.lua` sets other buttons or none, `key_view` a key. The menu's *In-car view* row names the
+  button.
 - **The starter is heard.** Turning the key (the left stick's half turn) asks the game for its own start: the
   starter turns, and the engine runs when the game has it running, about a second. The key's start was "at once",
   which skips the game's starter and was silent. *Starter sound* on the Gearing page (`starter_sound`) switches it:

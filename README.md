@@ -155,6 +155,7 @@ Vice Shift: ViceShift.asi 1.6.0 is there, the shift buttons are kept from the ga
 | L1 (Xbox LB), held | `key_clutch` | Clutch, when it's turned on |
 | L2 + R2 held, standing in 1st | brake + throttle | Launch control: let the brake go to launch |
 | R1 + D-pad right held half a second | F12 | Menu: on/off and every setting |
+| R1 held, then D-pad up | `key_view` | In-car view on and off (first person and back), while you drive |
 | Right stick, pushed left or right | | Look to that side (drift camera) |
 | R3, held | | Look behind (drift camera) |
 | L1, then D-pad down, held a second | | Set a spawn point where the car is |
@@ -166,6 +167,9 @@ L1 held before the arrow stays the mod's: the clutch, and with the down arrow th
 Nothing of the mod's is on screen under those menus: the gear panel, the key's dial and the drift score go the
 moment the arrow is pressed and are back a moment after it is let go, and the mod's menu doesn't open over them.
 For the mod's menu press R1 first or together with the arrow: the game doesn't get that arrow then.
+The in-car view's button takes R1 first: with R1 held the up arrow is kept from the game, and its press switches
+the view. The up arrow before R1 is the game's, and opens the phone. `pad_view` in `config.lua` sets other
+buttons (the last one named is the one to press), `key_view` a key.
 
 A look swings the view round the car and changes no camera. Backing up from a stop with the brake held, the view turns to where you're going by itself and turns back when you drive off (*Reverse view* on the drift camera's page turns that off; R3 then looks back). Holding L1 for the game's wheel stands the drift camera aside (unless L1 is your clutch). All of these can be changed in `config.lua`. The headlights stay on your runner's own key (H under VODKA).
 
