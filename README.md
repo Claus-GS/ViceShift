@@ -71,7 +71,8 @@ is as smooth as your frame rate.
   camera, the same height above the road on a low car as on a tall one.
 - Gear panel with a rev bar that shows where the shift point is and flashes shift lights when you reach it (yellow
   at the ends, red, blue in the middle), in km/h or mph.
-- In-game menu (F12) for everything, kept between sessions.
+- In-game menu (F12) for everything, the buttons and keys too, kept between sessions.
+- Automatic and back to your own gears with R1 and L1, and a Neutral under first for those who want one.
 - Cars get 6 gears and motorbikes and quads 5, or set your own per model. Bicycles, boats, aircraft, trains and EVs
   stay automatic.
 - About 0.3 ms a frame.
@@ -156,6 +157,8 @@ Vice Shift: ViceShift.asi 1.6.0 is there, the shift buttons are kept from the ga
 | L2 + R2 held, standing in 1st | brake + throttle | Launch control: let the brake go to launch |
 | R1 + D-pad right held half a second | F12 | Menu: on/off and every setting |
 | R1 held, then R3 (click the right stick) | `key_view` | In-car view on and off (first person and back), while you drive |
+| R1 held, then L1 | `key_toggle` | Automatic, and back to your own gears |
+| Square, stopped in 1st | Page Down | Neutral, when it's turned on (*Neutral under 1st*); a shift up is 1st again |
 | Left stick turned half a circle | `key_ignition` | The key: starts the engine when it is off |
 | Left stick turned a full circle, standing still | `key_ignition` | Switches the engine off |
 | Right stick, pushed left or right | | Look to that side (drift camera) |
@@ -169,10 +172,12 @@ L1 held before the arrow stays the mod's: the clutch, and with the down arrow th
 Nothing of the mod's is on screen under those menus: the gear panel, the key's dial and the drift score go the
 moment the arrow is pressed and are back a moment after it is let go, and the mod's menu doesn't open over them.
 For the mod's menu press R1 first or together with the arrow: the game doesn't get that arrow then.
-The in-car view's button takes R1 first: with R1 held R3 is kept from the game and looks nowhere, and its click
-switches the view. R3 on its own is the look behind as ever. R1 with a D-pad arrow or with L3 is left to other
-mods' menus. `pad_view` in `config.lua` sets other buttons (the last one named is the one to press), `key_view` a
-key.
+The two quick buttons take R1 first. With R1 held R3 is kept from the game and looks nowhere, and its click
+switches the view; L1 is kept from it too, and a press goes from your own gears to the game's automatic or back. R3
+and L1 on their own are what they always were, and while you aim or have a weapon out L1 is the game's. R1 with a
+D-pad arrow or with L3 is left to other mods' menus.
+
+Every button and key above can be changed on the menu's **Buttons** page.
 
 The key (*Ignition start* on the Gearing page). After a stall, and in a standing car you have just got into, the
 engine is off: the panel says so and a small dial shows the left stick. Turn the stick half a circle, either way,
@@ -181,7 +186,7 @@ where nothing else can be meant by it: the car standing still on its wheels, bot
 and the stick let go before the turn. Past the half the dial comes up with its dots lit, and they go out as the
 stick goes on round. Steering never does it, through the middle or round the rim, nor does a slide's end, rocking
 a car back onto its wheels, or a turn with a menu or the phone up. Let the stick go before you turn it again to
-start.
+start. Motorbikes and quads have no key: their engine is the game's, or a kickstart mod's.
 
 A look swings the view round the car and changes no camera. Backing up from a stop with the brake held, the view turns to where you're going by itself and turns back when you drive off (*Reverse view* on the drift camera's page turns that off; R3 then looks back). Holding L1 for the game's wheel stands the drift camera aside (unless L1 is your clutch). All of these can be changed in `config.lua`. The headlights stay on your runner's own key (H under VODKA).
 
@@ -192,8 +197,8 @@ open, the d-pad and face buttons steer it and are kept from the game, so they do
 lights. What you change there is kept and survives updates. **Reset to config.lua** drops it again, at a second
 press.
 
-It's a short main page and a page each for the gears, the brakes, the drift camera and the in-car view (a button
-opens each; **Back**, Esc or Circle goes back, with the cursor on the row that opened the page):
+It's a short main page and a page each for the gears, the brakes, the buttons, the drift camera and the in-car view
+(a button opens each; **Back**, Esc or Circle goes back, with the cursor on the row that opened the page):
 
 - main page: everything on/off, manual gears on/off, **Each car's own gear count** (as many gears as the car has in
   the game), whether the plugin's limiter and button hiding are working and each gear's top speed, race mode, the
@@ -202,8 +207,11 @@ opens each; **Back**, Esc or Circle goes back, with the cursor on the row that o
   drift torque, shift time, the bog and the stall, the ignition start (turn the key after a stall) on/off,
   its starter sound (the game's own starter turns; off: the engine is on at once) and engine off by hand (a
   full circle of the stick, with the car standing, switches the engine off),
-  rev-matched downshifts, the clutch and its kick;
+  rev-matched downshifts, **Neutral under 1st** (stopped in first, a shift down is N), the clutch and its kick;
 - **Braking**: brake strength, engine braking, the handbrake drift assist;
+- **Buttons**: the pad's buttons, and on **Keyboard** under it the keys. Press a row, then the new button; where it
+  takes two, hold the first and press the second. Triangle (Delete on the keyboard) is none. A button with other work
+  in the game or in the mod is refused, and the line at the foot says why;
 - **Drift camera settings**: swing, swing speed, distance, height, field of view, and the reverse view on/off (the
   camera works in drift mode and in race mode);
 - **In-car view settings**: the game's own first person while you drive a car, with your head leaning and looking
@@ -220,7 +228,7 @@ left-foot braking are set in `config.lua`.
 
 `scripts\vice-shift\config.lua` holds the starting values, with a comment on each. It also has what the menu
 doesn't: gears per model (`gears_by_model = { banshee = 7 }`, by the names ViceHook.log gives as you get in),
-models to leave automatic (`skip_models`), which pad buttons and keys to use, and `power` (more engine on top).
+models to leave automatic (`skip_models`), and `power` (more engine on top).
 Save it while the game runs and the mod reloads. A line you edit here wins over a value the menu kept for that
 setting before; change it in the menu afterwards and the menu's value wins again.
 
@@ -274,7 +282,7 @@ movement to the game's camera on every frame it draws.
 | *ViceShift.asi is old* | Copy in the `ViceShift.asi` from the same release as the scripts. |
 | The mod stopped | ViceHook.log has the error. Save `config.lua` (or reload Lua mods) to start it again. |
 | F12 does nothing | Another window has the keyboard (the pad still reaches the game, so it's easy to miss): click into the game. If the runner's own keys (VODKA's F10) don't work either, that's it. |
-| Another mod uses F12 | ViceHook.log names it. Set `key_menu` in `config.lua` to a free key (`PAGEUP`, `F13`...). |
+| Another mod uses F12 | ViceHook.log names it. Give the menu another key: *This menu* on its Keyboard page (*Buttons >*, *Keyboard >*), or `key_menu` in `config.lua`. |
 
 When reporting a problem, please include the `Vice Shift` and `ViceShift.asi` lines from `ViceHook.log`, your
 ViceHook version and your runner.

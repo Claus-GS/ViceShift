@@ -1,4 +1,4 @@
--- The in-car view's quick button (pad_view: R1 held, then R3 pressed, as the mod comes; key_view): HAND.viewTick.
+-- The in-car view's quick button (pad_view: R1 held, then R3 pressed, as the mod comes; key_view): HAND.quick.
 -- A LibertyCity comment on 1.6.0: "I don't know how to switch from 1st to 3rd person once inside the car".
 -- What the game gets of the pad is the plugin's mask (w.st.hide): the game has work of its own for the button (R3
 -- looks behind, the up arrow is the phone's), so the test of "the game never saw it" is that the button's bit is in
@@ -114,7 +114,7 @@ test("both in one frame, or the arrow a moment before R1: the view switches all 
   run(w, 1)
   eq(asked(), 1, "both in one frame: switched")
   eq(w.st.hide & UP, UP, "and the arrow is kept from the game from here")
-  ok(w.logged("the in-car view's button (D-pad up) reached the game before the rest was held"),
+  ok(w.logged("the quick button D-pad up reached the game before the rest was held"),
     "the developer's log says the game had the press")
   run(w, 30)
   eq(switches(w), 1, "once")
@@ -367,8 +367,7 @@ test("pad_view in config.lua: none, other buttons, and what it can't be", functi
   -- buttons the mod has other work for: no quick button, and the log says why
   for _, c in ipairs({
     {'"rb+right"', "its last button is one of the menu's (pad_menu)", "rb", "right"},
-    {'"rb+b"', "its last button is a shift or clutch button", "rb", "b"},
-    {'"rb+lb"', "its last button is a shift or clutch button", "rb", "lb"},
+    {'"rb+b"', "its last button is a shift button", "rb", "b"},
     {'"lb+up"', "L1 with that arrow is the spawn point's", "lb", "up"}}) do
     w = drive({pad_view = c[1]})
     ok(w.logged("pad_view " .. c[1] .. ": " .. c[2] .. ": no quick button for the in-car view"), c[1] .. ": the log")

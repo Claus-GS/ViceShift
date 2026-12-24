@@ -44,6 +44,9 @@ return {
   ignition_off = true,       -- the left stick turned a full circle switches a running engine off (key_ignition
                              -- too), when the car stands still with both pedals out and the stick was let go
                              -- first. false: never
+  neutral = false,           -- Neutral under first (also in the menu): with the car stopped in first, a shift down is
+                             -- N: the engine revs freely, the car stays. A shift up is first again. Never while
+                             -- driving, nor as you brake to a stop. Needs ViceShift.asi
   native_gears = false,      -- the game's own gearbox instead of the mod's gears (also a switch in the menu). Each
                              -- car keeps its own gear count, ratios and shifts; you pick the gear by hand. Reverse
                              -- is from first, as in the game; braking to a stop in a higher gear drops to first.
@@ -124,8 +127,9 @@ return {
   neck_bumper_height = 0,    -- the bumper camera higher (+) or lower (-), metres (-0.5 to 0.5)
   neck_bumper_forward = 0,   -- and forward (+) or back (-), metres (-1 to 1)
 
-  -- Keys and buttons (pad: b = Circle, x = Square, y = Triangle, a = Cross, lb = L1, rb = R1, ls = L3, rs = R3,
-  -- up / down / left / right = the d-pad; "" for none)
+  -- Keys and buttons. The menu's Buttons page changes them too: press a row there, then the new button or key.
+  -- (pad: b = Circle, x = Square, y = Triangle, a = Cross, lb = L1, rb = R1, ls = L3, rs = R3, up / down / left /
+  -- right = the d-pad; "" for none)
   pad_up = "b",
   pad_down = "x",
   key_menu = "F12",          -- opens the menu
@@ -134,8 +138,10 @@ return {
   pad_view = "rb+rs",        -- the in-car view's quick button: hold R1, then click the right stick (R3), and the
                              -- view goes in and out of first person while you drive. R1 first: R3 alone looks behind.
                              -- Other buttons with + between them (the last one is the one to press), or "" for none
-  key_view = "",             -- a key for the same, if you want one (F9, HOME, ...)
-  key_toggle = "",           -- a straight on/off key too, if you want one
+  key_view = "",             -- a key for the same, if you want one (V, HOME, ...)
+  pad_toggle = "rb+lb",      -- between your own gears and the automatic: hold R1, then press L1. R1 first: L1 alone is
+                             -- the game's (or the clutch's). Other buttons the same way, or "" for none
+  key_toggle = "",           -- a key for the same, if you want one
   key_up = "PAGEUP",         -- keyboard shifting, "" for none
   key_down = "PAGEDOWN",
   block_buttons = true,      -- keep the shift buttons (and the clutch's) from the game while in manual (needs

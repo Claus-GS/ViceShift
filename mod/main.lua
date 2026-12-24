@@ -53,6 +53,7 @@ local DEFAULTS = {
   starter_sound = true,      -- the key's start is the game's own start: its starter is heard (false: on at once)
   ignition_off = true,       -- the stick turned a full circle switches a running engine off: only with the car
                              -- standing, both pedals out and the stick let go first
+  neutral = false,           -- Neutral under first: a shift down with the car stopped (HAND.N)
   native_gears = false,      -- the game's own gearbox, each car's own gears, shifted by hand (through the plugin)
   car_gears = false,         -- the mod's own gears, as many as the car has of its own (read through the plugin)
   protect_downshift = true,  -- refuse a downshift that would pass the rev limiter
@@ -87,11 +88,12 @@ local DEFAULTS = {
   key_up = "PAGEUP",         -- keyboard; "" for none
   key_down = "PAGEDOWN",
   key_menu = "F12",          -- opens and closes the menu
-  pad_menu = "rb+right",     -- config only: these pad buttons held together for half a second do too; "" for none
-  pad_view = "rb+rs",        -- config only: the in-car view's quick button: with the first button held, a press of
-                             -- the last one switches the view on and off while driving; "" for none
-  key_view = "",             -- config only: a key that switches the in-car view the same way; "" for none
-  key_toggle = "",           -- a straight on/off key too, if wanted
+  pad_menu = "rb+right",     -- these pad buttons held together for half a second do too; "" for none
+  pad_view = "rb+rs",        -- the in-car view's quick button: with the first button held, a press of the last one
+                             -- switches the view on and off while driving; "" for none
+  key_view = "",             -- a key that switches the in-car view the same way; "" for none
+  pad_toggle = "rb+lb",      -- the same for the gears: automatic and manual; "" for none
+  key_toggle = "",           -- a key for it
   block_buttons = true,      -- keep the shift buttons from the game while in manual (needs the plugin)
   limiter_buzz = true,       -- the pad rumbles, held, from the shift point until you shift up
   buzz_strength = 3.0,       -- how strong ("Shift rumble" in the menu): 3 is the whole of buzz_peak
@@ -160,6 +162,7 @@ local MENU_KEYS = {
   mod_on = true,
   enabled = true, gears = true, bike_gears = true, spacing = true, top_speed_scale = true, shift_time = true,
   lug = true, stall = true, ignition = true, starter_sound = true, ignition_off = true, protect_downshift = true,
+  neutral = true,
   rev_match = true,
   handbrake_assist = true, block_buttons = true, hud = true, units = true,
   hud_scale = true, hud_x = true, hud_y = true, low_gear_torque = true, engine_braking = true, drift_cam = true,
@@ -172,6 +175,9 @@ local MENU_KEYS = {
   neck_seat_forward = true, neck_slide_speed = true, neck_slide_from = true, neck_track_speed = true,
   neck_steer_speed = true, neck_view = true, neck_hood_height = true, neck_hood_forward = true,
   neck_bumper_height = true, neck_bumper_forward = true,
+  pad_up = true, pad_down = true, pad_clutch = true, pad_menu = true, pad_view = true, pad_toggle = true,
+  key_up = true, key_down = true, key_clutch = true, key_menu = true, key_view = true, key_toggle = true,
+  key_ignition = true,
 }
 
 -- SDL_GamepadButton numbers, for the plugin (which buttons to keep from the game), and winuser.h's VK_GAMEPAD_*
@@ -209,6 +215,93 @@ local function accept(cfg, k, v, from)
     if r then v = math.max(r[1], math.min(r[2], v)) end
     cfg[k] = v
   end
+end
+
+-- Are all the buttons of one of two pairs among the other's? Then the other can't be held without it.
+local function pairInPair(a, b)
+  if #a > #b then a, b = b, a end
+  for _, x in ipairs(a) do
+    local has = false
+    for _, y in ipairs(b) do has = has or x == y end
+    if not has then return false end
+  end
+  return true
+end
+
+-- The buttons' settings, checked: names that aren't buttons and buttons with two jobs. What the rest of the file reads
+-- is made here (cfg.menu_combo, cfg.view_combo, cfg.toggle_combo: nil for none). Run on the file's and the menu's
+-- values as they are loaded, and again each time the menu's Buttons page has changed one.
+local function checkButtons(cfg)
+  for _, k in ipairs({"pad_up", "pad_down", "pad_clutch"}) do
+    if cfg[k] ~= "" and not SDL_BUTTON[cfg[k]] then
+      vh.log(TAG .. ": " .. k .. " \"" .. cfg[k] .. "\" isn't a pad button name (b, x, y, a, lb, rb, up, ...)")
+      cfg[k] = DEFAULTS[k]
+    end
+  end
+  -- the menu's buttons on the pad: two or more that vh.pad() reads, held together
+  local combo = {}
+  for b in cfg.pad_menu:gmatch("[^+%s]+") do
+    combo[#combo + 1] = PAD_READ[b] and b or false
+  end
+  local good = #combo >= 2
+  for _, b in ipairs(combo) do good = good and b ~= false end
+  if cfg.pad_menu ~= "" and not good then
+    vh.log(TAG .. ": pad_menu \"" .. cfg.pad_menu .. "\" isn't two or more pad buttons with + between them " ..
+      "(rb+right, ls+rs, ...): back to R1 + D-pad right")
+    cfg.pad_menu = DEFAULTS.pad_menu
+    combo = {"rb", "right"}
+  end
+  cfg.menu_combo = cfg.pad_menu ~= "" and combo or nil
+  if cfg.pad_up ~= "" and cfg.pad_up == cfg.pad_down then
+    vh.log(TAG .. ": pad_up and pad_down are the same button: back to Circle and Square")
+    cfg.pad_up, cfg.pad_down = DEFAULTS.pad_up, DEFAULTS.pad_down
+  end
+  if cfg.pad_clutch ~= "" and (cfg.pad_clutch == cfg.pad_up or cfg.pad_clutch == cfg.pad_down) then
+    vh.log(TAG .. ": pad_clutch is a shift button too: no clutch button")
+    cfg.pad_clutch = ""
+  end
+  -- The quick buttons, the in-car view's and automatic / manual's: the first buttons held, then the last one pressed
+  -- (HAND.quick). OTHER: the one before. The clutch's button may be the last one: with the others held, a press of
+  -- it is the quick button's and not the clutch's.
+  local function quick(key, what, back, other)
+    local t, twice, fine = {}, {}, true
+    for b in cfg[key]:gmatch("[^+%s]+") do
+      fine = fine and PAD_READ[b] == true and not twice[b]
+      t[#t + 1], twice[b] = b, true
+    end
+    if cfg[key] == "" then return nil end
+    if not (fine and #t >= 2) then
+      vh.log(TAG .. ": " .. key .. " \"" .. cfg[key] .. "\" isn't two or more different pad buttons with + between " ..
+        "them (rb+rs, rb+up, ...): back to " .. back)
+      cfg[key], t = DEFAULTS[key], {}
+      for b in cfg[key]:gmatch("[^+]+") do t[#t + 1] = b end
+    end
+    -- the button pressed can't be one the mod has other work for: a press of it would do both (the menu's own pair
+    -- is held, so a button of it may be this one's too; not its arrow, which HAND.holdTick keeps from the game)
+    local last, why = t[#t], nil
+    if cfg.menu_combo and pairInPair(t, cfg.menu_combo) then why = "its buttons are the menu's (pad_menu)" end
+    for _, b in ipairs(cfg.menu_combo or {}) do
+      if b == last and (b == "up" or b == "down" or b == "left" or b == "right") then
+        why = "its last button is one of the menu's (pad_menu)"
+      end
+    end
+    if last == cfg.pad_up or last == cfg.pad_down then why = "its last button is a shift button" end
+    if other and pairInPair(t, other) then why = "its buttons are the in-car view's (pad_view)" end
+    if other and last == other.last then why = "its last button is the in-car view's (pad_view)" end
+    if cfg.spawn_point and (last == "up" or last == "down") then
+      for i = 1, #t - 1 do
+        if t[i] == "lb" then why = "L1 with that arrow is the spawn point's" end
+      end
+    end
+    if why then
+      vh.log(TAG .. ": " .. key .. " \"" .. cfg[key] .. "\": " .. why .. ": no quick button for " .. what)
+      return nil
+    end
+    t.last, t.bit = last, 1 << SDL_BUTTON[last]
+    return t
+  end
+  cfg.view_combo = quick("pad_view", "the in-car view", "R1 + R3")
+  cfg.toggle_combo = quick("pad_toggle", "automatic / manual", "R1 + L1", cfg.view_combo)
 end
 
 local function loadConfig()
@@ -274,67 +367,7 @@ local function loadConfig()
   end
   cfg.file_lines = lines
   cfg.gears, cfg.bike_gears = math.floor(cfg.gears), math.floor(cfg.bike_gears)
-  for _, k in ipairs({"pad_up", "pad_down", "pad_clutch"}) do
-    if cfg[k] ~= "" and not SDL_BUTTON[cfg[k]] then
-      vh.log(TAG .. ": " .. k .. " \"" .. cfg[k] .. "\" isn't a pad button name (b, x, y, a, lb, rb, up, ...)")
-      cfg[k] = DEFAULTS[k]
-    end
-  end
-  -- the menu's buttons on the pad: two or more that vh.pad() reads, held together
-  local combo = {}
-  for b in cfg.pad_menu:gmatch("[^+%s]+") do
-    combo[#combo + 1] = PAD_READ[b] and b or false
-  end
-  local good = #combo >= 2
-  for _, b in ipairs(combo) do good = good and b ~= false end
-  if cfg.pad_menu ~= "" and not good then
-    vh.log(TAG .. ": pad_menu \"" .. cfg.pad_menu .. "\" isn't two or more pad buttons with + between them " ..
-      "(rb+right, ls+rs, ...): back to R1 + D-pad right")
-    cfg.pad_menu = DEFAULTS.pad_menu
-    combo = {"rb", "right"}
-  end
-  cfg.menu_combo = cfg.pad_menu ~= "" and combo or nil
-  -- the in-car view's quick button: its first buttons held, then its last one pressed (HAND.viewTick)
-  local view, twice = {}, {}
-  good = true
-  for b in cfg.pad_view:gmatch("[^+%s]+") do
-    good = good and PAD_READ[b] == true and not twice[b]
-    view[#view + 1], twice[b] = b, true
-  end
-  if cfg.pad_view ~= "" and not (good and #view >= 2) then
-    vh.log(TAG .. ": pad_view \"" .. cfg.pad_view .. "\" isn't two or more different pad buttons with + between " ..
-      "them (rb+rs, rb+up, ...): back to R1 + R3")
-    cfg.pad_view = DEFAULTS.pad_view
-    view = {"rb", "rs"}
-  end
-  cfg.view_combo = cfg.pad_view ~= "" and view or nil
-  if cfg.pad_up ~= "" and cfg.pad_up == cfg.pad_down then
-    vh.log(TAG .. ": pad_up and pad_down are the same button: back to Circle and Square")
-    cfg.pad_up, cfg.pad_down = DEFAULTS.pad_up, DEFAULTS.pad_down
-  end
-  if cfg.pad_clutch ~= "" and (cfg.pad_clutch == cfg.pad_up or cfg.pad_clutch == cfg.pad_down) then
-    vh.log(TAG .. ": pad_clutch is a shift button too: no clutch button")
-    cfg.pad_clutch = ""
-  end
-  if cfg.view_combo then
-    -- the button pressed can't be one the mod has other work for: a press of it would do both
-    local last, why = view[#view], nil
-    for _, b in ipairs(cfg.menu_combo or {}) do
-      if b == last then why = "its last button is one of the menu's (pad_menu)" end
-    end
-    if last == cfg.pad_up or last == cfg.pad_down or last == cfg.pad_clutch then
-      why = "its last button is a shift or clutch button"
-    end
-    if cfg.spawn_point and (last == "up" or last == "down") then
-      for i = 1, #view - 1 do
-        if view[i] == "lb" then why = "L1 with that arrow is the spawn point's" end
-      end
-    end
-    if why then
-      vh.log(TAG .. ": pad_view \"" .. cfg.pad_view .. "\": " .. why .. ": no quick button for the in-car view")
-      cfg.view_combo = nil
-    end
-  end
+  checkButtons(cfg)
   return cfg
 end
 
@@ -360,7 +393,7 @@ local NOT_DRIVEN = set({
   "airmule", "freight", "freightcar", "freightgrain", "metromule", "metrotrain2", "tankercar", "train", "traincar2",
 })
 local ELECTRIC = set({"raiden", "schutzen"})      -- one gear, like Forza's EVs: left automatic
-local QUADS = set({"blast", "blazer4", "verus"})  -- bike gears
+local QUADS = set({"blast", "blazer", "blazer2", "blazer3", "blazer4", "blazer5", "verus"})  -- bike gears
 local SKIP = set(type(cfg.skip_models) == "table" and cfg.skip_models or {})
 
 -- ---- natives -------------------------------------------------------------------------------------------------------
@@ -423,7 +456,7 @@ local S = {
   buttonsReach = nil,  -- the plugin saw the game read the shift buttons where it can hide them (true), or not (false)
   gameTime = nil, gameTimeAt = 0, gameTimeMoves = 0, paused = false,
   -- the clutch, the limiter's buzz, the phone
-  clutchIn = false, kickUntil = 0, kickPower = 1, throttle = 0, badClutchKey = false,
+  clutchIn = false, kickUntil = 0, kickPower = 1, throttle = 0, badClutchKey = false, neutral = false,
   buzzAt = 0, phoneAside = false, phoneSaid = false,
   aside = nil, stoodSince = nil, fadedAt = nil, inside = false, insideAt = nil, standSaid = 0,  -- standAside
 }
@@ -485,6 +518,7 @@ local function release(car, now, pause)
     end
   end
   if not off then S.engineCut, S.stalled, S.keyOff, S.crankUntil, S.armKey = false, false, false, nil, false end
+  if not pause then S.neutral, S.stood = false, nil end
   if car and S.powered then
     local ok, exists = call("ENTITY::DOES_ENTITY_EXIST", car)
     if ok and exists then call("VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE", car, 1.0) end
@@ -495,7 +529,7 @@ local function release(car, now, pause)
   S.lfb, S.lfFrom = false, nil
   buzzStop()
   -- (S.arrowHide: an arrow of the mod's stays kept from the game until it is let go, HAND.holdTick)
-  local hide = S.paused and 0 or ((S.menuOpen and MENU_HIDE or 0) | (S.arrowHide or 0))
+  local hide = S.paused and 0 or ((S.menuOpen and MENU_HIDE | (S.capHide or 0) or 0) | (S.arrowHide or 0))
   -- (a gear held in the game's own gearbox is let go at once too, not when the plugin's 0.4 s run out)
   if S.sentCap ~= 0 or S.sentHide ~= hide or (S.sentGear or 0) ~= 0 then
     sendState(now or vh.ticks(), 0, hide, true)
@@ -1030,7 +1064,7 @@ function HAND.insideTick(now)
     look = 0
   else
     local pad = HAS.pad and HAND.pad() or nil
-    if not pad or pad.rb == true or (pad.lb == true and not (cfg.clutch and cfg.pad_clutch == "lb")) then
+    if not pad or pad.rb == true or (pad.lb == true and not HAND.ours("lb")) then
       local player = try("PLAYER::GET_PLAYER_INDEX")
       if player and try("PLAYER::IS_PLAYER_FREE_AIMING", player) == true then look = 0 end
     end
@@ -1186,7 +1220,7 @@ local function camTick(pos, fv, dt, pad, now)
   end
   -- The phone (its map, its camera) and the game's wheel (L1 held, unless L1 is the clutch: weapons, healing,
   -- outfits) want the game's own camera: stand aside while they're open, back once they close.
-  local wheel = pad and pad.lb == true and not (cfg.clutch and cfg.pad_clutch == "lb") and not HAND.spawnHeld(pad)
+  local wheel = pad and pad.lb == true and not HAND.ours("lb") and not HAND.spawnHeld(pad)
                 and not S.nav  -- (in the game's Quick Navigation L1 is no wheel: HAND.navTick)
   if wheel then S.wheelSince = S.wheelSince or now else S.wheelSince = nil end
   local phone = HAND.phoneOpen()
@@ -1245,9 +1279,10 @@ local function camTick(pos, fv, dt, pad, now)
   else
     S.backSince = nil
   end
-  -- (not the menu's R3, nor with an arrow held: HAND.navTick; nor the R3 that is the in-car view's button)
+  -- (not the menu's R3, nor with an arrow held: HAND.navTick; nor an R3 that shifts. The in-car view's isn't in PAD:
+  -- HAND.quick)
   local auto = S.autoBack == true
-  local r3 = pad ~= nil and pad.rs == true and not S.comboSince and not S.navLook and HAND.VIEW.has ~= "rs"
+  local r3 = pad ~= nil and pad.rs == true and not S.comboSince and not S.navLook and not HAND.ours("rs")
   local behind = r3 ~= auto
   -- Where a held look points, from where the view is: behind wins over a side. A look is no other camera and no
   -- cut: an angle added to where the one camera looks from, which the plugin swings round to on every frame drawn,
@@ -1345,13 +1380,16 @@ end
 
 -- Motorbikes by name. The game's own word (IS_PED_ON_ANY_BIKE) is "no" for some of them: a Sanchez was set up as a
 -- car here, with a car's gears and the key (his log, Dec 21, 2:22 AM: "sanchez, car, 6 gears"), and a Manchez and a
--- Sanchez in Vice Bike's rides. The list is Vice Bike's. (Here, not a local: the file is at Lua's 200 locals.)
-HAND.MOTORBIKES = set({"akuma", "avarus", "bagger", "bati", "bati2", "bf400", "carbonrs", "chimera", "cliffhanger",
-  "daemon", "daemon2", "defiler", "diablous", "diablous2", "double", "enduro", "esskey", "faggio", "faggio2",
-  "faggio3", "fcr", "fcr2", "gargoyle", "hakuchou", "hakuchou2", "hexer", "innovation", "lectro", "manchez",
-  "manchez2", "manchez3", "nemesis", "nightblade", "pcj", "powersurge", "ratbike", "reever", "rrocket", "ruffian",
-  "sanchez", "sanchez2", "sanctus", "shinobi", "shotaro", "sovereign", "stryder", "thrust", "vader", "vindicator",
-  "vortex", "wolfsbane", "zombiea", "zombieb"})
+-- Sanchez in Vice Bike's rides. The list is Vice Wheelie's (the mod that came after Vice Bike), as is the quads'
+-- (QUADS): six motorbikes and four quads were missing here, and got a car's gears and the key on top of Vice
+-- Wheelie's kickstart (his list, Dec 24). (Here, not a local: the file is at Lua's 200 locals.)
+HAND.MOTORBIKES = set({"akuma", "alvinov1", "avarus", "bagger", "bati", "bati2", "bf400", "carbonrs", "chimera",
+  "cliffhanger", "daemon", "daemon2", "defiler", "diablous", "diablous2", "double", "enduro", "esskey", "faggio",
+  "faggio2", "faggio3", "fcr", "fcr2", "gargoyle", "hakuchou", "hakuchou2", "hexer", "innovation", "lectro",
+  "manchez", "manchez2", "manchez3", "nemesis", "nightblade", "nightblade2", "pcj", "powersurge", "pulsebike",
+  "ragno", "ratbike", "reever", "rrocket", "ruffian", "sanchez", "sanchez2", "sanctus", "sfb1000", "shinobi",
+  "shotaro", "sovereign", "sovereign107", "stryder", "thrust", "vader", "vindicator", "vortex", "wolfsbane",
+  "zombiea", "zombieb"})
 
 -- The mod's own gears over the car's own count N (the plugin's word: HAND.ownSaid).
 function HAND.ownGears(n)
@@ -1550,8 +1588,41 @@ local function pull(x, g)
   return clamp(0.15 + (xe - 0.08) / 0.32 * 0.85, 0.15, 1)
 end
 
+-- Neutral (neutral), a gear under first for a standing car: a shift down in first. It is out of gear, as with the
+-- clutch held in, and gearbox() takes it for that: the revs follow the throttle and nothing drives the car. A shift
+-- up is first again, with the clutch's kick if the revs are up. S.gear stays 1 meanwhile; S.neutral says it.
+-- Only with the car stopped, stopped for a moment, and not by a press on the heels of another. A shift down too many,
+-- driving or braking to a stop, does what it did without Neutral: nothing (his word on the reverse gear, Dec 24:
+-- not "if you just downshift from first and you're driving ... I don't want to break how things work").
+-- Not without the plugin: only its speed cap keeps the car standing with the throttle in.
+HAND.N = {
+  IN = 0.5,        -- m/s: slower than this the car is stopped,
+  STOOD_MS = 300,  -- and stopped this long (S.stood, kept by gearbox()), Neutral can be selected
+  FRESH_MS = 400,  -- by a shift down this long after the one before it
+  said = 0,
+}
+function HAND.neutralOn() return cfg.neutral == true and S.plugin == true end
+function HAND.neutralCan(now, last)  -- LAST: when the shift down before this one was (nil: none yet)
+  local N = HAND.N
+  return HAND.neutralOn() and S.stood ~= nil and S.stood >= N.STOOD_MS and (last == nil or now - last >= N.FRESH_MS)
+end
+function HAND.neutralGo(now, into)
+  local N, revs = HAND.N, S.rpm
+  S.neutral, S.stood = into, nil
+  if not into then S.gear, S.limCap = bestGear(S.speed), nil end  -- first; if it rolled off, the gear for its speed
+  S.cutUntil, S.shiftSpeed = now, S.speed
+  flash(into and "down" or "up", now)
+  N.said = N.said + 1
+  if N.said <= 20 then
+    vh.log(into and TAG .. ": Neutral" or
+      string.format("%s: out of Neutral, gear %d at %.0f km/h, the revs at %.0f %%", TAG, S.gear, S.speed * 3.6,
+        revs * 100))
+  end
+end
+
 -- QUICK: the clutch is in, so the shift needs no gap of its own.
 local function shiftUp(now, quick)
+  if S.neutral then return HAND.neutralGo(now, false) end
   if S.gear >= S.n then return flash("top", now) end
   S.gear = S.gear + 1
   S.cutUntil, S.shiftSpeed = quick and now or now + cfg.shift_time * 1000, S.speed
@@ -1567,7 +1638,12 @@ local SHOCK = 4.0     -- and slows the car this many m/s for a whole rev range t
 -- Unmatched, the shift has its gap and then the engine is dragged up to speed by the wheels: a short jolt, harder
 -- the further the revs had to rise.
 local function shiftDown(now, quick)
-  if S.gear <= 1 then return flash("bottom", now) end
+  local last = S.downAt
+  S.downAt = now
+  if S.gear <= 1 then
+    if not S.neutral and HAND.neutralCan(now, last) then return HAND.neutralGo(now, true) end
+    return flash("bottom", now)
+  end
   local g = S.gear - 1
   if cfg.protect_downshift and not S.reversing and S.speed > S.tops[g] * 1.02 then return flash("rev", now) end
   S.gear = g
@@ -1602,6 +1678,14 @@ local P = {sig = nil, under = nil, over = nil}
 local SEGS = 24
 local AMBER, RED = 17 / SEGS, 21 / SEGS  -- on segment edges
 local POP_MS = 160  -- after a shift the gear's number swells a little and settles
+
+-- What the panel shows for the gear, and whether it is one of the forward gears (then their count stands by it):
+-- a number, N in Neutral, R while the car backs up.
+function HAND.gearSays()
+  if S.neutral then return "N", false end
+  if S.reversing then return "R", false end
+  return tostring(S.gear), true
+end
 
 -- The panel's measures (read only): made once, and again only when the screen or the panel's settings change, so a
 -- frame makes no table, no functions and no text for them.
@@ -1703,6 +1787,7 @@ HAND.TIPS = {
   {"Race mode", "Grip driving: no drift torque, no drift help"},
   {"Gearing >", "Gears, shifting and the clutch"},
   {"Braking >", "Brakes, engine braking, handbrake"},
+  {"Buttons >", "Change the pad's buttons and the keyboard's keys"},
   {"Drift camera settings >", "How the drift camera sits and swings"},
   {"Drift camera", "A chase camera that swings out in a slide"},
   {"In-car view settings >", "The view, presets, following, head and position"},
@@ -1751,6 +1836,7 @@ HAND.TIPS = {
   {"Starter sound", "The key start cranks the game's starter. Off: instant"},
   {"Engine off by hand", "Standing still, pedals out: stick a full circle"},
   {"Rev-match downshifts", "Downshifts blip the throttle: no jolt"},
+  {"Neutral under 1st", "Stopped in 1st, shift down: N. Shift up: 1st"},
   {"Clutch kick", "How hard the car kicks as the clutch comes up"},
   {"Clutch", "Hold to free the engine, let go for a kick"},
   {"Brake strength", "How hard the brakes bite. 1 is the game's own"},
@@ -1878,10 +1964,10 @@ function HAND.UI.sunset(now, g)
     end
   end
   -- the number swells about its middle (it is 0.54 of its height wide, a digit of this font)
-  local gear = S.reversing and "R" or tostring(S.gear)
+  local gear, counts = HAND.gearSays()
   local grow = size - 60
   U.text(g, gear, 16 - grow * 0.27 * #gear, 27 - grow * 0.6, size, gc, 0, fade)
-  if not S.reversing then
+  if counts then
     vh.draw.text("/" .. S.n, g.X(S.gear >= 10 and 98 or 58), g.Y(72), g.H(18), U.DIM, 0, 1)
   end
   -- the status word: centred under the sun, between the gear count and the unit (clear of both with ten gears too)
@@ -1891,7 +1977,7 @@ function HAND.UI.sunset(now, g)
   elseif S.launching then word, wc = "LAUNCH", U.GOOD
   elseif S.lfb then word, wc = "LEFT FOOT", U.AMBER
   elseif S.limiting then word, wc = "LIMITER", U.RED
-  elseif S.clutchIn then word, wc = "CLUTCH", U.WHITE end
+  elseif S.clutchIn and not S.neutral then word, wc = "CLUTCH", U.WHITE end
   if word then U.text(g, word, S.gear >= 10 and not S.reversing and 178 or 164, 78, 15, wc, 1) end
   local v, x = toUnits(S.speed) + 0.5, 277
   v = (v >= 0 and v < 10000) and math.floor(v) or (v >= 10000 and 9999 or 0)  -- (a NaN or below 0 is 0)
@@ -1959,7 +2045,8 @@ end
 HAND.UI.C = {}
 function HAND.UI.common(now)
   local U, c = HAND.UI, HAND.UI.C
-  c.r, c.gear, c.gc, c.fade, c.pop = clamp(S.rpm, 0, 1), S.reversing and "R" or tostring(S.gear), U.SUN, U.PINK, 0
+  c.gear, c.counts = HAND.gearSays()
+  c.r, c.gc, c.fade, c.pop = clamp(S.rpm, 0, 1), U.SUN, U.PINK, 0
   c.word, c.wc = nil, nil
   c.blink = c.r >= 0.96 and (S.gear < S.n or S.limiting) and not S.reversing and (now // 70) % 2 == 0
   if now < S.flashUntil then
@@ -1975,7 +2062,7 @@ function HAND.UI.common(now)
   elseif S.launching then c.word, c.wc = "LAUNCH", U.GOOD
   elseif S.lfb then c.word, c.wc = "LEFT FOOT", U.AMBER
   elseif S.limiting then c.word, c.wc = "LIMITER", U.RED
-  elseif S.clutchIn then c.word, c.wc = "CLUTCH", U.WHITE end
+  elseif S.clutchIn and not S.neutral then c.word, c.wc = "CLUTCH", U.WHITE end
   c.speed = toUnits(S.speed)
   c.two = S.gear >= 10 and not S.reversing  -- the gear has two digits: each indicator makes room for it
   return c
@@ -2130,7 +2217,7 @@ function HAND.UI.MINIMAL.live(g, c)
     vh.draw.text("/" .. S.n, g.X(300), g.Y(-14), g.H(18), U.DIM, 2, 1)
   else
     U.gearAt(g, c, 232, -52, 96)
-    if not S.reversing then vh.draw.text("/" .. S.n, g.X(270), g.Y(-30), g.H(18), U.DIM, 0, 1) end
+    if c.counts then vh.draw.text("/" .. S.n, g.X(270), g.Y(-30), g.H(18), U.DIM, 0, 1) end
   end
   U.number(g, c.speed, 220, 66, 22, U.WHITE)
   if c.word then U.text(g, c.word, 300, 89, 14, c.wc, 2) end
@@ -2200,7 +2287,7 @@ function HAND.UI.RALLY.live(g, c)
   local U, R = HAND.UI, HAND.UI.RALLY
   U.litLayer(g, R, c.blink and -R.n or math.floor(c.r * R.n + 0.5))
   U.gearAt(g, c, 267, c.two and -104 or -114, c.two and 50 or 66)
-  if not S.reversing then U.text(g, "/" .. S.n, 267, -44, 14, U.DIM, 1) end
+  if c.counts then U.text(g, "/" .. S.n, 267, -44, 14, U.DIM, 1) end
   U.number(g, c.speed, 267, -12, c.speed >= 999.5 and 22 or 28, U.WHITE)
   if c.word then
     local two = R.TWO[c.word]
@@ -2462,13 +2549,19 @@ end
 -- shifted down to start it. His word, Dec 22, 1:15 AM: "when the car is stalled, circle and square are active. So
 -- let's make sure that doesn't work", "completely disabled" but for the phone and the menus.) The game gets them
 -- with the phone or a menu open, in a shop or a garage (standAside) and in the pause menu: BUSY, and release.
+-- (HAND.ours: is this pad button a shift button or the clutch just now, and so kept from the game? Then an L1 held is
+-- not the game's wheel, and an R3 no look behind. In automatic they are the game's again.)
+function HAND.ours(name)
+  return S.on and not S.skip and
+         (cfg.pad_up == name or cfg.pad_down == name or (cfg.clutch and cfg.pad_clutch == name)) or false
+end
 function HAND.hideNow(busy)
   local hide = (cfg.block_buttons and not busy) and hideMask() or 0
   if S.gunOut then hide = hide & ~(1 << SDL_BUTTON.lb) end  -- (L1 puts it away: HAND.gun)
   if S.spawnArm and not busy then hide = hide | HAND.SPAWN_HIDE end
   if S.nav then hide = hide & ~HAND.NAV_FREE end  -- (Quick Navigation's buttons are the game's: HAND.navTick)
   hide = hide | (S.arrowHide or 0)  -- (an arrow of the mod's until it is let go, the combo's before: HAND.holdTick)
-  if S.menuOpen then hide = MENU_HIDE end
+  if S.menuOpen then hide = MENU_HIDE | (S.capHide or 0) end  -- (capHide: HAND.btnTick)
   return hide
 end
 
@@ -2717,10 +2810,13 @@ function HAND.keyOffTick(now, car, pad, busy, speed, throttle, brake)
   HAND.engine(car, false)
   HAND.keySay("the key turned with the car standing: the engine is off (gear %d)", S.gear)
 end
--- Is there a key to turn here?
+-- Is there a key to turn here? Not on a motorbike or a quad: his word, Dec 24, "Bikes and quads should have the
+-- kickstart only" (Vice Wheelie's, which holds the engine off until it is kicked over; its lever is the left stick,
+-- as the key is). So nothing here ever touches a bike's engine: a stall is the mod's own there, with the game's
+-- engine running on, and is over by itself in the right gear.
 function HAND.keyed(pad)
   local K = HAND.KEYS
-  return cfg.ignition and not K.off and not broken[K.ENGINE] and
+  return cfg.ignition and not S.bike and not K.off and not broken[K.ENGINE] and
          (pad ~= nil or (cfg.key_ignition ~= "" and HAS.key_down))
 end
 function HAND.engine(car, on)
@@ -3005,14 +3101,24 @@ local function gearbox(now, dt, car, pad, speed)
       end
     end
   end
-  if HAND.nativeOn(now) then return HAND.nativeTick(now, dt, car, pad, speed, busy) end
+  if HAND.nativeOn(now) then
+    S.neutral, S.stood = false, nil  -- (the game's own gearbox has none)
+    return HAND.nativeTick(now, dt, car, pad, speed, busy)
+  end
   if HAND.NATIVE.live then HAND.NATIVE.live, S.wantBest = false, true end  -- back on the mod's own gears
   S.holdGear = 0
   if S.n ~= S.simN and S.simN then S.n = S.simN S.gear = clamp(S.gear, 1, S.n) end
-  if S.wantBest then S.gear, S.wantBest, S.limiting, S.limCap = bestGear(speed), false, false, nil end
+  if S.wantBest then S.gear, S.wantBest, S.limiting, S.limCap, S.neutral = bestGear(speed), false, false, nil, false end
+  -- how long the car has stood, for Neutral: counted in frames, so that one that comes late isn't a wait
+  if HAND.neutralOn() then
+    S.stood = speed < HAND.N.IN and (S.stood or 0) + math.min(dt, 0.033) * 1000 or nil
+  else
+    S.neutral, S.stood = false, nil  -- (switched off in the menu while in it: first)
+  end
   if S.wantUp then shiftUp(now, clutch) end
   if S.wantDown then shiftDown(now, clutch) end
   S.wantUp, S.wantDown = false, false
+  if S.neutral then clutch = true end  -- out of gear for as long as it is selected
 
   local g, n = S.gear, S.n
   local top = S.tops[g]
@@ -3140,7 +3246,11 @@ local function gearbox(now, dt, car, pad, speed)
   end
   -- out of gear: no drive either way. The game's own drive still pushes while the throttle is in, so the cap comes
   -- down as a coasting car slows (rolling and air), from where it was: the speed follows it
-  if clutch then
+  if S.neutral and throttle < 0.05 and brake < 0.05 then
+    -- Neutral with both pedals out: nothing drives, so there is nothing to hold. The car rolls down a hill and gives
+    -- way to a push (with the brake in, the cap keeps the game from backing the car up on it)
+    S.coastCap, cap = nil, nil
+  elseif clutch then
     S.coastCap = math.min(S.coastCap or speed, speed) - (0.25 + 0.0025 * speed ^ 1.5) * dt
     cap = S.coastCap
   elseif dead and not free and not (brake > 0.2 and throttle < 0.1) then
@@ -3521,6 +3631,7 @@ function HAND.spawnArrive(car, sp)
   HAND.spawnPut(car, sp, sp.vel)
   local gear = math.tointeger(tonumber(sp.gear))
   if gear and gear >= 1 and gear <= (S.n or gear) then S.gear = gear end
+  S.neutral, S.stood = false, nil  -- (gone back to from Neutral: in gear, as the gear says)
   -- its engine running, as it was there: a stall on the way (the ignition has it off) isn't brought along, or
   -- every try at the line after one would start at speed with a dead engine and the key to turn
   if S.stalled and not sp.off then
@@ -3827,7 +3938,6 @@ local STEPS = {
   hud_y = 0.01, clutch_kick = 0.1, brake_strength = 0.1,
 }
 local DIM, GOOD, WARN, BAD = 0xE8BFD4FF, 0x7DF5B0FF, 0xFFB000FF, 0xFF6B5BFF
-local claimClutch  -- (below, with the keys) says the clutch's button and key are this mod's while the clutch is on
 
 local function keep(key, value)
   if cfg[key] == value then return false end
@@ -3882,6 +3992,306 @@ local function statusLine()
   return {"Limiter on" .. (cfg.block_buttons and ", shift buttons hidden" or ""), GOOD}
 end
 
+-- The buttons and keys, changed from the menu (his ask, Dec 24: "Changing buttons from the menu"; they were in
+-- config.lua only). The Buttons page has a row for each, and a page for the keyboard's keys: press the row, then the
+-- new button. BTN.on is the setting whose row waits, WAIT ms at most; then all is as it was. What is taken is kept
+-- like any menu value, and works at once (btnApply).
+--
+-- While a row waits, the other rows can't be stood on (they are drawn as words), so the arrows and Cross work nothing
+-- in the menu; Circle is a button like the others and doesn't leave the page; the menu's own pair doesn't close it;
+-- the game gets none of the buttons (S.capHide: L1, R1, L3 and R3, beside those the open menu keeps from it anyway)
+-- until they are let go; and the keys that are bound do nothing.
+--
+-- Not every button can be taken, for each has its work in the game. Cross is the handbrake. Triangle gets out of the
+-- car, so it is the one that says "none" here (Delete on the keyboard, as in Vodka's own key page). The arrows are the
+-- phone and the game's hold menus: only as the last of a pair, where the plugin keeps them from the game. A shift
+-- button isn't part of a pair, nor is a button two quick buttons would both be pressed with. One that is refused is
+-- told why, and the row goes on waiting.
+-- Shift up, shift down and the clutch change places when one is given another's button, so turning Circle and Square
+-- round is one press.
+HAND.BTN = {WAIT = 8000, SAID = 6000,
+  PADS = {{"pad_up", "Shift up"}, {"pad_down", "Shift down"}, {"pad_clutch", "Clutch"}, {"pad_menu", "This menu", true},
+    {"pad_view", "In-car view", true}, {"pad_toggle", "Automatic/manual", true}},
+  KEYS = {{"key_up", "Shift up"}, {"key_down", "Shift down"}, {"key_clutch", "Clutch"}, {"key_menu", "This menu"},
+    {"key_view", "In-car view"}, {"key_toggle", "Automatic/manual"}, {"key_ignition", "Start the engine"}},
+  NAME = {},  -- (each setting's row name, filled below)
+  SWAP = {pad_up = "pad", pad_down = "pad", pad_clutch = "pad", key_up = "key", key_down = "key", key_clutch = "key"},
+  ARROW = {up = true, down = true, left = true, right = true},
+  ORDER = {"lb", "rb", "ls", "rs", "x", "b", "y", "a", "left", "right", "up", "down"},
+  HIDE = (1 << SDL_BUTTON.lb) | (1 << SDL_BUTTON.rb) | (1 << SDL_BUTTON.ls) | (1 << SDL_BUTTON.rs),
+  -- keys with work of their own: the menu's (it moves by them), Vodka's (F5 and F7 are its views: his word, Dec 23,
+  -- "that's the original one for vodka, so let's just leave it alone"), ViceMenu's, ViceHook's, and driving
+  MENU_KEY = {UP = true, DOWN = true, LEFT = true, RIGHT = true},
+  VODKA_KEY = {F5 = true, F6 = true, F7 = true, F8 = true, F9 = true, F10 = true},
+  HOOK_KEY = {F4 = true, INSERT = true, ["0xC0"] = true},
+  GAME_KEY = {W = true, A = true, S = true, D = true, SPACE = true},
+  KEY_NAME = {["0x10"] = "SHIFT", ["0x11"] = "CTRL", ["0x12"] = "ALT", ["0xA0"] = "LEFT SHIFT",
+    ["0xA1"] = "RIGHT SHIFT", ["0xA2"] = "LEFT CTRL", ["0xA3"] = "RIGHT CTRL", ["0xA4"] = "LEFT ALT",
+    ["0xA5"] = "RIGHT ALT"},
+  -- pairs that open another of his mods, where it is installed too
+  OTHERS = {["rb+up"] = "ViceRally's menu", ["rb+ls"] = "ViceRally's stage button",
+    ["rb+down"] = "Vice Wheelie's menu"},
+  TIPS = {
+    {"This menu:", "Two buttons, held together, open and close it"},
+    {"In-car view:", "Two buttons: hold one, press the other"},
+    {"Automatic/manual:", "Two buttons: hold one, press the other"},
+    {"Keyboard >", "The same for the keyboard's keys"},
+    {"Reset buttons", "Every button and key as config.lua has it"},
+    {"Sure? Press again", "The buttons and keys you changed will be lost"},
+    {"Back", "Back to the page before"},
+    {"", "Press this row, then the new button"},
+  },
+  KEY_TIPS = {{"Back", "Back to the Buttons page"}, {"", "Press this row, then the new key"}},
+}
+for _, list in ipairs({HAND.BTN.PADS, HAND.BTN.KEYS}) do
+  for _, r in ipairs(list) do HAND.BTN.NAME[r[1]] = r[2] end
+end
+function HAND.btnSays(key)
+  local v = cfg[key]
+  if key:sub(1, 4) == "pad_" then
+    local off = key == "pad_view" and not cfg.view_combo or key == "pad_toggle" and not cfg.toggle_combo
+    return HAND.padSays(v) .. (v ~= "" and off and " (off)" or "")
+  end
+  return v == "" and "none" or HAND.BTN.KEY_NAME[v] or v
+end
+-- A line at the page's foot for a while, in the tip's place (another mod's name in it may be long: cut to fit)
+function HAND.btnTell(text, now)
+  if #text > 50 then text = text:sub(1, 47) .. "..." end
+  HAND.BTN.said, HAND.BTN.saidAt = text, now
+end
+-- The buttons as they are now, wherever they are read: after a change here, and after the menu's reset.
+function HAND.btnApply()
+  checkButtons(cfg)
+  HAND.bindAll()
+  S.badClutchKey = false
+  -- what is held in this moment was pressed for the row that waited: no shift, no quick button, no menu
+  S.padUp, S.padDown = true, true
+  for _, V in ipairs(HAND.QUICK) do V.was = nil end
+  S.comboKeep, S.comboSince, S.comboDone = nil, nil, true
+end
+function HAND.btnStart(key, now, keys, pair)
+  local B = HAND.BTN
+  B.on, B.at, B.keys, B.pair, B.first, B.was, B.typed, B.said = key, now, keys, pair, nil, nil, nil, nil
+  if keys and not B.hears then  -- (asked for the first time a key is changed: vh.on_key can't be taken off again)
+    B.hears = true
+    vh.on_key(function(name, down)
+      if down and B.on and B.keys then B.typed = B.typed or name end
+    end)
+  end
+end
+-- EAT: the frame it ended in, whose Circle, Cross or Escape is still not the menu's
+function HAND.btnEnd(now)
+  local B = HAND.BTN
+  B.on, B.eat, B.first, B.was, B.typed = nil, now, nil, nil, nil
+end
+-- Why KEY's can't be LAST alone (FIRST nil), FIRST held and LAST pressed, or a pair that begins with FIRST (LAST
+-- nil). nil: it can.
+function HAND.btnWhy(key, first, last)
+  local B, name = HAND.BTN, PAD_NAME
+  if first == "a" or last == "a" then return "Cross is the handbrake" end
+  if not first then return B.ARROW[last] and "The arrows open the game's own menus" or nil end
+  if B.ARROW[first] then return "Two arrows can't be held together" end
+  for _, b in ipairs({first, last}) do
+    if b == cfg.pad_up or b == cfg.pad_down then return name[b] .. " shifts" end
+    if cfg.clutch and b == cfg.pad_clutch and (b == first or key == "pad_menu") then
+      return name[b] .. " is the clutch"
+    end
+  end
+  if not last then return nil end
+  if cfg.spawn_point and first == "lb" and (last == "up" or last == "down") then
+    return "L1 with that arrow is the spawn point's"
+  end
+  -- (the same as checkButtons says of config.lua's: the whole pair, the button pressed of the two quick ones, the
+  -- menu's arrow)
+  for _, q in ipairs({{"pad_view", cfg.view_combo}, {"pad_toggle", cfg.toggle_combo}, {"pad_menu", cfg.menu_combo}}) do
+    local k, its = q[1], q[2]
+    if k ~= key and its then
+      local what = B.NAME[k]:sub(1, 1):lower() .. B.NAME[k]:sub(2)
+      if pairInPair({first, last}, its) then return "That pair is for " .. what end
+      local menus = k == "pad_menu" or key == "pad_menu"
+      for _, b in ipairs(its) do
+        if b == last and (menus and B.ARROW[b] or not menus and b == its.last) then
+          return name[b] .. " is for " .. what
+        end
+      end
+    end
+  end
+  return nil
+end
+-- KEY gets VALUE; the one of the gears' three that had it gets KEY's old one. Says what else that changes.
+function HAND.btnTake(key, value, now)
+  local B, old = HAND.BTN, cfg[key]
+  HAND.btnEnd(now)
+  if value == old then return end
+  local other
+  if value ~= "" and B.SWAP[key] then
+    for k, kind in pairs(B.SWAP) do
+      if k ~= key and kind == B.SWAP[key] and cfg[k] == value then other = k end
+    end
+  end
+  keep(key, value)
+  if other then keep(other, old) end
+  HAND.btnApply()
+  local pad = key:sub(1, 4) == "pad_"
+  local tell
+  if other and (not other:find("clutch") or cfg.clutch) then
+    tell = B.NAME[other] .. " is " .. HAND.btnSays(other) .. " now"
+  end
+  if HAND.BOUND.with[key] then tell = "Also used by " .. HAND.BOUND.with[key] end
+  if pad and B.OTHERS[value] then tell = "Also " .. B.OTHERS[value] .. ", if you have it" end
+  if pad and B.SWAP[key] and value ~= "" then
+    for _, k in ipairs({"pad_menu", "pad_view", "pad_toggle"}) do
+      local combo = k == "pad_menu" and cfg.menu_combo or k == "pad_view" and cfg.view_combo or
+                    k == "pad_toggle" and cfg.toggle_combo
+      if cfg[k] ~= "" and not combo then
+        tell = B.NAME[k] .. ": its pair is off, " .. PAD_NAME[value] .. " shifts"
+      elseif combo and key ~= "pad_clutch" and ("+" .. table.concat(combo, "+") .. "+"):find("+" .. value .. "+", 1,
+             true) then
+        tell = PAD_NAME[value] .. " also begins a pair: it shifts then too"
+      end
+    end
+  end
+  vh.log(string.format("%s: %s is %s now%s", TAG, key, HAND.btnSays(key), other and ", " .. other .. " " ..
+    HAND.btnSays(other) or ""))
+  if tell then HAND.btnTell(tell, now) end
+end
+function HAND.btnKey(key, name, now)
+  local B = HAND.BTN
+  name = name:upper():gsub("^0X", "0x")
+  if name == "PRIOR" then name = "PAGEUP" elseif name == "NEXT" then name = "PAGEDOWN" end
+  if name == "RETURN" then return end  -- (the key that pressed the row, held down)
+  local vk = HAND.vkOf(name) or 0
+  -- (the mouse's buttons, the pad's, the Windows keys and what is no key at all)
+  if vk < 8 or vk == 0x5B or vk == 0x5C or (vk >= 0xC3 and vk <= 0xDA) or vk > 0xE5 then return end
+  if name == "ESCAPE" or name == "BACK" then return HAND.btnEnd(now) end
+  if name == "DELETE" then
+    if key == "key_menu" then return HAND.btnTell("The menu needs a key", now) end
+    return HAND.btnTake(key, "", now)
+  end
+  if B.MENU_KEY[name] then return HAND.btnTell("The menu moves by that key", now) end
+  if B.VODKA_KEY[name] then return HAND.btnTell(name .. " is Vodka's own key", now) end
+  if B.HOOK_KEY[name] then return HAND.btnTell("ViceHook has that key", now) end
+  if B.GAME_KEY[name] then return HAND.btnTell("The game drives with that key", now) end
+  for _, r in ipairs(B.KEYS) do
+    local k = r[1]
+    if k ~= key and cfg[k] ~= "" and HAND.vkOf(cfg[k]) == vk then
+      if k == "key_menu" then return HAND.btnEnd(now) end  -- (the menu's own key: he wants out)
+      if not (B.SWAP[k] and B.SWAP[key]) then
+        return HAND.btnTell(name .. " is for " .. r[2]:sub(1, 1):lower() .. r[2]:sub(2), now)
+      end
+      name = cfg[k]  -- (its name as it is written there, so the two change places)
+    end
+  end
+  -- (vh.key_down takes the names vh.hotkey takes: one it doesn't know would leave the row without a key)
+  if not pcall(vh.key_down, name) then return HAND.btnTell("ViceHook can't use that key", now) end
+  HAND.btnTake(key, name, now)
+end
+-- Each frame a row waits, and after it until the buttons pressed for it are let go. Before the buttons' other work.
+function HAND.btnTick(now)
+  local B = HAND.BTN
+  local pad = HAS.pad and HAND.pad() or nil
+  if B.on and not S.menuOpen then HAND.btnEnd(now) end  -- (a pause, the map: HAND.menuShut)
+  if not B.on then
+    if not (S.menuOpen and pad and (pad.lb or pad.rb or pad.ls or pad.rs)) then S.capHide = nil end
+    return
+  end
+  S.capHide = B.HIDE
+  if now - B.at >= B.WAIT then
+    HAND.btnTell("Nothing pressed: as it was", now)
+    return HAND.btnEnd(now)
+  end
+  if B.keys then
+    local name = B.typed
+    B.typed = nil
+    if name then HAND.btnKey(B.on, name, now) end
+    return
+  end
+  if not pad then return end
+  local was = B.was
+  if not was then  -- (held as the row was pressed, Cross for one: no press for it until let go)
+    was = {}
+    for b in pairs(PAD_READ) do was[b] = pad[b] == true end
+    B.was = was
+    return
+  end
+  if B.first and pad[B.first] ~= true then B.first = nil end
+  local pressed
+  for _, b in ipairs(B.ORDER) do
+    local down = pad[b] == true
+    if down and not was[b] and not pressed then
+      -- (a pair's first: held, it waits for the other. Cross and Triangle have their say alone; two buttons in one
+      -- frame: the first of ORDER is the one held)
+      if B.pair and not B.first and b ~= "y" and b ~= "a" then
+        local why = not B.ARROW[b] and HAND.btnWhy(B.on, b) or nil
+        if why then HAND.btnTell(why, now) else B.first = b end
+      else
+        pressed = b
+      end
+    end
+    was[b] = down
+  end
+  if not pressed then return end
+  local first, last = B.pair and B.first or nil, pressed
+  if last == "y" then return HAND.btnTake(B.on, "", now) end
+  if first and B.ARROW[first] and not B.ARROW[last] then first, last = last, first end
+  local why = HAND.btnWhy(B.on, first, last)
+  if why then return HAND.btnTell(why, now) end
+  HAND.btnTake(B.on, first and first .. "+" .. last or last, now)
+end
+-- The page's rows
+function HAND.btnRows(list, keys)
+  local B, now = HAND.BTN, HAND.F.now
+  for _, r in ipairs(list) do
+    local key, name = r[1], r[2]
+    if (cfg.clutch or not key:find("clutch")) and (cfg.ignition or key ~= "key_ignition") then
+      if B.on == key then
+        local left = math.max(0, math.ceil((B.at + B.WAIT - now) / 1000))
+        vh.ui.button(string.format("%s: %s (%d)", name, keys and "press a key" or not B.pair and "press a button" or
+          B.first and HAND.padSays(B.first) .. " + ..." or "hold one, press another", left))
+      else
+        local says = name .. ": " .. HAND.btnSays(key)
+        if B.on then
+          vh.ui.label(says)
+        elseif vh.ui.button(says) and B.eat ~= now then
+          HAND.btnStart(key, now, keys, r[3])
+        end
+      end
+    end
+  end
+end
+-- Every button and key back to config.lua's: the menu's values for them are let go
+function HAND.btnReset()
+  local t = vh.store.get("menu", {})
+  if type(t) ~= "table" then t = {} end
+  for k in pairs(HAND.BTN.NAME) do
+    t[k] = nil
+    if type(t._file) == "table" then t._file[k] = nil end
+  end
+  vh.store.set("menu", t)
+  local file = loadConfig()
+  for k in pairs(HAND.BTN.NAME) do cfg[k] = file[k] end
+  HAND.btnApply()
+end
+-- A button that asks for a second press within PRE.SURE ms: true at that one. WHERE keeps the moment of the first.
+function HAND.sure(where, says, ask)
+  local now, at = HAND.F.now, where.sure
+  local sure = at ~= nil and now - at < HAND.PRE.SURE
+  if not vh.ui.button(sure and ask or says) then return false end
+  where.sure = not sure and now or nil
+  return sure
+end
+-- The line under the page: what the waiting row wants, what was wrong with the last button, or the row's own tip
+function HAND.btnTip(keys)
+  local B, now = HAND.BTN, HAND.F.now
+  if B.said and now - B.saidAt < (B.on and 2500 or B.SAID) then
+    vh.ui.label(B.said, WARN)
+  elseif B.on then
+    vh.ui.label(keys and "Delete: none. Escape: as it was" or "Triangle: none. Wait: as it was", HAND.UI.BLUSH)
+  else
+    HAND.tip(keys and B.KEY_TIPS or B.TIPS)
+  end
+end
+
 -- The menu's pages. His asks (Dec 22, 12:07 AM): "drift camera settings can be like a secondary menu that you click
 -- into", "gearing, braking, just break the menu into more sub menus to keep it less dense". The main page has the
 -- switches and a button for each page; a page has its settings and Back. Escape, Backspace or the pad's Circle on a
@@ -3889,10 +4299,11 @@ end
 -- The in-car view's settings have pages of their own inside its page (his word, Dec 23: "make the in-car view camera
 -- settings a sub menu within the sub menu, to fit stuff"): HAND.PARENT says which page Back, Escape and Circle go to.
 HAND.PAGES = {gearing = "GEARING", braking = "BRAKING", camera = "DRIFT CAMERA", inside = "IN-CAR VIEW",
-  inside_follow = "IN-CAR VIEW: FOLLOWING", inside_head = "IN-CAR VIEW: HEAD AND POSITION"}
-HAND.PARENT = {inside_follow = "inside", inside_head = "inside"}
-HAND.PAGE_ROWS = {main = 19, gearing = 12, braking = 4, camera = 6, inside = 8, inside_follow = 10, inside_head = 8,
-  dev = 22}  -- about what's under
+  inside_follow = "IN-CAR VIEW: FOLLOWING", inside_head = "IN-CAR VIEW: HEAD AND POSITION",
+  buttons = "BUTTONS", keys = "BUTTONS: KEYBOARD"}
+HAND.PARENT = {inside_follow = "inside", inside_head = "inside", keys = "buttons"}
+HAND.PAGE_ROWS = {main = 20, gearing = 14, braking = 4, camera = 6, inside = 8, inside_follow = 10, inside_head = 8,
+  buttons = 10, keys = 9, dev = 22}  -- about what's under
 -- Into a page, the cursor on its top row (menuTop, in menu). Back out of it, the cursor on the row that opened it:
 -- his word (Dec 23, 12:57 AM), "once you hit back out of a sub menu, make sure it stays on the same that you were as
 -- before and it doesn't put you to the top". ViceHook keeps the cursor as a count of the window's rows (labels and
@@ -3954,14 +4365,15 @@ function HAND.menuPage(page)
     checkbox("lug", "Bog in too high a gear")
     if cfg.lug then checkbox("stall", "Stall in too high a gear") end
     -- (his word, Dec 23, 12:59 AM: "let's add in gearing switchable on off for the ignition start")
-    checkbox("ignition", "Ignition start")
+    if checkbox("ignition", "Ignition start") then HAND.bindAll() end
     if cfg.ignition then
       checkbox("starter_sound", "Starter sound")
       checkbox("ignition_off", "Engine off by hand")
     end
     checkbox("rev_match", "Rev-match downshifts")
+    checkbox("neutral", "Neutral under 1st")
     local where = cfg.pad_clutch ~= "" and PAD_NAME[cfg.pad_clutch] or (cfg.key_clutch ~= "" and cfg.key_clutch)
-    if checkbox("clutch", "Clutch" .. (where and " on " .. where or ": no button set")) then claimClutch() end
+    if checkbox("clutch", "Clutch" .. (where and " on " .. where or ": no button set")) then HAND.bindAll() end
     if cfg.clutch then slider("clutch_kick", "Clutch kick") end
   elseif page == "braking" then
     slider("brake_strength", "Brake strength")
@@ -3983,17 +4395,10 @@ function HAND.menuPage(page)
     end
     if vh.ui.button("Following >") then HAND.menuGo("inside_follow") end
     if vh.ui.button("Head and position >") then HAND.menuGo("inside_head") end
-    do  -- at the bottom, "just in case": every preset as it came. Two presses, so a slip of the thumb loses nothing
-      local now = vh.ticks()
-      local sure = HAND.PRE.sure and now - HAND.PRE.sure < HAND.PRE.SURE
-      if vh.ui.button(sure and "Sure? Press again" or "Reset presets to default") then
-        if sure then
-          HAND.presetReset()
-          vh.notify(TAG .. ": in-car presets back to default")
-        else
-          HAND.PRE.sure = now
-        end
-      end
+    -- at the bottom, "just in case": every preset as it came. Two presses, so a slip of the thumb loses nothing
+    if HAND.sure(HAND.PRE, "Reset presets to default", "Sure? Press again") then
+      HAND.presetReset()
+      vh.notify(TAG .. ": in-car presets back to default")
     end
   elseif page == "inside_follow" then
     checkbox("neck_slide", "Slide following")
@@ -4028,6 +4433,20 @@ function HAND.menuPage(page)
       slider("neck_seat_height", "Seat height")
       slider("neck_seat_forward", "Seat forward")
     end
+  elseif page == "buttons" then
+    HAND.btnRows(HAND.BTN.PADS)
+    if HAND.BTN.on then  -- (words, while a row waits for its button)
+      vh.ui.label("Keyboard >")
+      vh.ui.label("Reset buttons")
+    else
+      if vh.ui.button("Keyboard >") then HAND.menuGo("keys") end
+      if HAND.sure(HAND.BTN, "Reset buttons", "Sure? Press again") then
+        HAND.btnReset()
+        vh.notify(TAG .. ": buttons back to config.lua's")
+      end
+    end
+  elseif page == "keys" then
+    HAND.btnRows(HAND.BTN.KEYS, true)
   else
     slider("cam_swing", "Swing")
     slider("cam_lag", "Swing speed")
@@ -4036,8 +4455,9 @@ function HAND.menuPage(page)
     slider("cam_fov", "Field of view")
     checkbox("cam_reverse", "Reverse view")
   end
-  if vh.ui.button("Back") then HAND.menuBack() end
-  HAND.tip(page == "inside" and HAND.PRESET_TIPS or nil)
+  local buttons = page == "buttons" or page == "keys"
+  if buttons and HAND.BTN.on then vh.ui.label("Back") elseif vh.ui.button("Back") then HAND.menuBack() end
+  if buttons then HAND.btnTip(page == "keys") else HAND.tip(page == "inside" and HAND.PRESET_TIPS or nil) end
   return regear
 end
 
@@ -4046,6 +4466,7 @@ end
 -- What is set once and left (the bikes' gears, mph, the panel's size, hiding the buttons) is in config.lua only.
 local function menu()
   local regear, tinted = false, 0
+  local waits = HAND.BTN.on ~= nil or HAND.BTN.eat == HAND.F.now
   HAND.rowsCounted()
   if HAS.tint then
     for name, c in pairs(HAND.UI.MENU) do vh.ui.push_color(name, c) tinted = tinted + 1 end
@@ -4121,6 +4542,7 @@ local function menu()
     checkbox("race", "Race mode (no drift torque)")
     if vh.ui.button("Gearing >") then HAND.menuGo("gearing") end
     if vh.ui.button("Braking >") then HAND.menuGo("braking") end
+    if vh.ui.button("Buttons >") then HAND.menuGo("buttons") end
     vh.ui.separator()
     -- (in race mode too: his word, Dec 23, 3:43 AM, "I just want race mode to get rid of the Drift Torque and then
     -- have the chase cam still on")
@@ -4171,7 +4593,7 @@ local function menu()
           S.on = was
           setOn(cfg.enabled)
           if not cfg.drift_cam then camOff() end
-          claimClutch()
+          HAND.btnApply()
           regear = true
           vh.notify(TAG .. ": back to config.lua's values")
         else
@@ -4185,12 +4607,17 @@ local function menu()
       HAND.ROWS.from.dev, HAND.ROWS.name.dev = HAND.ROWS.n, HAND.ROWS.btn
     end
     if vh.ui.button("Close (" .. (cfg.key_menu ~= "" and cfg.key_menu or "Esc") .. ")") then S.closeMenu = true end
-    HAND.tip(HAND.viewTip())
+    HAND.tip(HAND.quickTip())
   end)
   if tinted > 0 then vh.ui.pop_color(tinted) end
   if not ok then error(open, 0) end
   if regear then S.ready = false end  -- the gears are spread again for this car on the next frame
-  if not open and (S.page or S.devPage) and not S.closeMenu then
+  if not open and waits then
+    -- (a row waits for a button, or got it in this frame: Circle is that button, Escape and Backspace end the wait)
+    local pad = HAS.pad and HAND.pad() or nil
+    if HAND.BTN.on and (HAND.BTN.keys or not (pad and pad.b)) then HAND.btnEnd(HAND.F.now) end
+    vh.ui.focus(MENU)
+  elseif not open and (S.page or S.devPage) and not S.closeMenu then
     -- backed out of a page (Escape, Backspace, the pad's Circle): the page it is in, or the main page, again, the
     -- menu still open
     HAND.menuBack()
@@ -4206,6 +4633,7 @@ local function toggleMenu()
   -- (not over the pause menu, the map or one of the game's hold menus: HAND.menuShut, HAND.holdTick)
   if (S.paused or S.shy) and not S.menuOpen then return end
   S.menuOpen = not S.menuOpen
+  if HAND.BTN.on then HAND.btnEnd(HAND.F.now) end
   S.menuTop, S.page, S.menuAt = S.menuOpen, nil, nil  -- the main page, the cursor on its top row, every time
   HAND.ROWS.watch, HAND.ROWS.want = nil, nil
   S.devPage = false  -- (the main page first, every time)
@@ -4218,6 +4646,7 @@ end
 -- as with any closing.
 function HAND.menuShut()
   if not S.menuOpen then return end
+  if HAND.BTN.on then HAND.btnEnd(HAND.F.now) end
   S.menuOpen, S.closeMenu, S.page, S.comboKeep = false, false, nil, nil
   S.devPage = false
   pcall(vh.ui.focus, nil)
@@ -4246,7 +4675,7 @@ function HAND.shy(now)
   local Y = HAND.SHY
   local gap = S.frameAt and now - S.frameAt or 0
   S.frameAt = now
-  S.stale = gap > Y.GAP  -- (the mod wasn't run for a while: for HAND.viewTick too)
+  S.stale = gap > Y.GAP  -- (the mod wasn't run for a while: for HAND.quick too)
   local down
   local pad = HAS.pad and HAND.pad() or nil
   -- >>> dev
@@ -4431,105 +4860,148 @@ function HAND.holdTick(now, pad, stale)
   return false
 end
 
--- The in-car view's quick button. A LibertyCity comment on 1.6.0: "I don't know how to switch from 1st to 3rd person
--- once inside the car"; the menu's "In-car view" row was the only way. pad_view's buttons, R1 and R3 (the right
--- stick's click) as the mod comes: with the first held, a press of the last switches the in-car view on, and the
--- next press off again. It is the menu row's setting, kept as the menu keeps it. At the press, not after a hold: it
--- is a view button. Only while the player drives a car the view can show in, with the mod's menu shut; not over the
--- game's pause menu, map or hold menus, nor with the phone, a shop or another mod's menu up, nor with L1 held for
--- the spawn point (whose arrows up and down are): the buttons are theirs then.
+-- The quick buttons: two pad buttons, the first held and then the last one pressed, that switch something while
+-- driving. The in-car view has one (pad_view, R1 + R3 as the mod comes) and the gears have one (pad_toggle, R1 + L1).
 --
--- The pair was R1 and the D-pad's up arrow for a morning (Dec 24). R1 with that arrow held opens his ViceRally's
--- menu (his word, 1:03 PM: "r1 and arrow up held open the vicerally mod we made"), and R1 goes with every other
--- arrow and with L3 in his mods as well: down is Vice Wheelie's menu, right this mod's, left another menu's, L3
--- ViceRally's stage button. R1 and R3 is no other mod's, and R3 is the camera's button already.
+-- The in-car view's: a LibertyCity comment on 1.6.0, "I don't know how to switch from 1st to 3rd person once inside
+-- the car"; the menu's "In-car view" row was the only way. The gears': his ask, Dec 24, "a quick switch between
+-- automatic and manual". Each is its menu row's setting, kept as the menu keeps it. At the press, not after a hold.
+-- Only while the player drives a car it can work in, with the mod's menu shut; not over the game's pause menu, map or
+-- hold menus, nor with the phone, a shop or another mod's menu up, nor with L1 held for the spawn point (whose
+-- arrows up and down are): the buttons are theirs then.
 --
--- The game has work for the button pressed (R3 looks behind; an arrow is the phone's or a hold menu's), and it
--- does it at the press. So from the frame R1 is held the plugin keeps the button from the game (as it does the
--- spawn point's arrows from L1 on, and the menu combo's arrow): pressed then, the game never sees it. Both pressed
--- in one frame, or the button a moment (VIEW.GRACE) before R1, switch the view all the same, but the game has had
--- the press by then (a glance behind; with the up arrow the phone may come up). So: R1 first.
+-- Why these pairs: R1 with the D-pad's up arrow held opens his ViceRally's menu (his word, Dec 24, 1:03 PM: "r1 and
+-- arrow up held open the vicerally mod we made"), and R1 goes with every other arrow and with L3 in his mods as well:
+-- down is Vice Wheelie's menu, right this mod's, left another menu's, L3 ViceRally's stage button. R3 and L1 with R1
+-- are no other mod's. The menu's Buttons page changes them.
+--
+-- The game has work for the button pressed (R3 looks behind; L1 is the weapons'; an arrow is the phone's or a hold
+-- menu's), and it does it at the press. So from the frame the first is held the plugin keeps the last from the game
+-- (as it does the spawn point's arrows from L1 on, and the menu combo's arrow): pressed then, the game never sees it.
+-- Both pressed in one frame, or the last a moment (QUICK.GRACE) before the first, work all the same, but the game has
+-- had the press by then (a glance behind; with the up arrow the phone may come up). So: the first one first. Not so
+-- L1: a tap of it takes out a weapon, so an L1 the game has had is the game's, and so is every L1 while the player
+-- aims or has a weapon out (R1 held is then a shot, not the start of this).
 -- A button the plugin kept from the game at its press stays kept until it is let go, whatever it was kept for (R1
 -- or L1 let go before the arrow handed the game an arrow held down). An arrow of the game's hold menus as the last
 -- button (rb+left) takes R1 first every time: pressed before R1 it is the game's (HAND.holdTick).
--- While the button is the view's it is no look of the drift camera's either (VIEW.has: camTick's R3).
--- A key can do the same (key_view; none as the mod comes).
-HAND.VIEW = {GRACE = 200}
+-- A button pressed for one is nothing else of the mod's until it is let go: it is taken out of the frame's HAND.pad(),
+-- so R3 is no look behind, and L1 no clutch, no spawn point and no game's wheel for the camera to stand aside for.
+-- A key can do the same (key_view, key_toggle; none as the mod comes).
+HAND.QUICK = {GRACE = 200, {combo = "view_combo"}, {combo = "toggle_combo"}}
 -- Does the player drive a car the in-car view can show in? (The plugin makes the view, and keeps the button.)
 function HAND.viewCan()
   return cfg.mod_on and S.plugin == true and S.car ~= nil and S.ready == true and S.camOk == true and
          not S.twoWheels and not S.menuOpen and not S.paused
 end
--- Are the pad's buttons the mod's to take for it now? (Asked only with one of them down: the phone is asked after.)
-function HAND.viewFree(pad, name)
-  if not HAND.viewCan() or S.shy then return false end
+-- ... one with gears to switch? (Not one that stays automatic, nor a bike whose gears are Vice Bike's.)
+function HAND.gearsCan()
+  return cfg.mod_on and S.plugin == true and S.car ~= nil and S.ready == true and not S.skip and
+         not ((S.twoWheels or S.viceBikeHas) and HAND.F.now - (S.viceBikeAt or -10000) <= 2000) and
+         not S.menuOpen and not S.paused
+end
+-- Does the player aim, or have a weapon out? (Asked only with a quick button's first button held.)
+function HAND.armed()
+  if S.gunOut then return true end
+  local player = try("PLAYER::GET_PLAYER_INDEX")
+  return player ~= nil and try("PLAYER::IS_PLAYER_FREE_AIMING", player) == true
+end
+-- Is the button the mod's to take for it now? (Asked only with one of them down: the phone is asked after.)
+function HAND.quickFree(V, pad, name)
+  if S.shy or not V.can() then return false end
   if cfg.spawn_point and pad.lb == true and (name == "up" or name == "down") then return false end
+  if name == "lb" and HAND.armed() then return false end
   return not HAND.holdElsewhere()
 end
-function HAND.viewSwitch(how)
-  local V = HAND.VIEW
-  keep("cam_inside", not cfg.cam_inside)
-  if (V.said or 0) < 20 then
-    V.said = (V.said or 0) + 1
-    vh.log(string.format("%s: the in-car view was switched %s with %s", TAG, cfg.cam_inside and "on" or "off", how))
-  end
+function HAND.quickSay(V, text, ...)
+  if (V.said or 0) >= 20 then return end
+  V.said = (V.said or 0) + 1
+  vh.log(TAG .. ": " .. string.format(text, ...))
 end
--- Once a frame, after HAND.shy (HAND.holdTick has made S.arrowHide for this frame: the button's bit joins it).
-function HAND.viewTick(now)
-  local V, combo = HAND.VIEW, cfg.view_combo
-  local pad = combo and HAS.pad and not S.paused and HAND.pad() or nil
-  V.has = nil  -- (the button, in the frames it is the view's and kept from the game)
-  if not pad then
-    V.was, V.mine, V.at, V.free, V.done = nil, nil, nil, nil, nil
+function HAND.viewSwitch(how)
+  keep("cam_inside", not cfg.cam_inside)
+  HAND.quickSay(HAND.QUICK[1], "the in-car view was switched %s with %s", cfg.cam_inside and "on" or "off", how)
+end
+-- (the menu's "Manual gears" row: setOn picks the gear for the car's speed on the way to manual, and gives the car
+-- back to the game's automatic on the way out)
+function HAND.gearsSwitch(how)
+  keep("enabled", not S.on)
+  setOn(not S.on)
+  HAND.quickSay(HAND.QUICK[2], "the gears were switched to %s with %s", S.on and "manual" or "automatic", how)
+end
+HAND.QUICK[1].can, HAND.QUICK[1].go = HAND.viewCan, HAND.viewSwitch
+HAND.QUICK[2].can, HAND.QUICK[2].go = HAND.gearsCan, HAND.gearsSwitch
+-- One of them, COMBO its buttons (checkButtons).
+function HAND.quick(V, combo, pad, now)
+  if not (pad and combo) then
+    V.was, V.mine, V.its, V.at, V.free, V.done = nil, nil, nil, nil, nil, nil
     return
   end
-  local n = #combo
-  local name = combo[n]
-  local bit = 1 << SDL_BUTTON[name]
+  local name, bit = combo.last, combo.bit
   local down, rest = pad[name] == true, true
-  for i = 1, n - 1 do rest = rest and pad[combo[i]] == true end
+  for i = 1, #combo - 1 do
+    if pad[combo[i]] ~= true then rest = false break end
+  end
   if V.was == nil or S.stale then
     -- (the first frame, or the first after a pause or the map, where the button worked the game's screen: held
     -- now, it is no press, and the game's until it is let go)
-    V.was, V.mine, V.at, V.free, V.done = down, nil, now, false, nil
+    V.was, V.mine, V.its, V.at, V.free, V.done = down, nil, nil, now, false, nil
   end
   if not down then
-    V.was, V.mine, V.done = false, nil, nil
+    V.was, V.mine, V.its, V.done = false, nil, nil, nil
     -- with the rest held, the button is kept from the game before it is pressed
-    if rest and HAND.viewFree(pad, name) then S.arrowHide, V.has = (S.arrowHide or 0) | bit, name end
+    if rest and HAND.quickFree(V, pad, name) then S.arrowHide = (S.arrowHide or 0) | bit end
     return
   end
   if not V.was then  -- pressed in this frame
     local sent = (S.stale or (S.sentHide or 0) < 0) and 0 or S.sentHide
     V.was, V.at = true, now
-    V.mine = sent & bit ~= 0  -- the plugin kept the press from the game: the mod's until it is let go
-    V.free = HAND.viewFree(pad, name)
+    -- MINE: the plugin kept the press from the game, and goes on keeping the button until it is let go (not a
+    -- clutch pressed by itself: that one is HAND.hideNow's). ITS: pressed with the rest held, for this.
+    V.mine = sent & bit ~= 0 and (rest or not HAND.ours(name))
+    V.free = HAND.quickFree(V, pad, name) and (V.mine or name ~= "lb")
+    V.its = V.mine and V.free and rest
   end
-  if V.free and not V.done and rest and (V.mine or now - V.at <= V.GRACE) and HAND.viewCan() then
+  if V.free and not V.done and rest and (V.mine or now - V.at <= HAND.QUICK.GRACE) and V.can() then
     V.done = true
     -- >>> dev
     if not V.mine then
-      vh.log(string.format("%s dev: the in-car view's button (%s) reached the game before the rest was held: " ..
-        "the game had the press too", TAG, PAD_NAME[name] or name))
+      vh.log(string.format("%s dev: the quick button %s reached the game before the rest was held: the game had " ..
+        "the press too", TAG, PAD_NAME[name] or name))
     end
     -- <<< dev
-    V.mine = true
-    HAND.viewSwitch("its button")
+    V.mine, V.its = true, true
+    V.go("its button")
   end
-  if V.mine then S.arrowHide, V.has = (S.arrowHide or 0) | bit, name end
+  if V.mine then S.arrowHide = (S.arrowHide or 0) | bit end
+  if V.its then pad[name] = false end  -- (this frame's own copy: HAND.pad)
 end
--- The main page's "In-car view" row says its quick button too, when there is one and the line fits the window
-function HAND.viewTip()
-  local combo = cfg.view_combo
-  if not combo then return nil end
-  local names, own = {}, nil
-  for i, b in ipairs(combo) do names[i] = PAD_NAME[b] or b end
-  local says = "First person at the wheel. Quick: " .. table.concat(names, " + ")
-  if #says > 50 then return nil end
-  for _, t in ipairs(HAND.TIPS) do
-    if t[1] == "In-car view settings >" then own = t end
+-- Once a frame, after HAND.shy (HAND.holdTick has made S.arrowHide for this frame: the buttons' bits join it).
+function HAND.quickTick(now)
+  local view, gears = cfg.view_combo, cfg.toggle_combo
+  local pad = (view or gears) and HAS.pad and not S.paused and HAND.pad() or nil
+  HAND.quick(HAND.QUICK[1], view, pad, now)
+  HAND.quick(HAND.QUICK[2], gears, pad, now)
+end
+-- The main page's rows for the two say their quick buttons too, where there are any and the line fits the window
+function HAND.quickTip()
+  local tips = {}
+  local function add(combo, row, says)
+    if not combo then return end
+    says = says .. " Quick: " .. HAND.padSays(table.concat(combo, "+"))
+    if #says <= 50 then tips[#tips + 1] = {row, says} end
   end
-  return {own or {"In-car view settings >", ""}, {"In-car view", says}}
+  for _, t in ipairs(HAND.TIPS) do  -- (its label begins as the view's own row does)
+    if t[1] == "In-car view settings >" then tips[1] = t end
+  end
+  add(cfg.view_combo, "In-car view", "First person at the wheel.")
+  add(cfg.toggle_combo, "Manual gears", "You shift.")
+  return tips
+end
+-- A button, or a pair as config.lua writes it ("rb+rs"), as the menu says it
+function HAND.padSays(text)
+  if text == "" then return "none" end
+  return (text:gsub("%s", ""):gsub("[^+]+", function(b) return PAD_NAME[b] or b end):gsub("%+", " + "))
 end
 
 -- The Developer page, for trying the drift camera's inner numbers live while driving: dev.lua, a file beside
@@ -4571,6 +5043,10 @@ HAND.devLoad()
 local PAD_MENU_MS = 500
 HAND.MENU_WORKS = {up = true, down = true, left = true, right = true, a = true, b = true}
 local function padMenu(now)
+  if HAND.BTN.on or HAND.BTN.eat == now then  -- (a menu row waits for a button: nothing pressed for it is the combo)
+    S.comboKeep, S.comboSince, S.comboDone = nil, nil, true
+    return
+  end
   local combo = cfg.menu_combo
   local pad = combo and HAS.pad and not S.paused and HAND.pad() or nil
   local all, works = pad ~= nil, false
@@ -4847,7 +5323,7 @@ vh.on_frame(function()
   if S.failed then return end
   local now = vh.ticks()
   local F = HAND.F
-  F.on, F.pad, F.phone, F.gtAsked, F.swAsked = true, nil, nil, false, false
+  F.on, F.now, F.pad, F.phone, F.gtAsked, F.swAsked = true, now, nil, nil, false, false
   -- >>> dev
   HAND.lap(false)
   -- <<< dev
@@ -4859,7 +5335,8 @@ vh.on_frame(function()
   local ok, err = pcall(HAND.shy, now)
   S.shy = ok and err == true
   if S.shy then HAND.menuShut() end
-  if ok then ok, err = pcall(HAND.viewTick, now) end
+  if ok and (HAND.BTN.on or S.capHide) then ok, err = pcall(HAND.btnTick, now) end
+  if ok then ok, err = pcall(HAND.quickTick, now) end
   if ok then ok, err = pcall(padMenu, now) end
   -- >>> dev
   HAND.lap("the pause check and the menu's buttons")
@@ -4874,6 +5351,7 @@ vh.on_frame(function()
     S.drew = true
     ok, err = pcall(menu)
   end
+  if ok then ok, err = pcall(HAND.menuTold) end
   if ok then ok, err = pcall(HAND.shownSay, now) end
   -- >>> dev
   HAND.lap("the menu")
@@ -4881,7 +5359,7 @@ vh.on_frame(function()
   -- <<< dev
   -- out of a car (or out of manual) the gearbox doesn't tell the plugin anything: the menu's buttons, then none
   if ok and not S.sentThisFrame and not S.paused then
-    local hide = (S.menuOpen and MENU_HIDE or 0) | (S.arrowHide or 0)
+    local hide = (S.menuOpen and MENU_HIDE | (S.capHide or 0) or 0) | (S.arrowHide or 0)
     if hide ~= 0 or S.sentHide ~= 0 then ok, err = pcall(sendState, now, 0, hide) end
   end
   if not ok then
@@ -4889,6 +5367,7 @@ vh.on_frame(function()
     pcall(release, S.car, now)
     pcall(camOff)
     if S.menuOpen then pcall(vh.ui.focus, nil) end
+    pcall(HAND.menuTell, false)
     vh.log(TAG .. ": stopped after an error: " .. tostring(err))
     vh.notify(TAG .. " stopped after an error (see ViceHook.log). Save config.lua to start it again.")
   end
@@ -4898,7 +5377,10 @@ end)
 -- ---- keys, events --------------------------------------------------------------------------------------------------
 
 -- Virtual-key codes for the key names vh.hotkey takes, for vh.input_claim (which says who else uses a key).
-local function vkOf(name)
+HAND.VK = {PAGEUP = 0x21, PRIOR = 0x21, PAGEDOWN = 0x22, NEXT = 0x22, END = 0x23, HOME = 0x24, INSERT = 0x2D,
+  DELETE = 0x2E, SPACE = 0x20, TAB = 0x09, LEFT = 0x25, UP = 0x26, RIGHT = 0x27, DOWN = 0x28, RETURN = 0x0D,
+  ENTER = 0x0D, ESCAPE = 0x1B, BACK = 0x08, MULTIPLY = 0x6A, ADD = 0x6B, SUBTRACT = 0x6D, DECIMAL = 0x6E, DIVIDE = 0x6F}
+function HAND.vkOf(name)
   name = name:upper()
   local f = name:match("^F(%d+)$")
   if f and tonumber(f) >= 1 and tonumber(f) <= 24 then return 0x6F + tonumber(f) end
@@ -4907,52 +5389,122 @@ local function vkOf(name)
   if np then return 0x60 + tonumber(np) end
   local hex = name:match("^0[xX](%x+)$")
   if hex then return tonumber(hex, 16) end
-  return ({PAGEUP = 0x21, PAGEDOWN = 0x22, END = 0x23, HOME = 0x24, INSERT = 0x2D, DELETE = 0x2E, SPACE = 0x20,
-    TAB = 0x09, LEFT = 0x25, UP = 0x26, RIGHT = 0x27, DOWN = 0x28})[name]
+  return HAND.VK[name]
 end
 
--- Says which keys and buttons the mod uses, for ViceMenu's Keys in use page; ViceHook.log names any other mod or
--- plugin using the same one. Given back on unload, so a reload doesn't clash with itself.
-local claims = {}
-local function claim(code, label)
-  if not (HAS.claim and code) then return end
-  local ok, id = pcall(vh.input_claim, {code}, label)
-  if ok and id then claims[#claims + 1] = id end
-end
-
-local function bind(key, label, fn)
-  if type(key) ~= "string" or key == "" then return end
-  local ok, err = pcall(vh.hotkey, key, fn)
-  if not ok then
-    vh.log(TAG .. ": can't use key " .. key .. ": " .. tostring(err))
-    return
+-- Binds the mod's keys, and says which keys and pad buttons it uses, for ViceMenu's Keys in use page; ViceHook.log
+-- names any other mod or plugin using the same one (BOUND.with: what it says of each setting's). Run as the mod
+-- loads, and again when the menu has changed one: what was bound and said before is given back first (and on
+-- unload), so neither a change nor a reload clashes with itself.
+HAND.BOUND = {keys = {}, claims = {}, with = {}}
+function HAND.bindAll()
+  local B = HAND.BOUND
+  for _, key in ipairs(B.keys) do pcall(vh.hotkey, key, nil) end
+  for _, id in ipairs(B.claims) do pcall(vh.input_release, id) end
+  B.keys, B.claims, B.with = {}, {}, {}
+  local function claim(setting, label, codes)
+    if not (HAS.claim and #codes > 0) then return end
+    local ok, id, with = pcall(vh.input_claim, codes, label)
+    if ok and id then
+      B.claims[#B.claims + 1] = id
+      if type(with) == "string" and with ~= "" then B.with[setting] = with end
+    end
   end
-  claim(vkOf(key), label)
+  local function key(setting, label, fn)
+    local name = cfg[setting]
+    if type(name) ~= "string" or name == "" then return end
+    if fn then
+      -- (while a row of the Buttons page waits for a key, the key pressed is that row's and does nothing else)
+      local ok, err = pcall(vh.hotkey, name, function() if not (HAND.BTN.on and HAND.BTN.keys) then fn() end end)
+      if not ok then
+        vh.log(TAG .. ": can't use key " .. name .. ": " .. tostring(err))
+        return
+      end
+      B.keys[#B.keys + 1] = name
+    end
+    claim(setting, label, {HAND.vkOf(name)})
+  end
+  key("key_up", "shift up", function() S.wantUp = true end)
+  key("key_down", "shift down", function() S.wantDown = true end)
+  key("key_menu", "menu", toggleMenu)
+  key("key_toggle", "automatic / manual", function() HAND.gearsSwitch("its key") end)
+  key("key_view", "in-car view", function() if HAND.viewCan() then HAND.viewSwitch("its key") end end)
+  if cfg.ignition then key("key_ignition", "start the engine") end  -- (looked at while there is something to start)
+  if cfg.clutch then key("key_clutch", "clutch") end
+  -- the pad's: the shift buttons, the clutch, and the pairs (up to three buttons held together, as it takes them)
+  local function pad(setting, label)
+    local codes = {}
+    for b in cfg[setting]:gmatch("[^+%s]+") do if #codes < 3 then codes[#codes + 1] = PAD_VK[b] end end
+    claim(setting, label, codes)
+  end
+  pad("pad_up", "shift up")
+  pad("pad_down", "shift down")
+  if cfg.clutch then pad("pad_clutch", "clutch") end
+  pad("pad_menu", "menu")
+  if cfg.view_combo then pad("pad_view", "in-car view") end
+  if cfg.toggle_combo then pad("pad_toggle", "automatic / manual") end
 end
-bind(cfg.key_up, "shift up", function() S.wantUp = true end)
-bind(cfg.key_down, "shift down", function() S.wantDown = true end)
-bind(cfg.key_menu, "menu", toggleMenu)
-bind(cfg.key_toggle, "on/off", function() keep("enabled", not S.on) setOn(not S.on) end)
-bind(cfg.key_view, "in-car view", function() if HAND.viewCan() then HAND.viewSwitch("its key") end end)
-if cfg.pad_up ~= "" then claim(PAD_VK[cfg.pad_up], "shift up") end
-if cfg.pad_down ~= "" then claim(PAD_VK[cfg.pad_down], "shift down") end
-local clutchClaims = {}
-claimClutch = function()
-  for _, id in ipairs(clutchClaims) do pcall(vh.input_release, id) end
-  clutchClaims = {}
-  if not (cfg.clutch and HAS.claim) then return end
-  local codes = {}
-  if cfg.pad_clutch ~= "" then codes[#codes + 1] = PAD_VK[cfg.pad_clutch] end
-  if cfg.key_clutch ~= "" then codes[#codes + 1] = vkOf(cfg.key_clutch) end
-  for _, code in ipairs(codes) do
-    local ok, id = pcall(vh.input_claim, {code}, "clutch")
-    if ok and id then clutchClaims[#clutchClaims + 1] = id end
+HAND.bindAll()
+
+-- Whose menu is open (S.viceMenu: another's than this mod's). ViceMenu says "menu_opened" and "menu_closed" of
+-- itself. ViceRally says the same two of its own menu, with {by = "vice-rally"} in them, and "vicerally:menu" with
+-- {open = true or false}. This mod says its own the same way, as {by = "vice-shift"} and as "viceshift:menu": his
+-- list, Dec 24, "Vice Shift's own menu sends no open or closed event, so other mods can't tell when it is open".
+-- Two rules, for whoever goes by the last of the two alone (this mod did, up to 1.6.0):
+--   * a mod whose menu is still open says "menu_opened" once more when it hears another's "menu_closed", or that a
+--     mod was just loaded (ViceRally does, and so does this one). So any "menu_closed" is the end of every menu but
+--     those that say so again, and none can be taken for open for ever.
+--   * ViceMenu alone doesn't say it again. So with ViceMenu open this mod's "menu_closed" waits for ViceMenu's.
+-- The pad's buttons that shut the menu are still down in that moment: it is said to be shut once they are let go, so
+-- the press isn't taken for one of the other mod's. Nothing of this is said or asked in a frame of driving.
+HAND.MENUS = {open = {}, told = false, owed = false}
+function HAND.menuSay(open) pcall(vh.emit, open and "menu_opened" or "menu_closed", {by = "vice-shift"}) end
+function HAND.menuTell(open)
+  local M = HAND.MENUS
+  if M.told == open then return end
+  M.told, M.owed = open, false
+  pcall(vh.emit, "viceshift:menu", {open = open})
+  if open or not M.open.ViceMenu then HAND.menuSay(open) else M.owed = true end
+end
+-- Once a frame, after the menu: opened, or shut and its buttons let go?
+function HAND.menuTold()
+  local open = S.menuOpen == true
+  if HAND.MENUS.told == open then return end
+  if not open and not S.paused then
+    local pad = HAS.pad and HAND.pad() or nil
+    for b in pairs(pad and HAND.MENU_WORKS or {}) do
+      if pad[b] == true then return end
+    end
+  end
+  HAND.menuTell(open)
+end
+function HAND.menuHeard(v, open)
+  local M = HAND.MENUS
+  local by = type(v) == "table" and type(v.by) == "string" and v.by or "ViceMenu"
+  if by == "vice-shift" then return end
+  if open then
+    M.open[by] = true
+  else
+    M.open = by ~= "ViceMenu" and M.open.ViceMenu and {ViceMenu = true} or {}
+  end
+  S.viceMenu = next(M.open) ~= nil
+  if open then return end
+  if M.told then
+    HAND.menuSay(true)
+  elseif M.owed and not M.open.ViceMenu then
+    M.owed = false
+    HAND.menuSay(false)
   end
 end
-claimClutch()
-
-vh.on("menu_opened", function() S.viceMenu = true end)
-vh.on("menu_closed", function() S.viceMenu = false end)
+vh.on("menu_opened", function(_, v) HAND.menuHeard(v, true) end)
+vh.on("menu_closed", function(_, v) HAND.menuHeard(v, false) end)
+-- (ViceRally leaves its "menu_closed" out while it takes another's menu for open; this one it always says)
+vh.on("vicerally:menu", function(_, v)
+  if type(v) ~= "table" or v.open ~= false then return end
+  HAND.MENUS.open["vice-rally"] = nil
+  S.viceMenu = next(HAND.MENUS.open) ~= nil
+end)
+vh.on("mod_loaded", function() if HAND.MENUS.told then HAND.menuSay(true) end end)
 vh.on("viceshift:plugin", function(_, v)
   local first, was = S.plugin ~= true, S.hooked
   local info = type(v) == "table" and v or {}
@@ -5046,8 +5598,8 @@ vh.on_unload(function()
   pcall(camOff)
   pcall(release, S.car)
   if S.menuOpen then pcall(vh.ui.focus, nil) end
-  for _, id in ipairs(claims) do pcall(vh.input_release, id) end
-  for _, id in ipairs(clutchClaims) do pcall(vh.input_release, id) end
+  pcall(HAND.menuTell, false)
+  for _, id in ipairs(HAND.BOUND.claims) do pcall(vh.input_release, id) end
 end)
 S.leftovers = true
 S.helloAt, S.hellos = vh.ticks(), 0

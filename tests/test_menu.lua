@@ -170,7 +170,7 @@ test("the drift camera is turned on from the menu with the keyboard alone", func
   fake.enter(w.car)
   w.step(10, 1)
   open(w)
-  down(w, 6)  -- everything, manual, the game's gearbox, race, Gearing, Braking: the camera's switch
+  down(w, 7)  -- everything, manual, the car's own gears, race, Gearing, Braking, Buttons: the camera's switch
   enter(w)
   ok(w.store():find('"drift_cam":true', 1, true), "turned on and kept: " .. w.store())
   w.step(30, 1)
@@ -302,12 +302,13 @@ test("the keys and buttons are claimed, and given back on a reload, so a reload 
   local labels = {}
   for _, c in pairs(fake.key_claims) do labels[#labels + 1] = c.keys .. " " .. c.label end
   table.sort(labels)
-  eq(table.concat(labels, ", "), "123 menu, 196 shift up, 197 shift down, 33 shift up, 34 shift down", "claims")
+  eq(table.concat(labels, ", "), "123 menu, 196 shift up, 197 shift down, 199,200 automatic / manual, " ..
+    "199,206 menu, 199,210 in-car view, 33 shift up, 34 shift down", "claims")
   fake.reload()
   w.step(2)
   local n = 0
   for _ in pairs(fake.key_claims) do n = n + 1 end
-  eq(n, 5, "the old run's claims went with it")
+  eq(n, 8, "the old run's claims went with it")
 end)
 
 test("while the menu is open the d-pad and face buttons work it but are kept from the game (no phone)", function()
@@ -673,7 +674,7 @@ test("the description follows the cursor, and a row's own words pick it", functi
   eq(hot(), "Vice Shift (everything)", "the cursor starts on the top row")
   eq(tip(w), "The whole mod, on or off", "its description")
   down(w, 1)
-  eq(tip(w), "You shift. Off: the game shifts for you", "the next row's")
+  eq(tip(w), "You shift. Quick: R1 + L1", "the next row's, with its quick button")
   ok(w.click("Gearing >"), "the gears' page")
   w.step(2, 1)
   eq(hot(), "Gears", "on Gears")

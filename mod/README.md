@@ -10,6 +10,8 @@ A sequential manual gearbox and a drift camera for GTA VI story mode. Needs Vice
 | L1 (Xbox LB), held | `key_clutch` | Clutch, when it's turned on in the menu |
 | R1 + D-pad right held half a second | F12 | Menu: on/off and every setting |
 | R1 held, then R3 (click the right stick) | `key_view` | In-car view on and off, while you drive (R1 first: R3 alone looks behind) |
+| R1 held, then L1 | `key_toggle` | Automatic, and back to your own gears (R1 first) |
+| Square, stopped in 1st | Page Down | Neutral, when it's turned on in the menu; a shift up is 1st again |
 | Left stick turned half a circle | `key_ignition` | The key: starts the engine when it is off (after a stall, or in a car you just got into) |
 | Left stick turned a full circle | `key_ignition` | Switches the engine off: standing still, both pedals out, the stick let go first |
 | Right stick, pushed left or right | | Look to that side (drift camera) |
@@ -34,6 +36,11 @@ A sequential manual gearbox and a drift camera for GTA VI story mode. Needs Vice
   limiter in a slide. Race mode: the game's own grip, no drift torque, and wheelspin is held at the limiter. The drift
   camera works in both.
 - The clutch (optional): hold it to rev with no drive and shift without a gap; let it out with the revs up to kick.
+- Neutral (optional, *Neutral under 1st* on the Gearing page): stopped in first, a shift down is N, where the engine
+  revs and nothing drives the car. Never while you drive, nor by a shift down too many as you brake to a stop.
+- Every button and key can be changed in the menu: *Buttons >*, and *Keyboard >* under it. Press a row, then the new
+  button.
+- Motorbikes and quads get their own gears and no key to turn: their engine is the game's, or a kickstart mod's.
 - While manual is on, Circle and Square (and L1 with the clutch on) are kept from the game, so they don't work the
   headlights or the door. A DualSense under VODKA needs Controls, Controller, PlayStation controller input: SDL.
 - The drift camera swings with the slide. It is the game's own camera, placed by `ViceShift.asi` on every frame the
@@ -46,7 +53,7 @@ A sequential manual gearbox and a drift camera for GTA VI story mode. Needs Vice
 - The engine sound still follows the game's own automatic gearbox.
 
 The menu's changes are kept, also through updates. `config.lua` has the starting values and what the menu doesn't:
-gears per model, models to leave automatic, other buttons and keys. Save it while the game runs and the mod reloads.
+gears per model and models to leave automatic. Save it while the game runs and the mod reloads.
 A line you edit there wins over a value the menu kept for that setting before.
 
 **Developer page.** *Developer >* in the menu opens the drift camera's inner numbers as sliders, to try while you

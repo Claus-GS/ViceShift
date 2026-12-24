@@ -130,8 +130,8 @@ test("the clutch's button and key are claimed while it's on", function()
   local labels = {}
   for _, c in pairs(fake.key_claims) do labels[#labels + 1] = c.keys .. " " .. c.label end
   table.sort(labels)
-  eq(table.concat(labels, ", "), "123 menu, 196 shift up, 197 shift down, 200 clutch, 33 shift up, 34 shift down, " ..
-    "67 clutch", "claims")
+  eq(table.concat(labels, ", "), "123 menu, 196 shift up, 197 shift down, 199,200 automatic / manual, " ..
+    "199,206 menu, 199,210 in-car view, 200 clutch, 33 shift up, 34 shift down, 67 clutch", "claims")
   ok(w.logged("Circle up / Square down, clutch on L1, F12 opens the menu"), "the load line says so")
 end)
 

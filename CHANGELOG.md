@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- **Buttons and keys are changed in the menu.** *Buttons >* on the main page has a row for each of the pad's
+  buttons: shift up, shift down, the clutch, the menu, the in-car view and automatic/manual. Press a row, then the
+  new button; where it takes two, hold the first and press the second. *Keyboard >* under it does the same for the
+  keys. A button with other work in the game or in the mod (the handbrake, a pair's own) is refused, and the line at
+  the foot says why; one that another mod uses as well is taken, and the line says whose it is. Shift up, shift down
+  and the clutch trade places when one is given another's. Triangle (Delete on the keyboard) sets none, and *Reset
+  buttons* goes back to `config.lua`'s. VODKA's F5 to F10, ViceMenu's F4 and ViceHook's Insert can't be taken.
+- **A quick switch between automatic and manual.** Hold R1 and press L1 (`pad_toggle`; `key_toggle` for a key): the
+  game shifts, and the same again gives you your own gears, in the gear for your speed. L1 on its own is what it
+  always was, and while you aim or have a weapon out R1 and L1 are the game's.
+- **Neutral.** *Neutral under 1st* on the Gearing page (`neutral`, off as the mod comes): stopped in first, a shift
+  down is N. The engine revs freely, the held brake only holds the car, and with the pedals out it can roll. A shift
+  up is first again, with a kick if the revs are up. It never comes while you drive, nor by a shift down too many as
+  you brake to a stop.
+- **Ten motorbikes and quads were taken for cars** where the game itself didn't say they were bikes, and got a car's
+  gears: the motorbikes `alvinov1`, `nightblade2`, `pulsebike`, `ragno`, `sfb1000` and `sovereign107`, and the quads
+  `blazer`, `blazer2`, `blazer3` and `blazer5`.
+- **No key to turn on motorbikes and quads.** *Ignition start* is for cars. A bike's engine is the game's, or that of
+  a mod with a kickstart (Vice Wheelie): Vice Shift doesn't switch it off when you get on or when it stalls, and
+  there is no second starter on top of the kickstart.
+- **Other mods can tell when Vice Shift's menu is open.** It says `menu_opened` and `menu_closed`, as ViceMenu does,
+  with `{"by": "vice-shift"}`, and `viceshift:menu` with `{"open": true or false}`. It listens to ViceRally's in the
+  same way, so no gear is shifted while another mod's menu has the buttons.
 - **A car taken from its driver keeps its engine.** With *Ignition start* on, a standing car you get into has its
   engine off and the key to turn. A car that had someone at its wheel as you got in was switched off the same way,
   though its engine was running: it now stays on, with no key to turn. The log names it.
@@ -37,8 +60,8 @@
 - **A quick button for the in-car view.** Hold R1 and click the right stick (R3) while you drive: first person,
   and the same again for the chase camera. It switches the menu's *In-car view* setting and is kept like it. With
   R1 held R3 is kept from the game and is no look behind; R3 on its own looks behind as ever. R1 with a D-pad
-  arrow or with L3 is left alone: other mods open their menus with those. `pad_view` in `config.lua` sets other
-  buttons or none, `key_view` a key. The menu's *In-car view* row names the button.
+  arrow or with L3 is left alone: other mods open their menus with those. The menu's Buttons page (`pad_view` and
+  `key_view` in `config.lua`) sets other buttons, a key or none. The menu's *In-car view* row names the button.
 - **The starter is heard.** Turning the key (the left stick's half turn) asks the game for its own start: the
   starter turns, and the engine runs when the game has it running, about a second. The key's start was "at once",
   which skips the game's starter and was silent. *Starter sound* on the Gearing page (`starter_sound`) switches it:
