@@ -180,6 +180,20 @@ already has is never taken away. Frames that stop for 0.4 s mean such a screen w
 and a button still held from closing it counts for nothing until it is let go. Hidden buttons and the cap come back
 by themselves (0.4 s and 1 s after the last state).
 
+**The game's held menus.** The D-pad's down, right and left arrows held open menus of the game's (down is Quick
+Navigation). The game's scripts run on under them, so the mod sees the arrow in the frame it goes down, before the
+menu comes: from that frame `HAND.shy` is true (`HAND.holdTick`), nothing is drawn and the mod's menu doesn't open,
+for as long as the game is getting the arrow and, after it is let go, for as long again as it was held
+(`HAND.HOLD.TAIL`, 0.5 s at most) while the game's menu closes. An arrow is the game's unless the mod has it: the
+plugin is keeping it from the game (the mod's menu is open, L1 is held with it for the spawn point, it is a shift
+button) or the menu's combo takes it. An arrow the mod has had stays hidden from the game until it is let go
+(`S.arrowHide`, part of every button mask), so closing the mod's menu with the arrow still down doesn't hand the
+game an arrow held. The combo: with its other buttons down (R1) its arrow is hidden before it is pressed, as the
+spawn point's arrows are from L1 on, because an arrow hidden only once it is seen reaches the game for a frame; with
+the arrow down first the combo takes it when the rest follows within `HAND.HOLD.GRACE` (350 ms, the game saw a tap),
+and later than that the arrow stays the game's and the combo opens nothing. With the phone, another mod's menu or a
+shop up the arrows work those: nothing is hidden for them and nothing taken.
+
 ## Keeping Circle and Square from the game
 
 Under VODKA and larp the game reads the pad through SDL 3, and ViceHook hooks `SDL_GetGamepadButton` with MinHook,

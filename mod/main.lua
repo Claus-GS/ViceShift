@@ -181,9 +181,6 @@ local PAD_NAME = {a = "Cross", b = "Circle", x = "Square", y = "Triangle", lb = 
 local PAD_READ = {a = true, b = true, x = true, y = true, lb = true, rb = true, ls = true, rs = true, up = true,
   down = true, left = true, right = true}
 
--- Settings of versions before, which a config.lua kept through an update may still hold: read past without a word.
--- (The four of the two blended script cameras, the drift camera up to 1.5; and the camera's record, which only the
--- developer's build has.)
 -- >>> dev
 DEFAULTS.cam_debug = false  -- (the developer's record of the camera: HAND.camRecord)
 -- <<< dev
@@ -414,7 +411,8 @@ local function release(car, now, pause)
   S.shock, S.hbHeld, S.hbSince, S.pushed, S.twisted, S.ebFrom = nil, false, nil, nil, false, nil
   S.lfb, S.lfFrom = false, nil
   buzzStop()
-  local hide = (S.menuOpen and not S.paused) and MENU_HIDE or 0
+  -- (S.arrowHide: an arrow of the mod's stays kept from the game until it is let go, HAND.holdTick)
+  local hide = S.paused and 0 or ((S.menuOpen and MENU_HIDE or 0) | (S.arrowHide or 0))
   -- (a gear held in the game's own gearbox is let go at once too, not when the plugin's 0.4 s run out)
   if S.sentCap ~= 0 or S.sentHide ~= hide or (S.sentGear or 0) ~= 0 then
     sendState(now or vh.ticks(), 0, hide, true)
@@ -2367,6 +2365,7 @@ function HAND.hideNow(busy)
   if S.gunOut then hide = hide & ~(1 << SDL_BUTTON.lb) end  -- (L1 puts it away: HAND.gun)
   if S.spawnArm and not busy then hide = hide | HAND.SPAWN_HIDE end
   if S.nav then hide = hide & ~HAND.NAV_FREE end  -- (Quick Navigation's buttons are the game's: HAND.navTick)
+  hide = hide | (S.arrowHide or 0)  -- (an arrow of the mod's until it is let go, the combo's before: HAND.holdTick)
   if S.menuOpen then hide = MENU_HIDE end
   return hide
 end
@@ -3183,7 +3182,7 @@ HAND.NAV_FREE = (1 << SDL_BUTTON.lb) | (1 << SDL_BUTTON.rb) | (1 << SDL_BUTTON.r
 -- bottom one"), and L1, R1 and R3 are the game's with them as with the down arrow. Whose L1 is is settled as the
 -- first of the arrows goes down: held already, it stays the mod's (the clutch isn't let out by a tap on an arrow;
 -- with the down arrow it is the spawn point), and then only the looks are blocked, by the left and right arrows.
--- (The mod's menu still opens by its combo, R1 and an arrow.)
+-- (The mod's menu still opens by its combo, R1 and an arrow pressed together or R1 first: HAND.holdTick.)
 function HAND.navTick(pad)
   local down = pad ~= nil and pad.down == true
   local side = pad ~= nil and (pad.left == true or pad.right == true)
@@ -3829,7 +3828,8 @@ end
 
 local function toggleMenu()
   if not HAS.ui then return vh.notify(TAG .. ": this ViceHook has no in-game windows (needs 0.12 or newer)") end
-  if (S.paused or S.shy) and not S.menuOpen then return end  -- (not over the pause menu or the map: HAND.menuShut)
+  -- (not over the pause menu, the map or one of the game's hold menus: HAND.menuShut, HAND.holdTick)
+  if (S.paused or S.shy) and not S.menuOpen then return end
   S.menuOpen = not S.menuOpen
   S.menuTop, S.page, S.menuAt = S.menuOpen, nil, nil  -- the main page, the cursor on its top row, every time
   HAND.ROWS.watch, HAND.ROWS.want = nil, nil
@@ -3873,6 +3873,10 @@ function HAND.shy(now)
   S.frameAt = now
   local down
   local pad = HAS.pad and HAND.pad() or nil
+  -- >>> dev
+  local was = S.holdWhy  -- (for the log below: the arrow that kept the mod off the screen as its frames stopped)
+  -- <<< dev
+  local hold = HAND.holdTick(now, pad, gap > Y.GAP)  -- (the game's hold menus: the D-pad's arrows)
   if pad then
     for _, b in ipairs(Y.BUTTONS) do
       if pad[b[1]] == true then down = b[2] break end
@@ -3891,12 +3895,13 @@ function HAND.shy(now)
     -- >>> dev
     vh.log(string.format("%s dev: the mod wasn't run for %.1f s (the pause menu, the map, or the game out of view); " ..
       "its picture was %s%s", TAG, gap / 1000, S.drewLast and "STILL UP when that came" or "off the screen by then",
-      S.shyWhy and string.format(": %s seen %d frames before", S.shyWhy, S.shyFrames or 0) or ""))
+      S.shyWhy and string.format(": %s seen %d frames before", S.shyWhy, S.shyFrames or 0) or
+      (was and ": " .. was .. " was held" or "")))
     -- <<< dev
     S.shyUntil, S.shyWhy, S.shyWait = nil, nil, down ~= nil
   end
   if S.shyWait then
-    if down then return false end
+    if down then return hold end
     S.shyWait = false
   end
   if down then
@@ -3906,7 +3911,7 @@ function HAND.shy(now)
     S.shyUntil, S.shyWhy = nil, nil
   end
   if S.shyUntil then S.shyFrames = (S.shyFrames or 0) + 1 end
-  return S.shyUntil ~= nil
+  return S.shyUntil ~= nil or hold
 end
 -- What the plugin is told for that: whether anything of the mod's was drawn in this frame. At every change, and five
 -- times a second or so while something is (the plugin stops going by it after 0.4 s of silence).
@@ -3918,6 +3923,136 @@ function HAND.shownSay(now)
     vh.emit("viceshift:shown", {on = on})
     S.sentShown, S.shownAt = on, now
   end
+end
+
+-- The game's hold menus. His word, Dec 23, 11:19 PM: "Make sure no aspect of the shift mod UI is left open during
+-- any pause. So there's the pause, there's the map, there's the hold down, hold right, hold left, and that's that.
+-- In any of those menus, there can't be any UI stuff from the mod." The D-pad's down, right and left arrows held
+-- open menus of the game's (down is its Quick Navigation: HAND.navTick). The game's scripts run on under them, so
+-- the mod sees the arrow in the frame it goes down, before the menu comes: from that frame nothing of the mod's is
+-- drawn (HAND.shy: no panel, no key dial, no score) and its menu doesn't open, for as long as the game is getting
+-- the arrow, and after it is let go for as long again as it was held, HOLD.TAIL at most, while the game's menu
+-- closes. A tap takes the panel away for a blink.
+--
+-- An arrow is the game's unless the mod has it: the plugin is keeping it from the game (the mod's menu is open and
+-- the arrows work it; L1 is held with it, for the spawn point; it is a shift button), or the menu's combo takes it.
+-- An arrow the mod has had stays kept from the game until it is let go (S.arrowHide, part of every button mask):
+-- closing the mod's menu with its combo, or letting go of L1 before the arrow, handed the game an arrow held down,
+-- and up came its hold menu.
+--
+-- The menu's combo (R1 and the right arrow). With its other buttons down first, its arrow is kept from the game
+-- before it is pressed (as the spawn point's arrows are from L1 on: an arrow kept only once it is seen reaches the
+-- game for a frame), so the game's hold menu doesn't come up under the opening of the mod's. With the arrow down
+-- first, the combo takes it when its other buttons follow within HOLD.GRACE: the game saw a tap. Later than that the
+-- arrow is the game's until it is let go, and the combo opens nothing over the game's menu.
+-- With the phone, another mod's menu or a shop up the arrows work those: nothing is hidden for them, nothing taken.
+HAND.HOLD = {ARROWS = {"down", "left", "right"}, NAME = {down = "the down arrow", left = "the left arrow",
+  right = "the right arrow"}, TAIL = 500, GRACE = 350, st = {}}
+-- Is every button of the menu's combo down but SKIP, one of its arrows?
+function HAND.comboRest(pad, skip)
+  local combo, n, has = cfg.menu_combo, 0, false
+  if not combo then return false end
+  for _, b in ipairs(combo) do
+    if b == skip then
+      has = true
+    elseif pad[b] ~= true then
+      return false
+    else
+      n = n + 1
+    end
+  end
+  return has and n > 0
+end
+-- The game's menu closes for as long as the arrow was the game's, TAIL at most: nothing is drawn till then.
+function HAND.holdTail(now, seen)
+  local till = now + math.min(HAND.HOLD.TAIL, now - seen)
+  if not S.arrowUntil or till > S.arrowUntil then S.arrowUntil = till end
+end
+-- (The phone is asked after only with an arrow or the combo's buttons down: nothing is asked of the game for this
+-- in a frame with none.)
+function HAND.holdElsewhere() return S.viceMenu == true or S.aside ~= nil or HAND.phoneOpen() end
+-- Once a frame, before anything is drawn. STALE: the mod wasn't run for a while (a pause, the map), so what it knew
+-- of the arrows and of what the plugin keeps from the game is old: arrows held now are looked at afresh.
+-- True while the mod is to keep off the screen for one of the game's hold menus.
+function HAND.holdTick(now, pad, stale)
+  local O = HAND.HOLD
+  if S.paused or not pad then
+    -- (the pause menu's, or no pad: nothing is kept from the game for this and nothing counted)
+    if next(O.st) then O.st = {} end
+    S.arrowHide, S.arrowUntil, S.holdWhy = 0, nil, nil
+    return false
+  end
+  if stale and next(O.st) then O.st = {} end
+  local sent = stale and 0 or (S.sentHide or 0)
+  local elsewhere  -- (nil: not asked yet)
+  local hide, why, game, had = 0, nil, false, 0
+  -- (the arrows the game has had since before this frame: with one of them held every button is its menu's, and
+  -- the combo takes no other arrow)
+  for _, name in ipairs(O.ARROWS) do
+    local st = O.st[name]
+    if st and not st.mine and pad[name] == true then had = had + 1 end
+  end
+  for _, name in ipairs(O.ARROWS) do
+    local bit = 1 << SDL_BUTTON[name]
+    local st = O.st[name]
+    if pad[name] == true then
+      if elsewhere == nil then elsewhere = HAND.holdElsewhere() end
+      local others = had - ((st and not st.mine) and 1 or 0)
+      if not st then
+        st = {at = now, mine = S.menuOpen == true or sent & bit ~= 0}
+        O.st[name] = st
+      end
+      -- the game's so far, and the mod's from here: the plugin keeps it from the game since the last frame (L1 came
+      -- down with it, for the spawn point), or the menu's combo takes it (the arrow a moment before the rest).
+      -- The game saw a tap.
+      if not st.mine and (sent & bit ~= 0 or (others == 0 and not elsewhere and now - st.at <= O.GRACE and
+                                              HAND.comboRest(pad, name))) then
+        st.mine = true
+        if st.seen then HAND.holdTail(now, st.seen) end
+        st.seen = nil
+      end
+      if st.mine then
+        hide = hide | bit
+      else
+        game = true
+        if not elsewhere then
+          st.seen = st.seen or now
+          why = why or O.NAME[name]
+        end
+      end
+    elseif st then
+      if st.seen then
+        HAND.holdTail(now, st.seen)
+        -- >>> dev
+        if now - st.seen >= 300 and (O.said or 0) < 40 then
+          O.said = (O.said or 0) + 1
+          vh.log(string.format("%s dev: %s was the game's for %.1f s (its hold menu): nothing of the mod's was " ..
+            "drawn from the frame it went down, nor for %.1f s after", TAG, O.NAME[name], (now - st.seen) / 1000,
+            math.min(O.TAIL, now - st.seen) / 1000))
+        end
+        -- <<< dev
+      end
+      O.st[name] = nil
+    end
+  end
+  -- the combo's arrow before it is pressed (not with an arrow of the game's held: every button is its menu's then)
+  if not (game or elsewhere or S.menuOpen) then
+    for _, name in ipairs(O.ARROWS) do
+      if not O.st[name] and HAND.comboRest(pad, name) then
+        if elsewhere == nil then elsewhere = HAND.holdElsewhere() end
+        if elsewhere then break end
+        hide = hide | (1 << SDL_BUTTON[name])
+      end
+    end
+  end
+  S.arrowHide = hide
+  if why then
+    S.holdWhy = why
+    return true
+  end
+  if S.arrowUntil and now < S.arrowUntil then return true end
+  S.arrowUntil, S.holdWhy = nil, nil
+  return false
 end
 
 -- The Developer page, for trying the drift camera's inner numbers live while driving: dev.lua, a file beside
@@ -3987,6 +4122,12 @@ local function padMenu(now)
   if not S.comboDone and now - S.comboSince >= PAD_MENU_MS then
     S.comboDone = true
     local back = S.menuOpen and S.comboKeep
+    -- >>> dev
+    if S.shy and not S.menuOpen then
+      vh.log(TAG .. " dev: the menu's combo was held while a game menu's button or arrow was down" ..
+        (S.holdWhy and " (" .. S.holdWhy .. ", the game's)" or "") .. ": the mod's menu isn't opened over it")
+    end
+    -- <<< dev
     toggleMenu()
     if back then
       local moved = false
@@ -4262,7 +4403,7 @@ vh.on_frame(function()
   -- <<< dev
   -- out of a car (or out of manual) the gearbox doesn't tell the plugin anything: the menu's buttons, then none
   if ok and not S.sentThisFrame and not S.paused then
-    local hide = S.menuOpen and MENU_HIDE or 0
+    local hide = (S.menuOpen and MENU_HIDE or 0) | (S.arrowHide or 0)
     if hide ~= 0 or S.sentHide ~= 0 then ok, err = pcall(sendState, now, 0, hide) end
   end
   if not ok then

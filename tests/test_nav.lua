@@ -83,8 +83,8 @@ test("the arrow first, then L1: no spawn point, the arrows and L1 stay the game'
   end
   ok(not fake.noted("Spawn point set"), "no spawn point after a second and a half")
   eq(#fake.blocked, blocked, "the pad never blocked")
-  ok(not w.label("CLUTCH"), "no CLUTCH on the panel")
-  ok(w.st.speed >= speed - 0.5, "the car kept its drive: " .. w.kmh())
+  eq(#fake.draws, 0, "nothing of the mod's on screen under the game's menu (HAND.holdTick)")
+  ok(w.st.speed >= speed - 0.5, "the car kept its drive (no clutch): " .. w.kmh())
   fake.pad_state.rb = true
   w.step(30, 1)
   eq(w.st.hide & (UPDOWN | L1 | R1 | R3), 0, "R1 with them: still all the game's")
@@ -93,6 +93,7 @@ test("the arrow first, then L1: no spawn point, the arrows and L1 stay the game'
   fake.pad_state.rb, fake.pad_state.down = false, false
   w.step(3, 0)
   eq(w.st.hide & L1, L1, "the arrow let go: L1 is kept again")
+  w.step(32, 0)  -- (the panel is back half a second after the arrow)
   ok(w.label("CLUTCH"), "and is the clutch")
   w.step(80, 0)
   ok(not fake.noted("Spawn point set"), "still no spawn point")
@@ -131,10 +132,11 @@ test("shift buttons set on R1 and L1 don't shift while the arrow is held, and do
   w.step(5, 1)
   fake.pad_state.rb = false
   w.step(5, 1)
-  eq(w.gear(), g, "R1 shifted nothing")
   fake.pad_state.down = false
   w.step(3, 1)
   eq(w.st.hide & (L1 | R1), L1 | R1, "let go: kept from the game again")
+  w.step(12, 1)  -- (the panel, which shows the gear, is back as long after the arrow as it was held)
+  eq(w.gear(), g, "R1 shifted nothing while the arrow was held")
   fake.pad_state.rb = true
   w.step(5, 1)
   fake.pad_state.rb = false
@@ -206,14 +208,17 @@ test("the clutch held first stays the clutch through an arrow (no clutch let out
     fake.pad_state[arrow] = true
     for i = 1, 20 do
       w.step(1, 0)
-      if w.st.hide & L1 == 0 or not w.label("CLUTCH") then error(arrow .. ", frame " .. i .. ": the clutch let out") end
+      -- (the panel and its CLUTCH are off the screen while the arrow is the game's: HAND.holdTick)
+      if w.st.hide & L1 == 0 then error(arrow .. ", frame " .. i .. ": the clutch let out") end
     end
     fake.pad_state.rs = true
     w.step(5, 0)
     ok(math.abs(off()) < 3, arrow .. ": R3 looks nowhere: " .. off())
     fake.pad_state.rs = false
     fake.pad_state[arrow] = false
-    w.step(5, 0)
+    w.step(1, 0)
+    eq(w.st.hide & L1, L1, arrow .. " let go: L1 still kept from the game")
+    w.step(30, 0)  -- (the panel is back as long after the arrow as it was held)
     ok(w.label("CLUTCH"), arrow .. " let go: still the clutch")
   end
   letGo()

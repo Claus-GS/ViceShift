@@ -163,6 +163,9 @@ Vice Shift: ViceShift.asi 1.6.0 is there, the shift buttons are kept from the ga
 While the D-pad's down, left or right arrow is held (the game's Quick Navigation and its other held menus) the
 right stick, L1, R1 and R3 are the game's: no look, no clutch, no spawn point, and they aren't kept from the game.
 L1 held before the arrow stays the mod's: the clutch, and with the down arrow the spawn point.
+Nothing of the mod's is on screen under those menus: the gear panel, the key's dial and the drift score go the
+moment the arrow is pressed and are back a moment after it is let go, and the mod's menu doesn't open over them.
+For the mod's menu press R1 first or together with the arrow: the game doesn't get that arrow then.
 
 A look swings the view round the car and changes no camera. Backing up from a stop with the brake held, the view turns to where you're going by itself and turns back when you drive off (*Reverse view* on the drift camera's page turns that off; R3 then looks back). Holding L1 for the game's wheel stands the drift camera aside (unless L1 is your clutch). All of these can be changed in `config.lua`. The headlights stay on your runner's own key (H under VODKA).
 

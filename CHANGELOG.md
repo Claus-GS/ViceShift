@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **Nothing of the mod's over the game's held menus.** Holding the D-pad's down, right or left arrow opens a menu of
+  the game's (down is its Quick Navigation). From the moment one of them goes down the gear panel, the key's dial
+  and the drift score's box leave the screen and the mod's menu can't be opened. They are back once the arrow is
+  let go, after as long again as it was held, half a second at most, while the game's menu closes; a quick tap
+  blinks the panel. With the phone up the arrows are the phone's and nothing is hidden.
+- **Opening the mod's menu from the pad doesn't bring up the game's held menu.** With R1 held the D-pad's right
+  arrow is the mod's: `ViceShift.asi` keeps it from the game until it is let go, so the game's own menu doesn't
+  come up under the mod's as it opens, nor after it is closed with the arrow still down. Press R1 first or both
+  together. The arrow held on its own for over a third of a second is the game's: R1 added then opens nothing over
+  the game's menu.
+
 ## 1.6.0 (2026-12-23)
 
 **The drift camera is reworked.** It is one camera now, worked out and placed anew on every frame the game draws:
