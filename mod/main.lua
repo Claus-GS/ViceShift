@@ -272,8 +272,9 @@ local NOT_DRIVEN = set({
   "dinghy", "lurepredator", "skivvy", "tao", "blade500", "clarion", "nepa", "rhode", "speeder700gt", "squalo", "azure",
   "seashark", "sedna", "airgator", "seacab", "flatdeck", "pontoon", "calder", "dibnah", "seaenchantress", "shasa",
   "torlan", "yakuruna",
-  "216cstreamer", "buzzard", "dodo", "duster", "duster2", "dzy", "dzy200", "dzy80", "jet", "jet2", "mallard",
-  "mammatus", "maverick", "nimbus", "seasparrow", "shamal", "supervolito", "swift", "volatus",
+  "216cstreamer", "buzzard", "cargobob", "crake", "dodo", "duster", "duster2", "dzy", "dzy200", "dzy80", "jet",
+  "jet2", "lazer", "mallard", "mammatus", "maverick", "nimbus", "polmav", "seasparrow", "shamal", "supervolito",
+  "swift", "valkyrie", "volatus",
   "airmule", "freight", "freightcar", "freightgrain", "metromule", "metrotrain2", "tankercar", "train", "traincar2",
 })
 local ELECTRIC = set({"raiden", "schutzen"})      -- one gear, like Forza's EVs: left automatic
