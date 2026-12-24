@@ -387,8 +387,7 @@ test("pad_view in config.lua: none, other buttons, and what it can't be", functi
   run(w, 2)
   eq(asked(), 1, "ls+rs: switched")
   fake.pad_state.ls, fake.pad_state.rs = false, false
-  run(w, 3)
-  eq(w.st.hide & RS, 0, "let go: the game's")
+  eq(w.st.hide & RS, RS, "held: kept from it")
   tap(w)
   eq(switches(w), 1, "R1 and up are nothing then")
   -- three buttons: the first two held, the last pressed
@@ -517,37 +516,41 @@ local function behind(w) return math.abs(math.abs(w.st.chase.look) - math.pi) < 
 
 test("as the mod comes: R1 held, then R3: the in-car view comes on, and goes off at the next press; the game " ..
   "never gets that R3", function()
-  local w = stock()
-  eq(asked(), nil, "off as the mod comes")
-  eq(w.st.hide & RS, 0, "R3 is the game's")
-  fake.pad_state.rb = true
-  run(w, 1)
-  eq(w.st.hide & RS, RS, "from the frame R1 is held R3 is kept from the game")
-  eq(switches(w), 0, "R1 alone switches nothing")
-  run(w, 5)
-  fake.pad_state.rs = true
-  run(w, 1)
-  eq(asked(), 1, "the press: the plugin is asked for the in-car view in the same frame")
-  eq(kept(w), "true", "kept as the menu's row keeps it")
-  ok(w.logged("the in-car view was switched on with its button"), "and the log says so")
-  for i = 1, 90 do
+  for _, cam in ipairs({true, false}) do
+    -- (with the drift camera showing R3 is kept from the game all along: its look behind, HAND.lookTick)
+    local w = stock({drift_cam = cam})
+    eq(asked(), nil, "off as the mod comes")
+    eq(w.st.hide & RS, cam and RS or 0, "R3 is the drift camera's look; with none it is the game's")
+    fake.pad_state.rb = true
     run(w, 1)
-    if w.st.hide & RS == 0 then error("frame " .. i .. ": the game got R3 held down") end
-  end
-  eq(switches(w), 1, "held for a second and a half: one switch")
-  fake.pad_state.rb = false
-  for i = 1, 20 do
+    eq(w.st.hide & RS, RS, "from the frame R1 is held R3 is kept from the game")
+    eq(switches(w), 0, "R1 alone switches nothing")
+    run(w, 5)
+    fake.pad_state.rs = true
     run(w, 1)
-    if w.st.hide & RS == 0 then error("R1 let go first, frame " .. i .. ": the game got R3 held down") end
+    eq(asked(), 1, "the press: the plugin is asked for the in-car view in the same frame")
+    eq(kept(w), "true", "kept as the menu's row keeps it")
+    ok(w.logged("the in-car view was switched on with its button"), "and the log says so")
+    fake.event("viceshift:view", '{"ok":true,"first":true}')  -- (first person: the drift camera is out of the way)
+    for i = 1, 90 do
+      run(w, 1)
+      if w.st.hide & RS == 0 then error("frame " .. i .. ": the game got R3 held down") end
+    end
+    eq(switches(w), 1, "held for a second and a half: one switch")
+    fake.pad_state.rb = false
+    for i = 1, 20 do
+      run(w, 1)
+      if w.st.hide & RS == 0 then error("R1 let go first, frame " .. i .. ": the game got R3 held down") end
+    end
+    fake.pad_state.rs = false
+    run(w, 2)
+    eq(w.st.hide & RS, 0, "R3 let go: the game's again")
+    tap(w, "rb", "rs")
+    eq(asked(), 0, "pressed again: the view is given back")
+    eq(kept(w), "false", "kept")
+    eq(switches(w), 2, "two switches in all")
+    eq(w.count("reached the game before the rest was held"), 0, "the game had none of the presses")
   end
-  fake.pad_state.rs = false
-  run(w, 2)
-  eq(w.st.hide & RS, 0, "R3 let go: the game's again")
-  tap(w, "rb", "rs")
-  eq(asked(), 0, "pressed again: the view is given back")
-  eq(kept(w), "false", "kept")
-  eq(switches(w), 2, "two switches in all")
-  eq(w.count("reached the game before the rest was held"), 0, "the game had none of the presses")
 end)
 
 -- His word (Dec 24, 1:03 PM): "r1 and arrow up held open the vicerally mod we made". His other mods have R1 with
@@ -617,26 +620,30 @@ test("R3 with R1 held is the view's button and no look behind; R3 alone looks be
 end)
 
 test("R3 a moment before R1 switches the view all the same; R3 held long before R1 stays the look behind", function()
-  local w = stock()
-  fake.pad_state.rs = true
-  run(w, 3)
-  ok(behind(w), "R3 first: the game and the drift camera have it: a look behind")
-  fake.pad_state.rb = true
-  run(w, 2)
-  eq(asked(), 1, "R1 within a moment: the view switches")
-  eq(w.count("reached the game before the rest was held"), 1, "the developer's log says the game had the press")
-  eq(w.st.hide & RS, RS, "and from here R3 is kept from the game until it is let go")
-  fake.pad_state.rb, fake.pad_state.rs = false, false
-  run(w, 3)
+  for _, cam in ipairs({true, false}) do
+    local w = stock({drift_cam = cam})
+    fake.pad_state.rs = true
+    run(w, 3)
+    if cam then ok(behind(w), "R3 first: the drift camera has it, a look behind, and the game doesn't") end
+    eq(w.st.hide & RS, cam and RS or 0, "with no drift camera the press is the game's")
+    fake.pad_state.rb = true
+    run(w, 2)
+    eq(asked(), 1, "R1 within a moment: the view switches")
+    eq(w.count("reached the game before the rest was held"), cam and 0 or 1,
+      "the developer's log says when the game had the press")
+    eq(w.st.hide & RS, RS, "and from here R3 is kept from the game until it is let go")
+    fake.pad_state.rb, fake.pad_state.rs = false, false
+    run(w, 3)
+  end
   -- long before
-  w = stock()
+  local w = stock()
   fake.pad_state.rs = true
   run(w, 30)
   fake.pad_state.rb = true
   for i = 1, 30 do
     run(w, 1)
     if not behind(w) then error("frame " .. i .. ": the look behind ended when R1 came") end
-    if w.st.hide & RS ~= 0 then error("frame " .. i .. ": R3 was taken from the game in the middle of its hold") end
+    if w.st.hide & RS ~= RS then error("frame " .. i .. ": the game got R3 in the middle of the look") end
   end
   eq(switches(w), 0, "nothing switched")
   fake.pad_state.rb, fake.pad_state.rs = false, false

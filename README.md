@@ -64,7 +64,8 @@ is as smooth as your frame rate.
 - Circle and Square (and L1 with the clutch on) are kept from the game while you drive in manual, so they don't flash
   the headlights or open the door. Menus, the phone and the pause menu get them back.
 - The drift camera steps aside while the phone is open. R3 looks behind, the right stick looks left or right, and
-  backing up from a stop the view turns to where the car goes: each is swung round the car, never a cut.
+  backing up from a stop the view turns to where the car goes: each is swung round the car, never a cut. (The game
+  doesn't get R3 then: its own look behind is one.)
 - An in-car view: the game's own first person with your head leaning and looking into the slide, as Assetto Corsa's
   NeckFX does, from the driver's seat, the hood or the bumper.
 - Every car feels the same: the same gears (6th to 247 km/h) whatever the car's own top speed, and the same drift
@@ -174,8 +175,8 @@ moment the arrow is pressed and are back a moment after it is let go, and the mo
 For the mod's menu press R1 first or together with the arrow: the game doesn't get that arrow then.
 The two quick buttons take R1 first. With R1 held R3 is kept from the game and looks nowhere, and its click
 switches the view; L1 is kept from it too, and a press goes from your own gears to the game's automatic or back. R3
-and L1 on their own are what they always were, and while you aim or have a weapon out L1 is the game's. R1 with a
-D-pad arrow or with L3 is left to other mods' menus.
+on its own looks behind, L1 on its own is what it always was, and while you aim or have a weapon out L1 is the
+game's. R1 with a D-pad arrow or with L3 is left to other mods' menus, and L3 with R3 to the game.
 
 Every button and key above can be changed on the menu's **Buttons** page.
 
@@ -186,7 +187,8 @@ where nothing else can be meant by it: the car standing still on its wheels, bot
 and the stick let go before the turn. Past the half the dial comes up with its dots lit, and they go out as the
 stick goes on round. Steering never does it, through the middle or round the rim, nor does a slide's end, rocking
 a car back onto its wheels, or a turn with a menu or the phone up. Let the stick go before you turn it again to
-start. Motorbikes and quads have no key: their engine is the game's, or a kickstart mod's.
+start. A car you take from its driver is running, and stays on. Motorbikes and quads have no key: their engine is
+the game's, or a kickstart mod's.
 
 A look swings the view round the car and changes no camera. Backing up from a stop with the brake held, the view turns to where you're going by itself and turns back when you drive off (*Reverse view* on the drift camera's page turns that off; R3 then looks back). Holding L1 for the game's wheel stands the drift camera aside (unless L1 is your clutch). All of these can be changed in `config.lua`. The headlights stay on your runner's own key (H under VODKA).
 

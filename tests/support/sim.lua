@@ -86,6 +86,19 @@ function H.sim(opts)
     if st.other then return st.other end
     if st.driver and fake.player_vehicle == car then return fake.player end
   end
+  -- On his way in, still on foot: st.entering, the game says which car he is getting into ("early": only asked the
+  -- one way, "door": only the other, true: both; st.enteringCar: another car than the one of the tests); st.jacking,
+  -- he is pulling somebody out; st.last, who last sat at the car's wheel. As it comes the game says none of the three.
+  N["PED::GET_VEHICLE_PED_IS_ENTERING"] = function(p, early)
+    if p == fake.player and fake.player_vehicle == nil and
+       (st.entering == true or st.entering == (early and "early" or "door")) then
+      return st.enteringCar or car
+    end
+  end
+  N["PED::IS_PED_JACKING"] = function(p) return p == fake.player and st.jacking == true end
+  N["VEHICLE::GET_LAST_PED_IN_VEHICLE_SEAT"] = function(v, seat)
+    if v == car and seat == -1 then return st.last end
+  end
   -- What the game tells of a dead engine: its health (1000 whole; opts.health: another, 0 for a game whose call
   -- tells nothing), a wreck (st.wreck), how much of the car is under water (st.wet). A dead engine doesn't run
   -- (H.dead), and st.deadStarts counts the times the game was asked to put one on.
@@ -455,6 +468,14 @@ function H.peeked()
     local e, r, k = tostring(fake.logs[i]):match("peek: ease (%a+), nose rate (%-?[%d%.]+), nose kept (%a+)")
     if e then return e == "true", tonumber(r), k == "true" end
   end
+end
+
+-- Another person of the rig, as the game hands one over (GONE: one who is no longer there). Not one of fake.entities.
+function H.person(gone)
+  local p = fake.vehicle(0xBEEF, {x = 0, y = 0, z = 0})
+  table.remove(fake.entities)
+  p.kind, p.deleted = "ped", gone
+  return p
 end
 
 -- Drives through the gears to gear G at full throttle, shifting at 97 % of each gear's top.

@@ -1185,16 +1185,17 @@ end)
 
 test("a car taken from its driver keeps its engine: no key to turn, and it drives off", function()
   local w = sim()
-  w.st.other = {}    -- a driver at the wheel
+  w.st.other = H.person()  -- a driver at the wheel
   fake.enter(w.car)  -- the player goes for the door and pulls him out
   w.step(40, 0)
   eq(engine(false), 0, "nothing is asked of the engine while the driver is pulled out")
-  w.st.other = nil   -- the player at the wheel
+  w.st.other = nil         -- the player at the wheel
   w.step(10, 0)
   ok(not shows(w, "ENGINE OFF"), "the engine runs on: no ENGINE OFF")
   ok(not w.label("L"), "and no key's dial")
   eq(engine(false), 0, "the engine was never asked off")
-  ok(w.logged("this car was taken from its driver: its engine stays on, with no key to turn"), "the log says so")
+  ok(w.logged("this car was taken from its driver (at the wheel): its engine stays on, with no key to turn"),
+    "the log says so")
   w.step(120, 1)
   ok(w.st.speed > 5, "it drives off: " .. w.kmh())
   eq(w.count("stopped after an error"), 0, "no error")
@@ -1202,7 +1203,7 @@ end)
 
 test("the same car, got out of and into again with nobody at the wheel, has its key again", function()
   local w = sim()
-  w.st.other = {}
+  w.st.other = H.person()
   fake.enter(w.car)
   w.step(20, 0)
   w.st.other = nil
@@ -1235,7 +1236,7 @@ end)
 test("a driver who left the wheel long before the player took it doesn't count: the key as ever", function()
   -- (a ride beside the driver; he gets out, and a quarter of a minute later the player takes the wheel)
   local w = sim()
-  w.st.other = {}
+  w.st.other = H.person()
   fake.enter(w.car)
   w.step(20, 0)
   w.st.other, w.st.driver = nil, false  -- nobody at the wheel, the player still in the car
@@ -1247,7 +1248,7 @@ test("a driver who left the wheel long before the player took it doesn't count: 
   eq(w.count("this car was taken from its driver"), 0, "not called taken")
   -- within ten seconds it is the same taking
   w = sim()
-  w.st.other = {}
+  w.st.other = H.person()
   fake.enter(w.car)
   w.step(20, 0)
   w.st.other, w.st.driver = nil, false
@@ -1264,7 +1265,7 @@ function()
     for k, v in pairs(c) do base[k] = v end
     local w = sim({config = H.with(base), pluginJson = c.native_gears and
       '{"version":2,"build":"1.6.0","hooked":true,"native":true}' or nil})
-    w.st.other = {}
+    w.st.other = H.person()
     fake.enter(w.car)
     w.step(20, 0)
     w.st.other = nil
@@ -1273,6 +1274,200 @@ function()
     ok(not shows(w, "ENGINE OFF"), "no ENGINE OFF")
     eq(w.count("stopped after an error"), 0, "no error")
   end
+end)
+
+-- In his game the car is the player's to use only once he sits in it (Dec 24, install 35: he took five cars and the log
+-- has none with a driver seen in it; his word: "after taking a car from its drivers ... the engine doesn't seem to"
+-- run on). So this is the taking as his game plays it: he walks up, opens the door, pulls the driver out, climbs in,
+-- all of it on foot for the mod, and sits. SAYS: which of the game's answers there are ("early": the car he goes for
+-- from his first step, "door": only at its door, "pull": that he is pulling somebody out, "last": who sat there last).
+local DRIVER = H.person()
+local function take(w, says, how)
+  how = how or {}
+  local st, is = w.st, {}
+  for _, s in ipairs(says) do is[s] = true end
+  st.driver, st.other = true, not how.empty and DRIVER or nil
+  if is.last and how.last ~= nil then
+    st.last = how.last or nil
+  elseif is.last then
+    st.last = how.empty and DRIVER or nil
+  end
+  st.entering = is.early and "early" or nil
+  w.step(60, 0)  -- walking up
+  st.entering = is.early and is.door or is.door and "door" or is.early and "early" or nil
+  st.jacking = is.pull and not how.empty
+  w.step(20, 0)  -- at the door
+  st.other = nil
+  if is.last and not how.empty then st.last = DRIVER end
+  w.step(50, 0)  -- the driver out of the seat, pulled clear
+  st.jacking = false
+  w.step(how.wait or 40, 0)  -- climbing in
+  st.entering = nil
+  fake.enter(w.car)
+  w.step(10, 0)
+end
+local function runs(w, what)
+  ok(not shows(w, "ENGINE OFF"), what .. ": the engine runs on, no ENGINE OFF")
+  ok(not w.label("L"), what .. ": and no key's dial")
+  eq(engine(false), 0, what .. ": the engine was never asked off")
+  eq(w.count("stopped after an error"), 0, what .. ": no error")
+  eq(w.count("DOES_ENTITY_EXIST failed"), 0, what .. ": the driver is one the game knows")
+end
+
+test("a car taken from its driver the way his game plays it: its engine runs on, whichever way the game tells",
+function()
+  for _, c in ipairs({
+    {{"early", "door", "pull", "last"}, "pulled out"},
+    {{"early"}, "at the wheel"}, {{"door"}, "at the wheel"}, {{"pull"}, "pulled out"},
+    {{"last"}, "last at the wheel"}, {{"door", "pull"}, "pulled out"}, {{"pull", "last"}, "pulled out"}}) do
+    fake.reset()
+    local what = table.concat(c[1], ", ")
+    local w = sim()
+    take(w, c[1])
+    runs(w, what)
+    ok(w.logged("this car was taken from its driver (" .. c[2] .. "): its engine stays on, with no key to turn"),
+      what .. ": the log says how it was known")
+    w.step(120, 1)
+    ok(w.st.speed > 5, what .. ": it drives off: " .. w.kmh())
+  end
+end)
+
+test("the driver ran off before he got there: his engine still runs, and there is no key", function()
+  for _, says in ipairs({{"early", "last"}, {"door", "last"}, {"last"}}) do
+    fake.reset()
+    local w = sim()
+    take(w, says, {empty = true})
+    runs(w, table.concat(says, ", "))
+    ok(w.logged("this car was taken from its driver (" .. (#says == 2 and "gone from" or "last at") .. " the wheel)"),
+      "the log")
+  end
+end)
+
+test("a parked car has its key: nobody at the wheel, nobody pulled out, and nobody last, or himself, or one long gone",
+function()
+  for _, last in ipairs({"nobody", "himself", "gone"}) do
+    fake.reset()
+    local w = sim()
+    take(w, {"early", "door", "last"}, {empty = true,
+      last = last == "himself" and fake.player or last == "gone" and H.person(true) or false})
+    ok(shows(w, "ENGINE OFF"), last .. " last at the wheel: the key")
+    ok(engine(false) > 0, last .. ": the engine is off until it is turned")
+    eq(w.count("this car was taken from its driver"), 0, last .. ": not called taken")
+  end
+end)
+
+test("a game that tells none of it: the key, as before, and no error", function()
+  local w = sim()
+  take(w, {})
+  ok(shows(w, "ENGINE OFF"), "the key")
+  ok(w.logged("no driver was seen; the game said which one he was getting into never; last at the wheel: nobody"),
+    "the developer's log has what the game said")
+  eq(w.count("stopped after an error"), 0, "no error")
+  for _, name in ipairs({"PED::GET_VEHICLE_PED_IS_ENTERING", "PED::IS_PED_JACKING",
+                         "VEHICLE::GET_LAST_PED_IN_VEHICLE_SEAT"}) do
+    fake.reset()
+    w = sim()
+    fake.natives[name] = function() error("no such native") end
+    take(w, {"early", "door", "pull"})
+    eq(w.count("stopped after an error"), 0, name .. " failing: no error")
+    runs(w, name .. " failing")
+  end
+end)
+
+test("the driver of a car he only walked up to is not the one's he takes", function()
+  local w = sim()
+  local other = fake.vehicle(0xB1, {x = 6, y = 0, z = 0}, 0)
+  local seat = fake.natives["VEHICLE::GET_PED_IN_VEHICLE_SEAT"]
+  fake.natives["VEHICLE::GET_PED_IN_VEHICLE_SEAT"] = function(v, i)
+    if v == other then return i == -1 and DRIVER or nil end
+    return seat(v, i)
+  end
+  w.st.entering, w.st.enteringCar = "door", other
+  w.step(60, 0)
+  w.st.enteringCar = nil
+  take(w, {"early", "door"}, {empty = true})
+  ok(shows(w, "ENGINE OFF"), "a parked car: the key")
+  eq(w.count("this car was taken from its driver"), 0, "nobody was at its wheel")
+end)
+
+test("the game takes the player himself for the last one at the wheel as he sits: the driver was seen on the way in",
+function()
+  -- (and straight from one car to another: the second one is asked after too)
+  local w = sim()
+  w.st.entering, w.st.enteringCar = "door", fake.vehicle(0xB1, {x = 6, y = 0, z = 0}, 0)
+  w.step(60, 0)
+  w.st.enteringCar, w.st.last, w.st.driver = nil, DRIVER, true  -- to the other car: its driver has just run off
+  w.step(60, 0)
+  w.st.entering, w.st.last = nil, fake.player
+  fake.enter(w.car)
+  w.step(10, 0)
+  runs(w, "the second car")
+  ok(w.logged("taken from its driver (gone from the wheel)"), "known on the way in")
+end)
+
+test("a driver pulled out of one car, and another, parked, got into: the key", function()
+  local w = sim()
+  local other = fake.vehicle(0xB1, {x = 6, y = 0, z = 0}, 0)
+  w.st.entering, w.st.enteringCar, w.st.jacking = true, other, true
+  w.step(60, 0)
+  w.st.entering, w.st.enteringCar, w.st.jacking, w.st.driver = nil, nil, false, true
+  w.step(60, 0)
+  fake.enter(w.car)
+  w.step(10, 0)
+  ok(shows(w, "ENGINE OFF"), "nobody was at this one's wheel")
+end)
+
+test("a game that calls the car his from the door on, with the driver nowhere to be seen: pulling him out is enough",
+function()
+  local w = sim()
+  w.st.driver = false  -- (nobody at the wheel, says the game)
+  fake.enter(w.car)
+  w.st.jacking = true
+  w.step(40, 0)
+  w.st.jacking, w.st.driver = false, true
+  w.step(10, 0)
+  runs(w, "his now")
+  ok(w.logged("taken from its driver (pulled out)"), "the log")
+end)
+
+test("a driver pulled out, and the car got into only long after: the key", function()
+  local w = sim()
+  take(w, {"pull"}, {wait = 700})
+  ok(shows(w, "ENGINE OFF"), "eleven seconds later: a car that stood there")
+end)
+
+test("what is asked of the game for it: ten questions a second on foot, none at the wheel, none with no ignition",
+function()
+  local NAMES = {"PED::GET_VEHICLE_PED_IS_ENTERING", "PED::IS_PED_JACKING", "VEHICLE::GET_LAST_PED_IN_VEHICLE_SEAT"}
+  local function asked(seat)
+    local n = seat and #fake.called("VEHICLE::GET_PED_IN_VEHICLE_SEAT") or 0
+    for _, name in ipairs(NAMES) do n = n + #fake.called(name) end
+    return n
+  end
+  local w = sim()
+  local function rate(what)
+    local n, t = asked(true), fake.now
+    w.step(625, 0)
+    local r = (asked(true) - n) / ((fake.now - t) / 1000)
+    ok(r > 8 and r <= 10.1, what .. ": " .. r .. " a second")
+  end
+  rate("on foot")
+  w.st.entering = "door"
+  w.step(60, 0)
+  w.st.entering = nil
+  w.step(40, 0)
+  rate("a car walked up to and given up")
+  local n
+  take(w, {"early", "door", "pull", "last"})
+  n = asked()
+  w.step(600, 1)
+  eq(asked(), n, "at the wheel: none")
+  fake.reset()
+  w = sim({config = H.with({ignition = false})})
+  n = asked()
+  w.step(300, 0)
+  take(w, {"early", "door", "pull", "last"})
+  eq(asked(), n, "with the ignition off: none, on foot or getting in")
 end)
 
 -- ---- a dead engine (the review of Dec 24: "The key can start a wreck") ---------------------------------------------

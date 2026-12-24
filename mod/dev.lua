@@ -12,8 +12,8 @@ local ROWS = {  -- {HAND key, label, min, max, step, shown in degrees}
   {"DEAD", "Dead point (deg)", 0, 20, 0.5, true},
   {"DEAD_IN", "Dead point catch-up (s)", 0.1, 2, 0.05},
   {"DEAD_STILL", "Settle before rest (s)", 0.1, 2, 0.05},
-  {"LOOK_S", "Look swing (s)", 0, 1, 0.05},
-  {"BACK_S", "Reverse view swing (s)", 0, 1.5, 0.05},
+  {"LOOK_S", "Side look swing (s)", 0, 1, 0.05},
+  {"BACK_S", "Look behind swing (s)", 0, 1.5, 0.05},
 }
 
 -- What each row is for, in a few words: shown at the page's foot for the row the cursor is on (HAND.tip).
@@ -22,8 +22,8 @@ local TIPS = {
   {"Dead point catch-up", "How long the view takes to catch up again"},
   {"Dead point", "The view rests until its aim is this far off"},
   {"Settle before rest", "How long the car must be calm before it rests"},
-  {"Look swing", "Seconds a look back or to a side takes. 0 cuts"},
-  {"Reverse view swing", "Seconds the view takes to turn when backing up"},
+  {"Side look swing", "Seconds a look to a side takes. 0 cuts"},
+  {"Look behind swing", "Seconds behind takes: R3, backing up. 0 cuts"},
   {"Game's own gearbox", "The car's real gears. Can cost frame rate"},
   {"Back to built-in", "Every value on this page back as built"},
   {"Main menu", "Back to the main page"},

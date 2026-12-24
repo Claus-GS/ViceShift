@@ -98,6 +98,16 @@ more is asked of the game's: an "at once" would cut its starter short. Then the 
 the game didn't, and held on for a second and a half more. With `starter_sound` off the engine is on at once, 0.2 s
 after the half turn, with no starter.
 
+**A car taken from its driver** (`HAND.TAKE`, `HAND.takeTick`, `HAND.taken`) runs, and gets no key. The game calls a
+car the player's only once he sits in it, with the driver long out, so the player is watched on foot, with
+`ignition` on only: ten times a second one question of three, turn about. Which car he is getting into
+(`GET_VEHICLE_PED_IS_ENTERING`, asked both ways: its flag isn't documented) and whether he is pulling somebody out
+(`IS_PED_JACKING`). Of the car he is getting into it is asked who is at the wheel, and once who was last; the last
+one is asked after once more as he sits down. Another person at the wheel, pulled out, or last there and still
+about, within ten seconds, and the car was taken: its engine is left alone. Which of these the game answers was not
+known when this was written, so any one is enough and the log names it: `this car was taken from its driver (pulled
+out): its engine stays on, with no key to turn`. Nothing of it is asked at the wheel.
+
 **Off by hand** (`ignition_off`, with `ignition`; `HAND.keyOffTick`). The stick turned a full circle, one way,
 within three seconds, switches a running engine off, where nothing else can be meant by it. The car has to stand
 (under 0.5 m/s) on all its wheels with both pedals out, with no menu, phone or held menu of the game's up, for half
@@ -361,10 +371,10 @@ looks straight to that side (until it is back under 0.35, so a stick held near t
 backing up the view turns to where the car goes. A look is no other camera: it is an angle (180 or 90 degrees) that
 the script says with every word (`look`), with how long the view may take to get there (`looks`). The plugin adds
 it to the rule's direction through a spring of its own, critically damped and solved exactly, that settles within
-that time: 0.3 s for a look by hand, 0.5 s into and out of the reverse view (`HAND.LOOK_S`, `HAND.BACK_S`, sliders
-on the Developer page; under 0.02 s it is a cut). So the camera is swung round the car, a little further on every
-drawn frame, and the rule goes on underneath: letting go, the view comes back to where the rule has got to
-meanwhile.
+that time: 0.3 s for a look to a side, 0.5 s behind and back, held by hand or backing up (`HAND.LOOK_S`,
+`HAND.BACK_S`, sliders on the Developer page; under 0.02 s it is a cut). So the camera is swung round the car, a
+little further on every drawn frame, and the rule goes on underneath: letting go, the view comes back to where the
+rule has got to meanwhile.
 
 - The angle is never wrapped: back from behind, the view returns the way it came. To the view straight across
   (behind, from none) it goes on the way it is turning, else round the side the swing leans to, so that it passes
@@ -375,6 +385,23 @@ meanwhile.
   exception: then ours begins looking that way.
 - Standing aside with a look held (the mod switched off, the script silent), the view swings back first and only
   then eases to the game's own camera.
+
+**R3 and the game** (`HAND.lookTick`, `HAND.LOOK`). The game looks behind on R3 too, and its camera cuts there at
+the press. Our view is written over that camera, so nobody saw the cut, but it was one: "the camera switch only
+happens when R3 is held down. If it's just from reverse, it doesn't seem like it's happening" (the owner, Dec 24,
+with the frame rate falling at it). Backing up, no button is pressed and the game's camera stays where it is. So for
+as long as the drift camera shows, the plugin keeps R3 from the game (its bit in the button mask, there before the
+press), and R3 held is the same move as backing up. That a cut under the view costs frames because upscaling and
+frame generation start anew at one is a guess; that the two looks differed in nothing else is not.
+
+- A press is whose it was as it began, until it is let go. One that was kept stays kept when the camera steps aside
+  (the phone opened over a look: the game's camera would cut at once); one the game has had (R3 held as the camera
+  comes on, or out of the pause menu) stays the game's.
+- It is the game's, and no look of ours, with an arrow of its hold menus down (R3 sets Quick Navigation's direction)
+  and with L3: both sticks clicked are its Focus Mode, L3 first or up to 0.25 s after R3. L3 later than that is the
+  horn, under a look that goes on.
+- Where the drift camera doesn't show (off, on foot, first person, not to be placed) the game has R3 as if the mod
+  weren't there. R3 as a shift button or the clutch is that in manual, and a look in automatic.
 
 Until this the looks were cuts, at the owner's word of Dec 21 ("no gradual transition"): a gradual look through
 blends had been slow and choppy. Swung on every drawn frame it is neither, which is what he asked for on Dec 23

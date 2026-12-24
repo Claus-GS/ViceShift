@@ -302,6 +302,8 @@ local function checkButtons(cfg)
   end
   cfg.view_combo = quick("pad_view", "the in-car view", "R1 + R3")
   cfg.toggle_combo = quick("pad_toggle", "automatic / manual", "R1 + L1", cfg.view_combo)
+  -- R3 shifts or is the clutch: then it is no look behind (HAND.lookTick)
+  cfg.rs_shifts = cfg.pad_up == "rs" or cfg.pad_down == "rs" or cfg.pad_clutch == "rs"
 end
 
 local function loadConfig()
@@ -448,6 +450,7 @@ local S = {
   flash = nil, flashUntil = 0,
   viceMenu = false, menuOpen = false, failed = false,
   plugin = nil, pluginInfo = nil, hooked = false, capRefused = false, sentCap = -1, sentHide = -1, sentAt = 0,
+  takeNext = 0,  -- (HAND.takeTick)
   backstopSaid = false, driveMs = 0, perfAt = 0,
   -- the drift camera
   cam = nil, prop = nil, propL = nil, propPending = false, propFailed = false, camYaw = nil, camFov = nil,
@@ -832,8 +835,9 @@ HAND.SIDE, HAND.SIDE_IN, HAND.SIDE_OUT = math.rad(90), 0.6, 0.35  -- the side lo
 -- script cameras was "too slow and too choppy". And the view behind when reversing was off in the build: backing
 -- out after a crash, the cut and the rocking body twitched the view. Now it only comes when the car is backed up
 -- on purpose, and it swings.)
--- LOOK_S, BACK_S: about how many seconds a look by hand and the reversing view take to swing round (0: a cut, as
--- before). The Developer page has both.
+-- LOOK_S, BACK_S: about how many seconds a look to a side and the view behind take to swing round (0: a cut, as
+-- before). The view behind has one pace, held with R3 or come by itself when backing up: till Dec 24 R3's was
+-- LOOK_S, and it was R3's he called a camera switch, not the other (HAND.LOOK). The Developer page has both.
 HAND.LOOK_S, HAND.BACK_S = 0.3, 0.5
 -- Going straight again with the camera resting a little off behind the car (the aim steady within HAND.DEAD_STRAIGHT
 -- for HAND.DEAD_STILL seconds, the car settled), the camera goes back behind it the same soft way. His words (Dec
@@ -1275,21 +1279,20 @@ local function camTick(pos, fv, dt, pad, now)
   else
     S.backSince = nil
   end
-  -- (not the menu's R3, nor with an arrow held: HAND.navTick; nor an R3 that shifts. The in-car view's isn't in PAD:
-  -- HAND.quick)
-  local auto = S.autoBack == true
-  local r3 = pad ~= nil and pad.rs == true and not S.comboSince and not S.navLook and not HAND.ours("rs")
-  local behind = r3 ~= auto
+  -- (not the menu's R3, nor with an arrow held: HAND.navTick; nor an R3 that shifts, nor one clicked together with
+  -- L3: HAND.LOOK. The in-car view's isn't in PAD: HAND.quick)
+  local r3 = pad ~= nil and pad.rs == true and not S.comboSince and not S.navLook and not HAND.LOOK.both and
+             not HAND.ours("rs")
+  local behind = r3 ~= (S.autoBack == true)
   -- Where a held look points, from where the view is: behind wins over a side. A look is no other camera and no
   -- cut: an angle added to where the one camera looks from, which the plugin swings round to on every frame drawn,
-  -- and back from to where the view has got to meanwhile. The reversing view swings at its own pace, a look by
-  -- hand at the hand's.
+  -- and back from to where the view has got to meanwhile. To behind and back from there it swings at one pace,
+  -- whatever turned it (BACK_S), to a side and back at another.
   local snap = behind and math.pi or (S.side or 0) ~= 0 and S.side * HAND.SIDE or nil
   if snap ~= S.snap or not S.lookS then
-    S.lookS = auto ~= (S.autoWas == true) and HAND.BACK_S or HAND.LOOK_S
+    S.lookS = (behind or S.snap == math.pi) and HAND.BACK_S or HAND.LOOK_S
     S.snap = snap
   end
-  S.autoWas = auto
   -- At drift speeds the aim is eased into the spring (a first-order lag of an eighth of a second), so a swing into,
   -- out of or across a slide starts and ends softly instead of jumping to its full turning speed: smoother to the
   -- eye, hardly later. Not at a crawl, where the aim is the nose itself: no lag is added there.
@@ -1467,16 +1470,14 @@ local function setUp(car, me)
   S.ready = true
   -- the key: only for a car the player was seen getting into, never the one he sits in as the mod loads (a reload
   -- on a save would turn his engine off each time) or as its gears are spread again. The gearbox takes it from here.
-  -- Nor for a car taken from its driver: another was at the wheel while the player got in (pulled out at a light,
-  -- say), within HAND.TAKEN_MS of his sitting down. Its engine runs, and it went dead under him until he turned
-  -- the key (the review of Dec 24).
-  local taken = S.taken == car and vh.ticks() - (S.takenAt or 0) <= HAND.TAKEN_MS
-  S.taken, S.takenAt = nil, nil
-  S.armKey = S.afoot == true and not S.skip and not S.bike and not taken
-  if taken and S.afoot == true and not S.skip and not S.bike and cfg.ignition then
-    HAND.keySay("this car was taken from its driver: its engine stays on, with no key to turn")
+  -- Nor for a car taken from its driver, whose engine runs (HAND.TAKE).
+  local fresh = S.afoot == true and not S.skip and not S.bike
+  local how = fresh and HAND.taken(car, me) or nil
+  S.armKey = fresh and not how
+  if how and cfg.ignition then
+    HAND.keySay("this car was taken from its driver (%s): its engine stays on, with no key to turn", how)
   end
-  S.afoot = false
+  S.afoot, S.taken = false, nil
   local t = {}
   for i, top in ipairs(S.tops) do t[i] = string.format("%d", math.floor(top * 3.6 + 0.5)) end
   vh.log(string.format("%s: %s, %s, %d gears, top speeds %s km/h", TAG, name or "unknown model",
@@ -2556,9 +2557,9 @@ function HAND.hideNow(busy)
   if S.gunOut then hide = hide & ~(1 << SDL_BUTTON.lb) end  -- (L1 puts it away: HAND.gun)
   if S.spawnArm and not busy then hide = hide | HAND.SPAWN_HIDE end
   if S.nav then hide = hide & ~HAND.NAV_FREE end  -- (Quick Navigation's buttons are the game's: HAND.navTick)
-  hide = hide | (S.arrowHide or 0)  -- (an arrow of the mod's until it is let go, the combo's before: HAND.holdTick)
   if S.menuOpen then hide = MENU_HIDE | (S.capHide or 0) end  -- (capHide: HAND.btnTick)
-  return hide
+  -- (an arrow of the mod's until it is let go, the combo's before: HAND.holdTick; the quick buttons' and the look's)
+  return hide | (S.arrowHide or 0)
 end
 
 -- ---- backing up, or only sliding backwards? ----------------------------------------------------------------------
@@ -2704,7 +2705,65 @@ function HAND.keySay(fmt, ...)
   if HAND.KEYS.said <= 40 then vh.log(TAG .. ": " .. string.format(fmt, ...)) end
 end
 HAND.KEYS = {strikes = 0, off = false, ENGINE = "VEHICLE::SET_VEHICLE_ENGINE_ON"}
-HAND.TAKEN_MS = 10000  -- from another seen at the wheel to the player sitting there: the car was taken from him
+-- A car taken from its driver has its engine running, and no key to turn (the review of Dec 24). Who sat at the wheel
+-- was looked at only once the game called the car the player's to use, and in his game that is as he sits in it: of
+-- the cars he took on Dec 24 not one was known for taken, and each went dead under him (his word, 5:17 PM: "after
+-- taking a car from its drivers ... the engine doesn't seem to" run on; his log: five cars got into, none with
+-- another seen at the wheel). So the player is watched on foot, ten times a second, one question each time: which
+-- car he is getting into (the game may say so from his first step towards it or only at its door: asked both ways),
+-- and whether he is pulling somebody out. Of the car he is getting into it is asked who sits at the wheel, and once
+-- who last did: a driver who has just run off left his engine running too. And once more who last did, as he sits
+-- down. Any one of these is enough, and the log says which it was. At the wheel nothing of this is asked, nor
+-- anywhere with the ignition off.
+HAND.TAKEN_MS = 10000  -- from the driver last seen there, or pulled out, to the player at the wheel
+HAND.TAKE = {EVERY = 100, KNOWN = 500, turn = 0}
+-- Is PED another than the player, and there still?
+function HAND.another(ped, me)
+  return ped ~= nil and ped ~= 0 and ped ~= me and try("ENTITY::DOES_ENTITY_EXIST", ped) ~= false
+end
+-- CAR (true: the game didn't say which) is being taken from its driver: BY what that is known
+function HAND.takenBy(car, by, now)
+  S.taken, S.takenAt, S.takenHow = car, now, by
+end
+function HAND.takeTick(me, now)
+  local T = HAND.TAKE
+  S.takeNext, T.turn = now + T.EVERY, T.turn % 3 + 1
+  local known = T.car ~= nil and now - T.at <= T.KNOWN
+  if T.turn == 3 then
+    if try("PED::IS_PED_JACKING", me) == true then HAND.takenBy(known and T.car or true, "pulled out", now) end
+  else
+    local car = try("PED::GET_VEHICLE_PED_IS_ENTERING", me, T.turn == 1)
+    if car ~= nil and car ~= 0 then
+      if not known or car ~= T.car then
+        T.from = now
+        if HAND.another(try("VEHICLE::GET_LAST_PED_IN_VEHICLE_SEAT", car, -1), me) then
+          HAND.takenBy(car, "gone from the wheel", now)
+        end
+      end
+      T.car, T.at, known = car, now, true
+    end
+  end
+  if known and HAND.another(try("VEHICLE::GET_PED_IN_VEHICLE_SEAT", T.car, -1), me) then
+    HAND.takenBy(T.car, "at the wheel", now)
+  end
+end
+-- He sits at the wheel of CAR: was it taken from its driver, and how is that known? (nil: it was not)
+function HAND.taken(car, me)
+  local T, now = HAND.TAKE, vh.ticks()
+  local how = (S.taken == car or S.taken == true) and now - S.takenAt <= HAND.TAKEN_MS and S.takenHow or nil
+  local last
+  if cfg.ignition and not how then
+    last = try("VEHICLE::GET_LAST_PED_IN_VEHICLE_SEAT", car, -1)
+    if HAND.another(last, me) then how = "last at the wheel" end
+  end
+  -- >>> dev
+  vh.log(string.format("%s dev: got into a car on foot: %s; the game said which one he was getting into %s; last at " ..
+    "the wheel: %s", TAG, how and "its driver was " .. how or "no driver was seen", T.car == car and T.at and
+    string.format("%.1f s before, for %.1f s", (now - T.at) / 1000, (T.at - T.from) / 1000) or "never",
+    how and "not asked" or last == nil and "nobody" or last == me and "himself" or tostring(last)))
+  -- <<< dev
+  return how
+end
 -- A dead engine isn't the key's to start (the review of Dec 24: the key started a wreck, and a car under water: the
 -- start put the game's engine on at once and held it on, whatever state it was in). The game tells an engine's
 -- health (1000 whole; at 0 and below it burns and is gone), a wreck, and how much of the car is under water. None
@@ -3761,7 +3820,11 @@ local function tick(now, dt)
     S.aside, S.stoodSince, S.fadedAt, S.inside, S.insideAt = nil, nil, nil, false, nil
     scoreReset()
   end
-  if not car then S.wantUp, S.wantDown, S.afoot = false, false, true return end
+  if not car then
+    S.wantUp, S.wantDown, S.afoot = false, false, true
+    if now >= S.takeNext and cfg.ignition then HAND.takeTick(me, now) end  -- (whose car is he getting into?)
+    return
+  end
 
   local seat = try("VEHICLE::GET_PED_IN_VEHICLE_SEAT", car, -1)
   local driving = seat == me and (S.ready or try("PED::IS_PED_SITTING_IN_ANY_VEHICLE", me) ~= false)
@@ -3771,7 +3834,11 @@ local function tick(now, dt)
     S.ready, S.wantUp, S.wantDown, S.camWait, S.spawnWait = false, false, false, nil, nil
     S.afoot = true  -- (seen out of the driver's seat: the next car he drives is one he got into)
     -- another at the wheel of the car he is getting into: a car taken from its driver (setUp: no key for it)
-    if seat ~= nil and seat ~= 0 and seat ~= me then S.taken, S.takenAt = car, now end
+    if seat ~= nil and seat ~= 0 and seat ~= me then
+      S.taken, S.takenAt, S.takenHow = car, now, "at the wheel"
+    elseif now >= S.takeNext and cfg.ignition then
+      HAND.takeTick(me, now)
+    end
     scoreReset()
     return
   end
@@ -4666,22 +4733,21 @@ end
 -- at once, and a button still held from closing that screen counts for nothing until it is let go.
 -- Escape counts too with the mod's menu shut (in the menu it goes back a page and the game doesn't get it: a press
 -- that began there is the menu's until the key is let go).
-HAND.SHY = {MS = 2000, GAP = 400, BUTTONS = {{"start", "Options"}, {"back", "Share"}}, KEY = "ESCAPE"}
+HAND.SHY = {MS = 2000, GAP = 400, KEY = "ESCAPE"}
 function HAND.shy(now)
   local Y = HAND.SHY
   local gap = S.frameAt and now - S.frameAt or 0
   S.frameAt = now
-  S.stale = gap > Y.GAP  -- (the mod wasn't run for a while: for HAND.quick too)
+  local stale = gap > Y.GAP  -- (the mod wasn't run for a while: for HAND.quick too)
+  S.stale = stale
   local down
   local pad = HAS.pad and HAND.pad() or nil
   -- >>> dev
   local was = S.holdWhy  -- (for the log below: the arrow that kept the mod off the screen as its frames stopped)
   -- <<< dev
-  local hold = HAND.holdTick(now, pad, gap > Y.GAP)  -- (the game's hold menus: the D-pad's arrows)
+  local hold = HAND.holdTick(now, pad, stale)  -- (the game's hold menus: the D-pad's arrows)
   if pad then
-    for _, b in ipairs(Y.BUTTONS) do
-      if pad[b[1]] == true then down = b[2] break end
-    end
+    if pad.start == true then down = "Options" elseif pad.back == true then down = "Share" end
   end
   if Y.KEY and HAS.key_down then
     local ok, esc = pcall(vh.key_down, Y.KEY)
@@ -4692,7 +4758,7 @@ function HAND.shy(now)
   end
   if not down and S.shyAsk then down = "a button the plugin held back" end
   S.shyAsk = nil
-  if gap > Y.GAP then
+  if stale then
     -- >>> dev
     vh.log(string.format("%s dev: the mod wasn't run for %.1f s (the pause menu, the map, or the game out of view); " ..
       "its picture was %s%s", TAG, gap / 1000, S.drewLast and "STILL UP when that came" or "off the screen by then",
@@ -4956,15 +5022,17 @@ function HAND.quick(V, combo, pad, now)
     local sent = (S.stale or (S.sentHide or 0) < 0) and 0 or S.sentHide
     V.was, V.at = true, now
     -- MINE: the plugin kept the press from the game, and goes on keeping the button until it is let go (not a
-    -- clutch pressed by itself: that one is HAND.hideNow's). ITS: pressed with the rest held, for this.
-    V.mine = sent & bit ~= 0 and (rest or not HAND.ours(name))
+    -- clutch pressed by itself: that one is HAND.hideNow's; nor an R3 for the look behind: HAND.lookTick's). ITS:
+    -- pressed with the rest held, for this.
+    V.look = name == "rs" and HAND.LOOK.kept
+    V.mine = sent & bit ~= 0 and (rest or not (V.look or HAND.ours(name)))
     V.free = HAND.quickFree(V, pad, name) and (V.mine or name ~= "lb")
     V.its = V.mine and V.free and rest
   end
   if V.free and not V.done and rest and (V.mine or now - V.at <= HAND.QUICK.GRACE) and V.can() then
     V.done = true
     -- >>> dev
-    if not V.mine then
+    if not (V.mine or V.look) then
       vh.log(string.format("%s dev: the quick button %s reached the game before the rest was held: the game had " ..
         "the press too", TAG, PAD_NAME[name] or name))
     end
@@ -4978,14 +5046,57 @@ end
 -- Once a frame, after HAND.shy (HAND.holdTick has made S.arrowHide for this frame: the buttons' bits join it).
 function HAND.quickTick(now)
   local view, gears = cfg.view_combo, cfg.toggle_combo
-  local pad = (view or gears) and HAS.pad and not S.paused and HAND.pad() or nil
+  local pad = HAS.pad and not S.paused and HAND.pad() or nil
   local V, G = HAND.QUICK[1], HAND.QUICK[2]
-  if pad and view and gears and V.was == false and G.was == false and not S.stale and
-     not (pad[view[1]] or pad[gears[1]] or pad[view.last] or pad[gears.last]) then
-    return  -- (nearly every frame: neither's first button nor its last is down, and none was before)
+  -- (nearly every frame: neither's first button nor its last is down, and none was before)
+  if not (pad and view and gears and V.was == false and G.was == false and not S.stale) or
+     pad[view[1]] or pad[gears[1]] or pad[view.last] or pad[gears.last] then
+    HAND.quick(V, view, pad, now)
+    HAND.quick(G, gears, pad, now)
   end
-  HAND.quick(V, view, pad, now)
-  HAND.quick(G, gears, pad, now)
+  HAND.lookTick(pad, now)
+end
+-- R3 while the drift camera shows: the mod's look behind, and kept from the game. His words, Dec 24, 5:17 PM: "the
+-- reverse cam is an actual camera switch and he's not following the 0 FPS rules. At least it seems like the camera
+-- switch only happens when R3 is held down. If it's just from reverse, it doesn't seem like it's happening."
+-- The game has a look behind of its own on R3, and it got the press as well as the mod did: its camera cut round at
+-- once under the view the plugin places over it. That is the one thing the two looks differed in: backing up, nothing
+-- is pressed, and the game's camera stays as it is under the view's swing. (Why a cut nobody sees costs frames is a
+-- guess: upscaling and the frames made in between start anew at a cut, wherever the view is.) So from before it is
+-- pressed, for as long as the drift camera shows, the plugin keeps R3 from the game, and R3 held is the very move
+-- that backing up is, at the same pace (HAND.BACK_S).
+-- A press is whose it was as it began, until it is let go: one the plugin kept stays kept, the camera standing aside
+-- or not (the phone opened over a look: the game's camera would cut at once), and one the game has had stays the
+-- game's (R3 held as the camera comes back).
+-- R3 is the game's as ever where it has other work: with one of its hold menus up (S.navLook: it sets Quick
+-- Navigation's direction), and with L3, both sticks clicked being its Focus Mode: L3 held first, or no later than BOTH
+-- after R3. That is no look of the mod's either. L3 later than that is the horn, under a look that goes on.
+-- PAD: this frame's (nil: a pause, or none). KEPT: the plugin keeps the press, or the next one, from the game.
+HAND.LOOK = {BIT = 1 << SDL_BUTTON.rs, BOTH = 250}
+function HAND.lookTick(pad, now)
+  local L = HAND.LOOK
+  if not (pad and pad.rs) then
+    if L.at then
+      -- >>> dev
+      if (L.said or 0) < 40 then
+        L.said = (L.said or 0) + 1
+        vh.log(string.format("%s dev: R3 held for %.1f s: %s", TAG, (now - L.at) / 1000, L.both and
+          "the game's, clicked together with L3 or over one of its menus" or L.kept and
+          "the look behind, and the game never had the press" or "the game had the press too"))
+      end
+      -- <<< dev
+      L.at, L.both = nil, nil
+    end
+    L.kept = S.one and pad and not (S.navLook or pad.ls or HAND.ONE.cant or (cfg.rs_shifts and S.on and not S.skip))
+    if L.kept then S.arrowHide = S.arrowHide | L.BIT end
+    return
+  end
+  if not L.at or S.stale then  -- pressed in this frame (or held over a pause, where it worked the game's screen)
+    L.at = now
+    if S.stale or S.navLook then L.kept = false end  -- (its own screen, or one of its menus come up just before)
+  end
+  if pad.ls and not (L.kept and now - L.at > L.BOTH) then L.kept, L.both = false, true end
+  if L.kept then S.arrowHide = S.arrowHide | L.BIT end
 end
 -- The main page's rows for the two say their quick buttons too, where there are any and the line fits the window
 function HAND.quickTip()
@@ -5053,12 +5164,15 @@ local function padMenu(now)
   end
   local combo = cfg.menu_combo
   local pad = combo and HAS.pad and not S.paused and HAND.pad() or nil
-  local all, works = pad ~= nil, false
-  if pad then
-    for _, b in ipairs(combo) do
-      all = all and pad[b] == true
-      works = works or (pad[b] == true and HAND.MENU_WORKS[b] == true)
-    end
+  -- (nearly every frame: neither of its first two is down)
+  if not pad or not (pad[combo[1]] or pad[combo[2]] or combo[3]) then
+    S.comboKeep, S.comboSince, S.comboDone = nil, nil, false
+    return
+  end
+  local all, works = true, false
+  for _, b in ipairs(combo) do
+    all = all and pad[b] == true
+    works = works or (pad[b] == true and HAND.MENU_WORKS[b] == true)
   end
   if not (works or all) then
     S.comboKeep = nil

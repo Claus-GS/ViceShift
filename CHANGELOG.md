@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **R3's look behind is no camera cut any more.** The game has a look behind of its own on R3, and it cut its camera
+  round at the press, out of sight under the drift camera's view, at a cost in frames. While the drift camera shows,
+  R3 is now kept from the game, and holding it swings the view round just as backing up does, in half a second. It
+  stays the game's everywhere else: on foot, in the in-car view, with the drift camera off or out of the way, under
+  the menus of a held D-pad arrow, and clicked together with L3. (What else the game does with R3 alone in a car
+  waits for that too.)
 - **Buttons and keys are changed in the menu.** *Buttons >* on the main page has a row for each of the pad's
   buttons: shift up, shift down, the clutch, the menu, the in-car view and automatic/manual. Press a row, then the
   new button; where it takes two, hold the first and press the second. *Keyboard >* under it does the same for the
@@ -26,8 +32,9 @@
   with `{"by": "vice-shift"}`, and `viceshift:menu` with `{"open": true or false}`. It listens to ViceRally's in the
   same way, so no gear is shifted while another mod's menu has the buttons.
 - **A car taken from its driver keeps its engine.** With *Ignition start* on, a standing car you get into has its
-  engine off and the key to turn. A car that had someone at its wheel as you got in was switched off the same way,
-  though its engine was running: it now stays on, with no key to turn. The log names it.
+  engine off and the key to turn. A car you pulled someone out of was switched off the same way, though its engine
+  was running: it now stays on, with no key to turn, and so does one whose driver has just run off. The mod watches
+  you get in for it: who sits at the wheel, whether you pull somebody out, who sat there last. The log says which.
 - **The key doesn't start a dead engine.** A destroyed engine, a wreck or a car under water has no key to turn, and
   a half turn of the stick starts nothing: the engine is the game's there. What the game says of a car's engine is
   read once, on a car that runs and drives, and believed only where it reads sound there; the log line that names

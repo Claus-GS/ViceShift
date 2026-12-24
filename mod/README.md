@@ -15,7 +15,7 @@ A sequential manual gearbox and a drift camera for GTA VI story mode. Needs Vice
 | Left stick turned half a circle | `key_ignition` | The key: starts the engine when it is off (after a stall, or in a car you just got into) |
 | Left stick turned a full circle | `key_ignition` | Switches the engine off: standing still, both pedals out, the stick let go first |
 | Right stick, pushed left or right | | Look to that side (drift camera) |
-| R3, held | | Look behind (drift camera; it turns round by itself when you back up from a stop) |
+| R3, held | | Look behind (drift camera; it turns round by itself when you back up from a stop). L3 and R3 together are the game's |
 
 - Each gear has a real rev limiter: on it the car gains no more speed, its physics otherwise untouched. It buzzes
   the pad.

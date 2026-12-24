@@ -96,7 +96,7 @@ local MEASURING = {">>> dev", "<<< dev", "HAND.lap", "LAP_MS", "kindSay", "DEV.f
   "camRecord", "camdebug", "HAND.rec", "cfg.cam_debug", "DEFAULTS.cam_debug", "GET_FINAL_RENDERED_CAM", "write_file"}
 -- the Developer page's rows, as mod/dev.lua names them
 local ROWS = {"Aim ease (1/s)", "Dead point (deg)", "Dead point catch-up (s)", "Settle before rest (s)",
-  "Look swing (s)", "Reverse view swing (s)",
+  "Side look swing (s)", "Look behind swing (s)",
   "Game's own gearbox",
   "Back to built-in", "Main menu", "Close"}
 local TITLE = "DEVELOPER: the drift camera's numbers"
@@ -273,8 +273,9 @@ test("the Developer page: a slider's step is kept and comes back with the game; 
   -- a value from outside its range (a store edited by hand) is left out
   local w3 = devWorld('{"dev":{"DEAD":5000,"EASE_AIM":"fast","LOOK_S":-2}}')
   ok(near(shown(w3, "Dead point (deg)"), was) and near(shown(w3, "Aim ease (1/s)"), aim), "as built")
-  ok(near(shown(w3, "Look swing (s)"), 0.3), "the look's swing as built, 0.3 s: " .. shown(w3, "Look swing (s)"))
-  ok(near(shown(w3, "Reverse view swing (s)"), 0.5), "the reverse view's, 0.5 s")
+  ok(near(shown(w3, "Side look swing (s)"), 0.3),
+    "a side look's swing as built, 0.3 s: " .. shown(w3, "Side look swing (s)"))
+  ok(near(shown(w3, "Look behind swing (s)"), 0.5), "the look behind's, 0.5 s")
   ok(not w3.logged("stopped after an error"), "no error")
 end)
 

@@ -148,12 +148,14 @@ function()
   fake.pad_state.rs = true  -- R3: the look behind
   drive(w, 5, PLACED)
   ok(math.abs(math.abs(last().look) - math.pi) < 1e-6, "a look behind: " .. tostring(last().look))
-  eq(last().looks, 0.3, "swung round in about 0.3 s")
+  -- (his word, Dec 24: held with R3 it was "an actual camera switch", come by itself in reverse it was none. Now it
+  -- is one move, at one pace)
+  eq(last().looks, 0.5, "swung round in about half a second, as when backing up")
   ok(math.abs(wrapDeg(math.deg(last().yaw - last().look - ahead))) < 0.5, "the yaw less the look is the swing itself")
   eq(last().anew, 1, "this side's swing isn't begun anew for a look: the plugin's rule goes on under it")
   fake.pad_state.rs = false
   drive(w, 5, PLACED)
-  eq(last().look, 0, "let go: no look") eq(last().looks, 0.3, "swung back in the same time")
+  eq(last().look, 0, "let go: no look") eq(last().looks, 0.5, "swung back in the same time")
   fake.pad_state.rx = 1
   drive(w, 3, PLACED)
   ok(math.abs(last().look + math.pi / 2) < 1e-6, "the stick to the right: a quarter turn to the right: " .. last().look)
@@ -164,6 +166,11 @@ function()
   fake.pad_state.rs = true
   drive(w, 3, PLACED)
   ok(math.abs(math.abs(last().look) - math.pi) < 1e-6, "R3 with the stick held: behind wins")
+  eq(last().looks, 0.5, "from a side to behind: behind's pace")
+  fake.pad_state.rs = false
+  drive(w, 3, PLACED)
+  ok(math.abs(last().look - math.pi / 2) < 1e-6, "R3 let go, the stick still held: the side again")
+  eq(last().looks, 0.5, "from behind to a side: behind's pace too")
   fake.pad_state.rs, fake.pad_state.rx = false, 0
   drive(w, 3, PLACED)
   eq(last().look, 0, "all let go")
@@ -210,11 +217,11 @@ function()
   fake.pad_state.rs = true
   w.step(3, 0, 1)
   eq(last().look, 0, "R3 held while backing up: the other way, ahead")
-  eq(last().looks, 0.3, "a look by hand, at the hand's pace")
+  eq(last().looks, 0.5, "at the same pace")
   fake.pad_state.rs = false
   w.step(3, 0, 1)
   ok(math.abs(math.abs(last().look) - math.pi) < 1e-6, "let go: behind again")
-  eq(last().looks, 0.3, "(still the hand's)")
+  eq(last().looks, 0.5, "and again")
   back(0, 30)
   ok(math.abs(math.abs(last().look) - math.pi) < 1e-6, "stopped: the view stays where it is")
   for _ = 1, 40 do w.st.speed = 5 w.step(1, 1) end
@@ -562,7 +569,7 @@ test("the Developer page says what the drift camera is doing, and has no switch 
   ok(w.label("Drift camera: placed on every frame"), "the page says the camera is placed")
   ok(not w.has("Classic chase cam") and not w.has("Frame-by-frame chase cam") and not w.label("One camera") and
      not w.has("Camera: classic"), "one camera: nothing to choose between")
-  ok(w.has("Look swing (s)") and w.has("Reverse view swing (s)"), "the looks' two paces have a slider each")
+  ok(w.has("Side look swing (s)") and w.has("Look behind swing (s)"), "the looks' two paces have a slider each")
   for _, gone in ipairs({"Blend length", "Blend most turn", "Full length from", "Nose lag", "No-hurry",
                          "Frames after a look's cut", "Stick look speed", "Look back when reversing"}) do
     ok(not w.has(gone), "the two-camera chase cam's row is gone: " .. gone)
@@ -575,9 +582,14 @@ test("the Developer page's numbers go to the plugin: the rule's, and the looks' 
   local a = last()
   ok(math.abs(a.dead - math.rad(10)) < 1e-9, "his dead point, 10 degrees: " .. math.deg(a.dead))
   eq(a.din, 0.55, "his catch-up") eq(a.ease, 7.5, "his aim ease") eq(a.looks, 0.6, "his look swing")
+  fake.pad_state.rx = 1
+  drive(w, 3, PLACED)
+  eq(last().looks, 0.6, "a side look at his pace")
+  fake.pad_state.rx = 0
+  drive(w, 3, PLACED)
   fake.pad_state.rs = true
   drive(w, 3, PLACED)
-  eq(last().looks, 0.6, "R3 at his pace")
+  eq(last().looks, 1, "R3 at the pace he gave the look behind")
   fake.pad_state.rs = false
   drive(w, 3, PLACED)
   fake.reset()
@@ -585,10 +597,15 @@ test("the Developer page's numbers go to the plugin: the rule's, and the looks' 
   w = start(nil, nil, '{"dev":{"LOOK_S":0,"BACK_S":1}}')
   w.step(30, 0)
   for _ = 1, 60 do w.st.speed = -4 w.step(1, 0, 1) end
-  eq(last().looks, 1, "the reversing view at its own")
+  eq(last().looks, 1, "the reversing view at the look behind's")
   fake.pad_state.rs = true
   w.step(3, 0, 1)
-  eq(last().looks, 0, "a look swing of 0: the look is a cut, as it was")
+  eq(last().looks, 1, "and so is R3 in it, ahead")
+  fake.pad_state.rs = false
+  for _ = 1, 40 do w.st.speed = 5 w.step(1, 1) end
+  fake.pad_state.rx = 1
+  w.step(3, 1)
+  eq(last().looks, 0, "a side look's swing of 0: a cut, as it was")
 end)
 test("switches of older builds in the store aren't carried over: the camera is the one camera", function()
   fake.files["dev.lua"] = assert(io.open("mod/dev.lua", "rb")):read("a")
