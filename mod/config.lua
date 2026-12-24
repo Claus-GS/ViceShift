@@ -131,8 +131,8 @@ return {
   key_menu = "F12",          -- opens the menu
   pad_menu = "rb+right",     -- on the pad: R1 and D-pad right held together for half a second open and close the
                              -- menu; other buttons with + between them (ls+rs: both sticks clicked in), or "" for none
-  pad_view = "rb+up",        -- the in-car view's quick button: hold R1, then press D-pad up, and the view goes in
-                             -- and out of first person while you drive. R1 first: the up arrow alone is the phone.
+  pad_view = "rb+rs",        -- the in-car view's quick button: hold R1, then click the right stick (R3), and the
+                             -- view goes in and out of first person while you drive. R1 first: R3 alone looks behind.
                              -- Other buttons with + between them (the last one is the one to press), or "" for none
   key_view = "",             -- a key for the same, if you want one (F9, HOME, ...)
   key_toggle = "",           -- a straight on/off key too, if you want one

@@ -155,7 +155,7 @@ Vice Shift: ViceShift.asi 1.6.0 is there, the shift buttons are kept from the ga
 | L1 (Xbox LB), held | `key_clutch` | Clutch, when it's turned on |
 | L2 + R2 held, standing in 1st | brake + throttle | Launch control: let the brake go to launch |
 | R1 + D-pad right held half a second | F12 | Menu: on/off and every setting |
-| R1 held, then D-pad up | `key_view` | In-car view on and off (first person and back), while you drive |
+| R1 held, then R3 (click the right stick) | `key_view` | In-car view on and off (first person and back), while you drive |
 | Left stick turned half a circle | `key_ignition` | The key: starts the engine when it is off |
 | Left stick turned a full circle, standing still | `key_ignition` | Switches the engine off |
 | Right stick, pushed left or right | | Look to that side (drift camera) |
@@ -169,9 +169,10 @@ L1 held before the arrow stays the mod's: the clutch, and with the down arrow th
 Nothing of the mod's is on screen under those menus: the gear panel, the key's dial and the drift score go the
 moment the arrow is pressed and are back a moment after it is let go, and the mod's menu doesn't open over them.
 For the mod's menu press R1 first or together with the arrow: the game doesn't get that arrow then.
-The in-car view's button takes R1 first: with R1 held the up arrow is kept from the game, and its press switches
-the view. The up arrow before R1 is the game's, and opens the phone. `pad_view` in `config.lua` sets other
-buttons (the last one named is the one to press), `key_view` a key.
+The in-car view's button takes R1 first: with R1 held R3 is kept from the game and looks nowhere, and its click
+switches the view. R3 on its own is the look behind as ever. R1 with a D-pad arrow or with L3 is left to other
+mods' menus. `pad_view` in `config.lua` sets other buttons (the last one named is the one to press), `key_view` a
+key.
 
 The key (*Ignition start* on the Gearing page). After a stall, and in a standing car you have just got into, the
 engine is off: the panel says so and a small dial shows the left stick. Turn the stick half a circle, either way,
@@ -188,7 +189,8 @@ A look swings the view round the car and changes no camera. Backing up from a st
 
 F12 opens it, or R1 and D-pad right held together for half a second on the pad (R1 and an arrow, like Vice Bike's menu); Up/Down and Left/Right (or the d-pad and the mouse) work it; F12, Esc or Circle closes it. While it's
 open, the d-pad and face buttons steer it and are kept from the game, so they don't open the phone or work the
-lights. What you change there is kept and survives updates. **Reset to config.lua** drops it again.
+lights. What you change there is kept and survives updates. **Reset to config.lua** drops it again, at a second
+press.
 
 It's a short main page and a page each for the gears, the brakes, the drift camera and the in-car view (a button
 opens each; **Back**, Esc or Circle goes back, with the cursor on the row that opened the page):
@@ -219,7 +221,8 @@ left-foot braking are set in `config.lua`.
 `scripts\vice-shift\config.lua` holds the starting values, with a comment on each. It also has what the menu
 doesn't: gears per model (`gears_by_model = { banshee = 7 }`, by the names ViceHook.log gives as you get in),
 models to leave automatic (`skip_models`), which pad buttons and keys to use, and `power` (more engine on top).
-Save it while the game runs and the mod reloads.
+Save it while the game runs and the mod reloads. A line you edit here wins over a value the menu kept for that
+setting before; change it in the menu afterwards and the menu's value wins again.
 
 ## How it works
 

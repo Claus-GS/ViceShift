@@ -1177,3 +1177,267 @@ test("the Gearing page's Engine off by hand switch: under Ignition start and onl
   w.step(2, 0)
   ok(shows(w, "ENGINE OFF") and not w.st.engine, "and on again: the turn switches the engine off")
 end)
+
+-- ---- a car taken from its driver (the review of Dec 24: "Pull a driver out at a light and the running car goes dead
+-- until you do the key turn") ----------------------------------------------------------------------------------------
+-- The game calls the car the player's to use from the moment he goes for its door; while he gets in, the driver is
+-- still at the wheel (the stand-in's st.other).
+
+test("a car taken from its driver keeps its engine: no key to turn, and it drives off", function()
+  local w = sim()
+  w.st.other = {}    -- a driver at the wheel
+  fake.enter(w.car)  -- the player goes for the door and pulls him out
+  w.step(40, 0)
+  eq(engine(false), 0, "nothing is asked of the engine while the driver is pulled out")
+  w.st.other = nil   -- the player at the wheel
+  w.step(10, 0)
+  ok(not shows(w, "ENGINE OFF"), "the engine runs on: no ENGINE OFF")
+  ok(not w.label("L"), "and no key's dial")
+  eq(engine(false), 0, "the engine was never asked off")
+  ok(w.logged("this car was taken from its driver: its engine stays on, with no key to turn"), "the log says so")
+  w.step(120, 1)
+  ok(w.st.speed > 5, "it drives off: " .. w.kmh())
+  eq(w.count("stopped after an error"), 0, "no error")
+end)
+
+test("the same car, got out of and into again with nobody at the wheel, has its key again", function()
+  local w = sim()
+  w.st.other = {}
+  fake.enter(w.car)
+  w.step(20, 0)
+  w.st.other = nil
+  w.step(10, 0)
+  ok(not shows(w, "ENGINE OFF"), "taken from its driver: running")
+  fake.enter(nil)
+  w.step(5, 0)
+  fake.enter(w.car)
+  w.step(10, 0)
+  ok(shows(w, "ENGINE OFF"), "out and in again by himself: the key")
+  eq(w.count("this car was taken from its driver"), 1, "said for the one time it was taken")
+end)
+
+test("a driver who left the wheel long before the player took it doesn't count: the key as ever", function()
+  -- (a ride beside the driver; he gets out, and a quarter of a minute later the player takes the wheel)
+  local w = sim()
+  w.st.other = {}
+  fake.enter(w.car)
+  w.step(20, 0)
+  w.st.other, w.st.driver = nil, false  -- nobody at the wheel, the player still in the car
+  w.step(900, 0)
+  eq(engine(false), 0, "nothing asked of the engine meanwhile")
+  w.st.driver = true
+  w.step(10, 0)
+  ok(shows(w, "ENGINE OFF"), "the key")
+  eq(w.count("this car was taken from its driver"), 0, "not called taken")
+  -- within ten seconds it is the same taking
+  w = sim()
+  w.st.other = {}
+  fake.enter(w.car)
+  w.step(20, 0)
+  w.st.other, w.st.driver = nil, false
+  w.step(300, 0)
+  w.st.driver = true
+  w.step(10, 0)
+  ok(not shows(w, "ENGINE OFF"), "five seconds from the driver's last frame at the wheel: still a car taken")
+end)
+
+test("a car taken from its driver on the game's own gearbox, and with ignition off: nothing is asked of the engine",
+function()
+  for _, c in ipairs({{native_gears = true}, {ignition = false}}) do
+    local base = {ignition = true}
+    for k, v in pairs(c) do base[k] = v end
+    local w = sim({config = H.with(base), pluginJson = c.native_gears and
+      '{"version":2,"build":"1.6.0","hooked":true,"native":true}' or nil})
+    w.st.other = {}
+    fake.enter(w.car)
+    w.step(20, 0)
+    w.st.other = nil
+    w.step(30, 0)
+    eq(engine(false), 0, "never asked off")
+    ok(not shows(w, "ENGINE OFF"), "no ENGINE OFF")
+    eq(w.count("stopped after an error"), 0, "no error")
+  end
+end)
+
+-- ---- a dead engine (the review of Dec 24: "The key can start a wreck") ---------------------------------------------
+-- What the game tells of an engine is believed once it has read as it must on a car that plainly runs: driven here
+-- first, at speed on the throttle (HAND.keyProve). Then the player stands beside it.
+local function proved(opts, reads)
+  local w = sim(opts)
+  for k, v in pairs(reads or {}) do w.st[k] = v end
+  w.st.speed = 15
+  fake.enter(w.car)
+  w.step(30, 1)
+  for _ = 1, 400 do  -- braked to a stop (the brake held on would back the car up)
+    if w.st.speed < 0.3 then break end
+    w.step(1, 0, 1)
+  end
+  w.st.speed = 0
+  w.step(5, 0)
+  ok(math.abs(w.st.speed) < 0.1, "(stopped)")
+  fake.enter(nil)
+  w.step(5, 0)
+  return w
+end
+local DEAD = {
+  {"its engine is destroyed", function(st) st.broken, st.health = true, -4000 end},
+  {"its engine is destroyed", function(st) st.broken, st.health = true, 0 end},
+  {"it is a wreck", function(st) st.broken, st.wreck = true, true end},
+  {"it is under water", function(st) st.broken, st.wet = true, 0.8 end}}
+
+test("what the game tells of an engine is read once, on a car that runs, and the log has it", function()
+  local w = sim()
+  fake.enter(w.car)
+  w.step(10, 0)
+  eq(w.count("a car that runs reads"), 0, "not while it stands with its engine off")
+  turnKey(w, math.pi * 1.02, 30)
+  w.step(200, 1)
+  ok(w.st.speed > 8, "(driven: " .. w.kmh() .. ")")
+  ok(w.logged("a car that runs reads engine health 1000, wreck false, under water 0.00: a dead engine is told " ..
+    "by its health, a wreck, water, and isn't the key's to start"), "the log")
+  w.step(400, 1)
+  eq(w.count("a car that runs reads"), 1, "once a run")
+  local n = #fake.called("VEHICLE::GET_VEHICLE_ENGINE_HEALTH")
+  w.step(400, 1)
+  eq(#fake.called("VEHICLE::GET_VEHICLE_ENGINE_HEALTH"), n, "and nothing is read while driving after that")
+end)
+
+test("a dead car got into has no key to turn, and the game is never asked to put its engine on", function()
+  for _, c in ipairs(DEAD) do
+    local w = proved()
+    c[2](w.st)
+    fake.enter(w.car)
+    w.step(10, 0)
+    ok(not shows(w, "ENGINE OFF") and not w.label("L"), c[1] .. ": no ENGINE OFF and no dial: nothing to start")
+    ok(w.logged("got into a standing car: " .. c[1] .. ": no key to turn, its engine is the game's"),
+      c[1] .. ": the log says why")
+    eq(engine(false), 0, c[1] .. ": nor is it asked off: it is the game's")
+    turnKey(w, math.pi * 1.02, 30)
+    w.step(200, 1)
+    eq(w.st.deadStarts, 0, c[1] .. ": never asked on")
+    ok(w.st.speed < 0.5, c[1] .. ": the wreck stands: " .. w.kmh())
+    eq(w.count("stopped after an error"), 0, c[1] .. ": no error")
+  end
+end)
+
+test("an engine that died while it was off: the key's turn starts nothing and gives the engine back to the game",
+function()
+  for _, c in ipairs(DEAD) do
+    local w = proved()
+    fake.enter(w.car)
+    w.step(10, 0)
+    ok(shows(w, "ENGINE OFF"), c[1] .. ": got into whole: the key")
+    c[2](w.st)
+    turnKey(w, math.pi * 1.02, 30)
+    w.step(3, 1)
+    eq(w.st.deadStarts, 0, c[1] .. ": the turn asks nothing on")
+    ok(w.logged("the key turned: " .. c[1] .. ": nothing is started, and the engine is the game's from here"),
+      c[1] .. ": the log says why")
+    local a = lastEngine()
+    ok(a[2] == false and a[3] == true and a[4] == false, c[1] .. ": left off, and the game free to start it")
+    ok(not shows(w, "ENGINE OFF") and not w.label("L"), c[1] .. ": the panel and the dial let go of it")
+    local offs = engine(false)
+    w.step(200, 1)
+    eq(w.st.deadStarts, 0, c[1] .. ": nor in the seconds after the turn")
+    eq(engine(false), offs, c[1] .. ": and it isn't held off either")
+    eq(w.count("stopped after an error"), 0, c[1] .. ": no error")
+  end
+end)
+
+test("an engine that dies on the starter isn't put on when the starter's time is up", function()
+  local w = proved({starterNever = true})  -- (a game whose own start doesn't bring the engine on by itself)
+  fake.enter(w.car)
+  w.step(10, 0)
+  turnKey(w, math.pi * 1.02, 30)
+  w.step(2, 1)
+  eq(w.st.starters, 1, "the starter turns")
+  w.st.broken, w.st.health = true, -200
+  w.step(200, 1)
+  eq(w.st.deadStarts, 0, "never put on at once after the starter's second and a half")
+  local a = lastEngine()
+  ok(a[2] == false and a[4] == false, "left off, the game free to start it")
+  -- a whole one is, as before (the test above this section: on at once a second and a half after the turn)
+  w = proved({starterNever = true})
+  fake.enter(w.car)
+  w.step(10, 0)
+  turnKey(w, math.pi * 1.02, 30)
+  w.step(200, 1)
+  ok(w.st.engine and w.st.speed > 2, "a whole engine is put on, and drives: " .. w.kmh())
+end)
+
+test("a whole car is never taken for a dead one: the key, the stall and the hand's switch as ever after the reading",
+function()
+  local w = proved()
+  w.st.health, w.st.wet = 180, 0.3  -- a battered engine, a car in a ford: neither is dead
+  fake.enter(w.car)
+  w.step(10, 0)
+  ok(shows(w, "ENGINE OFF"), "the key")
+  turnKey(w, math.pi * 1.02, 30)
+  w.step(120, 1)
+  ok(w.st.engine and w.st.speed > 2, "it starts and drives: " .. w.kmh())
+  eq(w.count("no key to turn"), 0, "never called dead")
+  eq(w.count("nothing is started"), 0, "at no turn")
+end)
+
+test("a reading that is wrong on a running car is left out for the run: the key isn't lost to it", function()
+  -- a game whose call for the engine's health tells nothing (0), one that calls every car a wreck, one that says
+  -- every car is under water: each read on a car that plainly runs
+  for _, c in ipairs({
+    {{health = 0}, "engine health 0, wreck false, under water 0.00: a dead engine is told by a wreck, water"},
+    {{wreck = true}, "engine health 1000, wreck true, under water 0.00: a dead engine is told by its health, water"},
+    {{wet = 1}, "engine health 1000, wreck false, under water 1.00: a dead engine is told by its health, a wreck"}}) do
+    local w = proved(nil, c[1])
+    ok(w.logged("a car that runs reads " .. c[2] .. ", and isn't the key's to start"), c[2])
+    fake.enter(w.car)
+    w.step(10, 0)
+    ok(shows(w, "ENGINE OFF"), "the key is there as ever")
+    turnKey(w, math.pi * 1.02, 30)
+    w.step(120, 1)
+    ok(w.st.engine and w.st.speed > 2, "and starts the car: " .. w.kmh())
+  end
+  -- all three wrong: nothing to go by
+  local w = proved(nil, {health = 0, wreck = true, wet = 1})
+  ok(w.logged("nothing tells a dead engine here: the key starts any car"), "none to go by: the log says so")
+  fake.enter(w.car)
+  w.step(10, 0)
+  ok(shows(w, "ENGINE OFF"), "the key as ever")
+end)
+
+test("before a running car has been read nothing is believed: the key is as it was", function()
+  local w = sim()
+  w.st.health = -4000  -- (what would read as destroyed)
+  fake.enter(w.car)
+  w.step(10, 0)
+  ok(shows(w, "ENGINE OFF"), "the first car of a run: the key")
+  eq(#fake.called("VEHICLE::GET_VEHICLE_ENGINE_HEALTH"), 0, "and nothing was asked of the game for it")
+  turnKey(w, math.pi * 1.02, 30)
+  w.step(120, 1)
+  ok(w.st.engine and w.st.speed > 2, "it starts: " .. w.kmh())
+end)
+
+-- ---- launch control and the starter (the review of Dec 24) ---------------------------------------------------------
+-- From the key's turn the mod's own engine counts as running, while the game's is on its starter for a second and
+-- a half more. Launch control armed and let go in that time spent its power on an engine that wasn't running.
+test("launch control waits for the starter: both pedals held from the key's turn arm nothing until its time is up",
+function()
+  local w = sim()
+  fake.enter(w.car)
+  w.step(10, 0)
+  turnKey(w, math.pi * 1.02, 30)
+  for i = 1, 85 do  -- 1.36 s
+    w.step(1, 1, 1)
+    if w.label("LAUNCH") then error("frame " .. i .. ": LAUNCH while the starter turns") end
+  end
+  ok(w.st.power <= 1.0001, "no launch power meanwhile: " .. w.st.power)
+  w.step(45, 1, 1)
+  ok(w.label("LAUNCH"), "armed once the starter's time is up and the pedals have been held their 0.4 s")
+  w.step(2, 1)
+  ok(w.st.power > 1.5, "the brake let go: the launch's power: " .. w.st.power)
+  -- Starter sound off, the engine is on at the turn: launch control at once, as before
+  w = simQuiet()
+  fake.enter(w.car)
+  w.step(10, 0)
+  turnKey(w, math.pi * 1.02, 30)
+  w.step(45, 1, 1)
+  ok(w.label("LAUNCH"), "Starter sound off: armed 0.4 s after the turn")
+end)

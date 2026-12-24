@@ -189,3 +189,138 @@ test("a spawn point in store.json with numbers missing (edited by hand) is no sp
   w.step(30, 1)
   ok(not fake.noted("stopped after an error"), "still running")
 end)
+
+-- ---- the ground at a spawn point far off (the review's point 2, Dec 24) ----
+
+-- a car in 3rd at speed, its spawn point set there; then FAR metres away (0: where it drove to), still driving
+local function setThere(opts, far)
+  local w = H.sim(opts)
+  world(w)
+  fake.enter(w.car)
+  w.step(60 * 4, 1)
+  hold(w, {lb = true, down = true}, 64, 1)
+  local at = {x = w.car.pos.x, y = w.car.pos.y, speed = w.st.speed, gear = w.gear()}
+  w.step(60, 1)
+  if far > 0 then w.car.pos.x = w.car.pos.x + far end
+  w.step(30, 1)
+  return w, at
+end
+-- L1 + up held until the car is put back (the go comes on the 32nd frame or so), the throttle held all along
+local function go(w)
+  local puts = w.st.puts
+  fake.pad_state.lb, fake.pad_state.up = true, true
+  for _ = 1, 40 do
+    w.step(1, 1)
+    if w.st.puts > puts then break end
+  end
+  fake.pad_state.lb, fake.pad_state.up = false, false
+  ok(w.st.puts > puts, "(the car was put back)")
+end
+local function atSpot(w, at)
+  return math.abs(w.car.pos.x - at.x) < 0.05 and math.abs(w.car.pos.y - at.y) < 0.05
+end
+
+test("a spawn point near by has its ground loaded: the car arrives at once with its speed, as ever, and the game " ..
+  "is asked about the ground for a quarter of a second only", function()
+  local w, at = setThere({config = CAM, ground = true}, 0)
+  eq(w.st.groundReads, 0, "driving, and setting the point: the game is asked nothing about the ground")
+  eq(w.st.groundAsked, 0, "nor for it")
+  go(w)
+  ok(math.abs(w.st.speed - at.speed) < at.speed * 0.2, "at its speed on the frame it is put down: " .. w.st.speed)
+  eq(w.st.puts, 1, "put down once")
+  eq(w.st.groundAsked, 1, "the ground there asked for once")
+  w.step(30, 1)
+  local reads = w.st.groundReads
+  ok(reads >= 2 and reads <= 20, "asked whether it is there for a quarter of a second: " .. reads .. " times")
+  w.step(60 * 3, 1)
+  eq(w.st.groundReads, reads, "and never again")
+  eq(w.st.puts, 1, "nor put anywhere")
+  ok(not fake.noted("waiting for the map"), "no wait said")
+  ok(not w.logged("the ground at the spawn point"), "nor logged")
+  ok(not w.st.fell, "(it didn't fall)")
+end)
+
+test("a spawn point across the map: the car is kept at the spot, standing, until the ground there is loaded, then " ..
+  "let go as it was there, with its speed and its gear; it never falls", function()
+  local w, at = setThere({config = CAM, ground = true, groundMs = 1500}, 2000)
+  local function roads()
+    local n = 0
+    for _, l in ipairs(fake.logs) do if l:find("put back on the road", 1, true) then n = n + 1 end end
+    return n
+  end
+  local road = roads()  -- (the test's own move across the map is taken for one)
+  go(w)
+  ok(fake.noted("waiting for the map"), "said: waiting for the map")
+  ok(w.logged("the ground at the spawn point isn't loaded yet"), "and logged")
+  for i = 1, 80 do
+    w.step(1, 1)
+    ok(atSpot(w, at), "kept at the spot on frame " .. i)
+    ok(w.st.speed < 0.5, "standing on frame " .. i .. ": " .. w.st.speed)
+  end
+  ok(w.st.groundAsked > 40, "the ground asked for all the while: " .. w.st.groundAsked)
+  w.step(20, 1)  -- (1.5 s are up)
+  ok(w.logged("the ground at the spawn point is there after 1.5 s"), "logged: there after 1.5 s")
+  ok(math.abs(w.st.speed - at.speed) < at.speed * 0.3, "let go at its speed: " .. w.st.speed .. " against " .. at.speed)
+  eq(w.gear(), at.gear, "in the gear it had")
+  local puts, reads = w.st.puts, w.st.groundReads
+  w.step(60 * 2, 1)
+  eq(w.st.puts, puts, "then left alone")
+  eq(w.st.groundReads, reads, "and the game asked nothing more")
+  ok(not w.st.fell, "it never fell")
+  ok(not w.logged("stalled in gear"), "nor stalled, standing in gear with the throttle in")
+  eq(roads(), road, "nor was it taken for the game's own respawn")
+  -- the next one from near by: at once
+  w.step(60, 1)
+  go(w)
+  ok(math.abs(w.st.speed - at.speed) < at.speed * 0.2, "from near by again at once: " .. w.st.speed)
+end)
+
+test("the wait ends by itself: a game that never says the ground is there keeps the car five seconds, lets it go " ..
+  "with its speed, and the spawn point doesn't wait again in this run", function()
+  local w, at = setThere({config = CAM, ground = "lies"}, 0)
+  go(w)
+  ok(fake.noted("waiting for the map"), "waiting")
+  w.step(60 * 4, 1)
+  ok(atSpot(w, at) and w.st.speed < 0.5, "kept there after four seconds")
+  w.step(80, 1)
+  ok(w.logged("still says the ground at the spawn point isn't loaded after 5 s"), "let go after five, logged")
+  ok(w.st.speed > at.speed * 0.5, "with its speed: " .. w.st.speed)
+  w.step(60, 1)
+  local reads, notes = w.st.groundReads, #fake.notes
+  go(w)
+  ok(math.abs(w.st.speed - at.speed) < at.speed * 0.2, "the next time at once: " .. w.st.speed)
+  w.step(60, 1)
+  eq(w.st.groundReads, reads, "the game isn't asked about the ground again")
+  eq(#fake.notes, notes, "and nothing is said")
+end)
+
+-- a game that tells nothing of the ground: no wait, the car arrives at once as ever
+local function tellsNothing(ground)
+  local w, at = setThere({config = CAM, ground = ground}, 2000)
+  go(w)
+  ok(math.abs(w.st.speed - at.speed) < at.speed * 0.2, "at its speed at once: " .. w.st.speed)
+  w.step(60 * 2, 1)
+  eq(w.st.puts, 1, "put down once")
+  eq(w.st.groundAsked, 1, "the ground asked for once all the same")
+  ok(w.st.groundReads <= 1, "asked about it once at most: " .. w.st.groundReads)
+  ok(not fake.noted("waiting for the map"), "no wait said")
+  ok(not w.logged("stopped after an error"), "the mod runs on")
+end
+test("a game where the call for the ground fails: no wait, the car arrives at once as ever",
+  function() tellsNothing("none") end)
+test("a game that says 'not loaded' where the car drives isn't believed: no wait, the car arrives at once as ever",
+  function() tellsNothing(nil) end)
+
+test("getting out of the car during the wait drops it: the car isn't put anywhere afterwards", function()
+  local w = setThere({config = CAM, ground = true, groundMs = 3000}, 2000)
+  go(w)
+  w.step(30, 1)
+  ok(fake.noted("waiting for the map"), "(waiting)")
+  fake.enter(nil)
+  w.step(10)
+  local puts = w.st.puts
+  fake.enter(w.car)
+  w.step(60 * 4, 1)
+  eq(w.st.puts, puts, "back in the car: not put anywhere")
+  ok(not w.logged("the ground at the spawn point is there"), "and no arrival")
+end)

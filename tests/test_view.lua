@@ -1,7 +1,11 @@
--- The in-car view's quick button (pad_view: R1 held, then the D-pad's up arrow pressed; key_view): HAND.viewTick.
+-- The in-car view's quick button (pad_view: R1 held, then R3 pressed, as the mod comes; key_view): HAND.viewTick.
 -- A LibertyCity comment on 1.6.0: "I don't know how to switch from 1st to 3rd person once inside the car".
--- What the game gets of the pad is the plugin's mask (w.st.hide): the up arrow is the phone's button, so the test of
--- "the game never saw it" is that the arrow's bit is in the mask from before the press until it is let go.
+-- What the game gets of the pad is the plugin's mask (w.st.hide): the game has work of its own for the button (R3
+-- looks behind, the up arrow is the phone's), so the test of "the game never saw it" is that the button's bit is in
+-- the mask from before the press until it is let go.
+-- The pair was R1 and the D-pad's up arrow at first, which is his ViceRally's menu (his word, Dec 24, 1:03 PM). Most
+-- of these tests still drive with that pair, set in config.lua (drive): an arrow is the hardest button to take, with
+-- the phone and the game's hold menus on it. The pair the mod comes with has its own tests at the end (stock).
 local H = dofile("tests/support/sim.lua")
 local PLUGIN = '{"version":2,"build":"1.6.0","hooked":true,"native":true,"inside":true,"back":true,"chase":true,' ..
   '"rule":true,"looks":true}'
@@ -13,11 +17,12 @@ local function run(w, n, throttle)
     w.step(1, throttle or 0.6)
   end
 end
--- driving for a second, the in-car view off as the mod comes
+-- driving for a second, the in-car view off as the mod comes; the button is R1 and the up arrow (config.lua)
 local function drive(changes, opts)
   fake.reset()
-  local c = {drift_cam = true}
+  local c = {drift_cam = true, pad_view = '"rb+up"'}
   for k, v in pairs(changes or {}) do c[k] = v end
+  if c.pad_view == "stock" then c.pad_view = nil end
   opts = opts or {}
   opts.config, opts.pluginJson = H.with(c), opts.pluginJson or PLUGIN
   local w = H.sim(opts)
@@ -25,6 +30,12 @@ local function drive(changes, opts)
   fake.enter(w.car)
   run(w, 60)
   return w
+end
+-- the same with the button the mod comes with: R1 and R3
+local function stock(changes, opts)
+  local c = {pad_view = "stock"}
+  for k, v in pairs(changes or {}) do c[k] = v end
+  return drive(c, opts)
 end
 -- what the plugin was last asked: 1 for the in-car view, 0 for the view given back, nil for never asked
 local function asked()
@@ -343,13 +354,15 @@ test("pad_view in config.lua: none, other buttons, and what it can't be", functi
   run(w, 5)
   eq(switches(w), 0, "and nothing switches")
   fake.pad_state.rb, fake.pad_state.up = false, false
-  -- not buttons: back to R1 + D-pad up, and the log says so
+  -- not buttons: back to R1 + R3, and the log says so
   for _, bad in ipairs({'"rb"', '"rb+nope"', '"rb+rb"', '"start+up"'}) do
     w = drive({pad_view = bad})
-    ok(w.logged("isn't two or more different pad buttons with + between them (rb+up, lb+rs, ...): back to R1 + " ..
-      "D-pad up"), bad .. ": the log")
+    ok(w.logged("isn't two or more different pad buttons with + between them (rb+rs, rb+up, ...): back to R1 + R3"),
+      bad .. ": the log")
     tap(w)
-    eq(asked(), 1, bad .. ": R1 and up switch the view")
+    eq(switches(w), 0, bad .. ": R1 and up switch nothing")
+    tap(w, "rb", "rs")
+    eq(asked(), 1, bad .. ": R1 and R3 switch the view")
   end
   -- buttons the mod has other work for: no quick button, and the log says why
   for _, c in ipairs({
@@ -488,6 +501,7 @@ test("the menu's In-car view row says its quick button; its settings row keeps i
   local w = drive({cam_inside = true})
   local t = tips(w)
   eq(t["In-car view"], "First person at the wheel. Quick: R1 + D-pad up", "the row")
+  eq(tips(stock())["In-car view"], "First person at the wheel. Quick: R1 + R3", "as the mod comes")
   eq(t["In-car view settings >"], "The view, presets, following, head and position", "the settings row")
   ok(#t["In-car view"] <= 50, "fits the window")
   eq(t["Drift camera"], "A chase camera that swings out in a slide", "another row's as before")
@@ -496,4 +510,161 @@ test("the menu's In-car view row says its quick button; its settings row keeps i
   eq(tips(drive({pad_view = '"lb+rb+left"'}))["In-car view"], "First person at the wheel, like NeckFX",
     "three buttons don't fit")
   eq(tips(drive({pad_view = '""'}))["In-car view"], "First person at the wheel, like NeckFX", "no button")
+end)
+
+-- ---- the button the mod comes with: R1 held, then R3 ---------------------------------------------------------------
+
+local function behind(w) return math.abs(math.abs(w.st.chase.look) - math.pi) < 1e-6 end
+
+test("as the mod comes: R1 held, then R3: the in-car view comes on, and goes off at the next press; the game " ..
+  "never gets that R3", function()
+  local w = stock()
+  eq(asked(), nil, "off as the mod comes")
+  eq(w.st.hide & RS, 0, "R3 is the game's")
+  fake.pad_state.rb = true
+  run(w, 1)
+  eq(w.st.hide & RS, RS, "from the frame R1 is held R3 is kept from the game")
+  eq(switches(w), 0, "R1 alone switches nothing")
+  run(w, 5)
+  fake.pad_state.rs = true
+  run(w, 1)
+  eq(asked(), 1, "the press: the plugin is asked for the in-car view in the same frame")
+  eq(kept(w), "true", "kept as the menu's row keeps it")
+  ok(w.logged("the in-car view was switched on with its button"), "and the log says so")
+  for i = 1, 90 do
+    run(w, 1)
+    if w.st.hide & RS == 0 then error("frame " .. i .. ": the game got R3 held down") end
+  end
+  eq(switches(w), 1, "held for a second and a half: one switch")
+  fake.pad_state.rb = false
+  for i = 1, 20 do
+    run(w, 1)
+    if w.st.hide & RS == 0 then error("R1 let go first, frame " .. i .. ": the game got R3 held down") end
+  end
+  fake.pad_state.rs = false
+  run(w, 2)
+  eq(w.st.hide & RS, 0, "R3 let go: the game's again")
+  tap(w, "rb", "rs")
+  eq(asked(), 0, "pressed again: the view is given back")
+  eq(kept(w), "false", "kept")
+  eq(switches(w), 2, "two switches in all")
+  eq(w.count("reached the game before the rest was held"), 0, "the game had none of the presses")
+end)
+
+-- His word (Dec 24, 1:03 PM): "r1 and arrow up held open the vicerally mod we made". His other mods have R1 with
+-- every arrow (up: ViceRally's menu, down: Vice Wheelie's, right: this mod's own, left: another menu's) and with L3
+-- (ViceRally, in a stage). None of those is the view's as the mod comes, and the mod keeps none of them from the
+-- game for it.
+test("as the mod comes R1 with the up arrow, the down arrow, the left arrow or L3 is nothing of the view's", function()
+  local BITS = {up = UP, down = 1 << 12, left = LEFT, ls = 1 << 7}
+  for _, b in ipairs({"up", "down", "left", "ls"}) do
+    local w = stock()
+    fake.pad_state.rb = true
+    run(w, 3)
+    eq(w.st.hide & BITS[b], 0, b .. ": not kept from the game with R1 held")
+    fake.pad_state[b] = true
+    for i = 1, 45 do  -- (held as ViceRally's menu is: half a second and more)
+      run(w, 1)
+      if w.st.hide & BITS[b] ~= 0 then error(b .. ", frame " .. i .. ": kept from the game") end
+    end
+    fake.pad_state.rb, fake.pad_state[b] = false, false
+    run(w, 40)
+    eq(switches(w), 0, b .. ": no view switched")
+    eq(asked(), nil, b .. ": the plugin was never asked for the in-car view")
+  end
+end)
+
+test("R3 with R1 held is the view's button and no look behind; R3 alone looks behind as ever", function()
+  local w = stock()
+  eq(w.st.camOn, true, "the drift camera shows")
+  eq(w.st.chase.look, 0, "no look")
+  fake.pad_state.rs = true
+  run(w, 3)
+  ok(behind(w), "R3 alone: the look behind: " .. w.st.chase.look)
+  eq(switches(w), 0, "and no view is switched")
+  fake.pad_state.rs = false
+  run(w, 3)
+  eq(w.st.chase.look, 0, "let go: no look")
+  -- into the in-car view and out again with R3 held on: the drift camera comes back looking ahead
+  fake.pad_state.rb = true
+  run(w, 3)
+  fake.pad_state.rs = true
+  run(w, 1)
+  eq(asked(), 1, "R1, then R3: the in-car view")
+  eq(w.st.chase.look, 0, "no look behind was said on the way in")
+  fake.pad_state.rs = false
+  run(w, 30)
+  fake.pad_state.rs = true
+  run(w, 1)
+  eq(asked(), 0, "pressed again: the view is given back")
+  for i = 1, 60 do
+    run(w, 1)
+    if w.st.chase.look ~= 0 then error("frame " .. i .. ": a look behind with R1 and R3 held: " .. w.st.chase.look) end
+  end
+  eq(w.st.camOn, true, "the drift camera shows again")
+  fake.pad_state.rb = false
+  for i = 1, 30 do
+    run(w, 1)
+    if w.st.chase.look ~= 0 then error("R1 let go, frame " .. i .. ": a look behind from the view's R3") end
+  end
+  fake.pad_state.rs = false
+  run(w, 3)
+  fake.pad_state.rs = true
+  run(w, 3)
+  ok(behind(w), "R3 pressed anew, on its own: the look behind")
+  fake.pad_state.rs = false
+  run(w, 3)
+  eq(switches(w), 2, "two switches in all")
+end)
+
+test("R3 a moment before R1 switches the view all the same; R3 held long before R1 stays the look behind", function()
+  local w = stock()
+  fake.pad_state.rs = true
+  run(w, 3)
+  ok(behind(w), "R3 first: the game and the drift camera have it: a look behind")
+  fake.pad_state.rb = true
+  run(w, 2)
+  eq(asked(), 1, "R1 within a moment: the view switches")
+  eq(w.count("reached the game before the rest was held"), 1, "the developer's log says the game had the press")
+  eq(w.st.hide & RS, RS, "and from here R3 is kept from the game until it is let go")
+  fake.pad_state.rb, fake.pad_state.rs = false, false
+  run(w, 3)
+  -- long before
+  w = stock()
+  fake.pad_state.rs = true
+  run(w, 30)
+  fake.pad_state.rb = true
+  for i = 1, 30 do
+    run(w, 1)
+    if not behind(w) then error("frame " .. i .. ": the look behind ended when R1 came") end
+    if w.st.hide & RS ~= 0 then error("frame " .. i .. ": R3 was taken from the game in the middle of its hold") end
+  end
+  eq(switches(w), 0, "nothing switched")
+  fake.pad_state.rb, fake.pad_state.rs = false, false
+  run(w, 3)
+  eq(w.st.chase.look, 0, "let go: no look")
+end)
+
+-- His word (Dec 22, 1:43 AM), of the game's Quick Navigation: "you should be able to use R1 and L1 without
+-- interacting in the mod menu and then R3 to set direction".
+test("under the game's Quick Navigation (the down arrow held) R1 and R3 are the game's: nothing switches, R3 isn't " ..
+  "kept", function()
+  local w = stock()
+  fake.pad_state.down = true
+  run(w, 3)
+  fake.pad_state.rb = true
+  for i = 1, 10 do
+    run(w, 1)
+    if w.st.hide & RS ~= 0 then error("frame " .. i .. ": R3 kept from the game under its menu") end
+  end
+  fake.pad_state.rs = true
+  for i = 1, 10 do
+    run(w, 1)
+    if w.st.hide & RS ~= 0 then error("R3 down, frame " .. i .. ": kept from the game under its menu") end
+  end
+  eq(switches(w), 0, "nothing switched")
+  fake.pad_state.rs, fake.pad_state.rb, fake.pad_state.down = false, false, false
+  run(w, 60)
+  tap(w, "rb", "rs")
+  eq(asked(), 1, "with the game's menu gone the button works again")
 end)

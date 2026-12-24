@@ -430,12 +430,14 @@ Bends differ by up to 6 degrees as they begin (the racing line sees them coming)
 **When it can't.** The plugin says why, the drift camera carries on as if the switch were off, and the player is told
 once. The same after four seconds in which the game stayed in third person.
 
-**Its quick button** (`pad_view`, `key_view`; `HAND.viewTick`). R1 held, then the D-pad's up arrow pressed, switches
-`cam_inside`, the setting the menu's *In-car view* row switches, and keeps it the same way. At the press, with no
-hold. The up arrow is the phone's button and the phone comes at the press, so from the frame R1 is held the plugin
-keeps the arrow from the game (the button mask, as for the spawn point's arrows and the menu combo's): pressed then,
-the game never sees it. Both in one frame, or the arrow up to 0.2 s before R1, switch the view too, but the game has
-had the press by then. An arrow the plugin kept from the game at its press stays kept until it is let go. The button
+**Its quick button** (`pad_view`, `key_view`; `HAND.viewTick`). R1 held, then R3 pressed (the right stick's click),
+switches `cam_inside`, the setting the menu's *In-car view* row switches, and keeps it the same way. At the press,
+with no hold. R3 is the game's look behind and the drift camera's, at the press, so from the frame R1 is held the
+plugin keeps R3 from the game (the button mask, as for the spawn point's arrows and the menu combo's) and the drift
+camera takes no look from it (`HAND.VIEW.has`): pressed then, neither sees it. Both in one frame, or R3 up to 0.2 s
+before R1, switch the view too, but the game has had the press by then. A button the plugin kept from the game at
+its press stays kept until it is let go. The pair was R1 and the D-pad's up arrow for a morning; R1 with an arrow or
+with L3 opens other mods' menus (ViceRally, Vice Wheelie), so the view's pair is one none of them has. The button
 works only at the wheel of a car the view can show in, with the mod's menu shut, and not over the pause menu, the
 map, a held menu of the game's, the phone, a shop, another mod's menu, or with L1 held for the spawn point. `pad_view`
 can name other buttons; its last one can't be a shift or clutch button or one of the menu combo's.

@@ -259,24 +259,29 @@ test("Each car's own gear count is a switch on the main page, under Manual gears
   ok(w.count("banshee, car, 6 gears") > sixes, "and the menu's six gears")
 end)
 
-test("Reset to config.lua drops the menu's values", function()
+test("Reset to config.lua asks for a second press, then drops the menu's values", function()
   local w = H.sim({store = '{"menu":{"gears":8,"drift_cam":true}}'})
   fake.enter(w.car)
   w.step(10, 1)
   ok(w.logged("8 gears"), "menu's value on")
   open(w)
-  local b = w.label("Reset to config.lua")
-  ok(b, "the button")
-  fake.mouse_state = {x = b.x + 0.01, y = b.y + 0.005, left = false, inside = true}
-  w.step(1, 1)
-  fake.mouse_state.left = true
-  w.step(1, 1)
-  fake.mouse_state.left = false
-  w.step(3, 1)
+  -- one press loses nothing: the button asks
+  ok(w.click("Reset to config.lua"), "the button, pressed once")
+  ok(w.label("Sure? Reset everything") and not w.label("Reset to config.lua"), "it asks")
+  ok(not fake.noted("back to config.lua's values"), "nothing reset")
+  ok(w.store():find('"gears":8', 1, true), "the menu's values still kept: " .. w.store())
+  -- left alone, it stops asking
+  w.step(60 * 4, 1)
+  ok(w.label("Reset to config.lua") and not w.label("Sure? Reset everything"), "four seconds on: not asked any more")
+  ok(w.store():find('"gears":8', 1, true) and w.camOn(), "and nothing was reset")
+  -- two presses
+  ok(w.click("Reset to config.lua"), "pressed")
+  ok(w.click("Sure? Reset everything"), "and again")
   ok(fake.noted("back to config.lua's values"), "said")
-  eq(w.store():find('"gears":8', 1, true), nil, "menu values gone: " .. w.store())
+  eq(w.store():find('"menu"', 1, true), nil, "menu values gone: " .. w.store())
   ok(w.logged("banshee, car, 6 gears"), "six again")
   ok(not w.camOn(), "drift camera off again")
+  ok(w.label("Reset to config.lua"), "the button as it was")
 end)
 
 test("the menu's keys don't shift, and the pad's Circle backs out of it", function()

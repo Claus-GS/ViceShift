@@ -9,7 +9,7 @@ A sequential manual gearbox and a drift camera for GTA VI story mode. Needs Vice
 | Square (Xbox X) | Page Down | Shift down |
 | L1 (Xbox LB), held | `key_clutch` | Clutch, when it's turned on in the menu |
 | R1 + D-pad right held half a second | F12 | Menu: on/off and every setting |
-| R1 held, then D-pad up | `key_view` | In-car view on and off, while you drive (R1 first: the arrow alone is the phone) |
+| R1 held, then R3 (click the right stick) | `key_view` | In-car view on and off, while you drive (R1 first: R3 alone looks behind) |
 | Left stick turned half a circle | `key_ignition` | The key: starts the engine when it is off (after a stall, or in a car you just got into) |
 | Left stick turned a full circle | `key_ignition` | Switches the engine off: standing still, both pedals out, the stick let go first |
 | Right stick, pushed left or right | | Look to that side (drift camera) |
@@ -47,6 +47,7 @@ A sequential manual gearbox and a drift camera for GTA VI story mode. Needs Vice
 
 The menu's changes are kept, also through updates. `config.lua` has the starting values and what the menu doesn't:
 gears per model, models to leave automatic, other buttons and keys. Save it while the game runs and the mod reloads.
+A line you edit there wins over a value the menu kept for that setting before.
 
 **Developer page.** *Developer >* in the menu opens the drift camera's inner numbers as sliders, to try while you
 drive. What you set is kept; *Back to built-in* puts the mod's own numbers back. The page is `dev.lua` beside

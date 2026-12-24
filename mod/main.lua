@@ -88,7 +88,7 @@ local DEFAULTS = {
   key_down = "PAGEDOWN",
   key_menu = "F12",          -- opens and closes the menu
   pad_menu = "rb+right",     -- config only: these pad buttons held together for half a second do too; "" for none
-  pad_view = "rb+up",        -- config only: the in-car view's quick button: with the first button held, a press of
+  pad_view = "rb+rs",        -- config only: the in-car view's quick button: with the first button held, a press of
                              -- the last one switches the view on and off while driving; "" for none
   key_view = "",             -- config only: a key that switches the in-car view the same way; "" for none
   key_toggle = "",           -- a straight on/off key too, if wanted
@@ -214,22 +214,65 @@ end
 local function loadConfig()
   local cfg = {}
   for k, v in pairs(DEFAULTS) do cfg[k] = v end
+  -- what the file itself says of each setting, as a text ("-" below: no line for it): cfg.file_lines
+  local lines = {}
+  local function lineText(v)
+    local ty = type(v)
+    if ty == "number" then return "n:" .. string.format("%.14g", v) end
+    if ty == "boolean" or ty == "string" then return ty:sub(1, 1) .. ":" .. tostring(v) end
+    return "?:" .. ty
+  end
   local text = vh.read_file("config.lua")
   if text then
     local chunk, err = load(text, "=config.lua", "t", {math = math})
     local ok, t = false, err
     if chunk then ok, t = pcall(chunk) end
     if ok and type(t) == "table" then
-      for k, v in pairs(t) do accept(cfg, k, v, "config.lua") end
+      for k, v in pairs(t) do
+        accept(cfg, k, v, "config.lua")
+        lines[k] = lineText(v)
+      end
     else
       vh.notify(TAG .. ": config.lua has a mistake, using the defaults")
       vh.log(TAG .. ": config.lua: " .. tostring(t))
     end
   end
+  -- The menu's values, over the file's. A line of config.lua edited after the menu kept a value for that setting wins
+  -- over it (the review's point 4, Dec 24: before, the menu's older value won for ever, and silently). Beside its
+  -- values the menu keeps what the file said of each when it was changed (_file, written by keep()); a line that
+  -- says something else now was edited since: the menu's value for it is let go, and the log says so.
+  -- Nothing is taken for an edit on the first run of a build (_version): an update's zip brings its own config.lua,
+  -- and a store kept by an older build has no _file. What the file says then is what an edit is told against.
   local menu = vh.store.get("menu", {})
   if type(menu) == "table" then
-    for k, v in pairs(menu) do if MENU_KEYS[k] then accept(cfg, k, v, "menu") end end
+    local fresh = type(menu._file) ~= "table" or menu._version ~= VERSION
+    local was, wrote, won = fresh and {} or menu._file, false, {}
+    for k, v in pairs(menu) do
+      if MENU_KEYS[k] then
+        local line = lines[k] or "-"
+        if was[k] == nil then
+          was[k], wrote = line, true
+        elseif was[k] ~= line then
+          vh.log(string.format("%s: config.lua's %s was changed since the menu set it (it says %s now, %s then): " ..
+            "the file's value is used, and the menu's (%s) is let go", TAG, k, line:sub(3) == "" and "nothing" or
+            line:sub(3), was[k]:sub(3) == "" and "nothing" or was[k]:sub(3), tostring(v)))
+          menu[k], was[k], wrote, v = nil, nil, true, nil
+          won[#won + 1] = k
+        end
+        if v ~= nil then accept(cfg, k, v, "menu") end
+      end
+    end
+    if wrote then
+      menu._file, menu._version = was, VERSION
+      vh.store.set("menu", menu)
+    end
+    if #won > 0 then
+      table.sort(won)
+      vh.notify(TAG .. ": config.lua's new " .. table.concat(won, ", ", 1, math.min(#won, 3)) ..
+        (#won > 3 and " and " .. (#won - 3) .. " more" or "") .. (#won > 1 and " are used" or " is used"))
+    end
   end
+  cfg.file_lines = lines
   cfg.gears, cfg.bike_gears = math.floor(cfg.gears), math.floor(cfg.bike_gears)
   for _, k in ipairs({"pad_up", "pad_down", "pad_clutch"}) do
     if cfg[k] ~= "" and not SDL_BUTTON[cfg[k]] then
@@ -260,9 +303,9 @@ local function loadConfig()
   end
   if cfg.pad_view ~= "" and not (good and #view >= 2) then
     vh.log(TAG .. ": pad_view \"" .. cfg.pad_view .. "\" isn't two or more different pad buttons with + between " ..
-      "them (rb+up, lb+rs, ...): back to R1 + D-pad up")
+      "them (rb+rs, rb+up, ...): back to R1 + R3")
     cfg.pad_view = DEFAULTS.pad_view
-    view = {"rb", "up"}
+    view = {"rb", "rs"}
   end
   cfg.view_combo = cfg.pad_view ~= "" and view or nil
   if cfg.pad_up ~= "" and cfg.pad_up == cfg.pad_down then
@@ -943,6 +986,12 @@ function HAND.presetLoad()
   end
   HAND.presetOwn()
 end
+-- Beside a value the menu keeps (T: the store's "menu"): what config.lua says of that setting now, so that a line
+-- edited later is told and wins (loadConfig)
+function HAND.menuLine(t, key)
+  if type(t._file) ~= "table" then t._file = {} end
+  t._file[key], t._version = cfg.file_lines[key] or "-", VERSION
+end
 function HAND.presetSet(i)
   if not HAND.PRESETS[i] then return end
   HAND.PRE.sel = i
@@ -951,6 +1000,7 @@ function HAND.presetSet(i)
   for k, key in ipairs(HAND.PRESET_KEYS) do
     local v = HAND.presetValue(i, k)
     cfg[key], t[key] = v, v
+    HAND.menuLine(t, key)
   end
   vh.store.set("menu", t)
   HAND.presetSave()
@@ -1195,9 +1245,10 @@ local function camTick(pos, fv, dt, pad, now)
   else
     S.backSince = nil
   end
-  -- (not the menu's R3, nor with an arrow held: HAND.navTick)
+  -- (not the menu's R3, nor with an arrow held: HAND.navTick; nor the R3 that is the in-car view's button)
   local auto = S.autoBack == true
-  local behind = (pad and pad.rs == true and not S.comboSince and not S.navLook or false) ~= auto
+  local r3 = pad ~= nil and pad.rs == true and not S.comboSince and not S.navLook and HAND.VIEW.has ~= "rs"
+  local behind = r3 ~= auto
   -- Where a held look points, from where the view is: behind wins over a side. A look is no other camera and no
   -- cut: an angle added to where the one camera looks from, which the plugin swings round to on every frame drawn,
   -- and back from to where the view has got to meanwhile. The reversing view swings at its own pace, a look by
@@ -1365,7 +1416,7 @@ local function setUp(car, me)
   S.vmax = GEAR_TOP * cfg.top_speed_scale
   S.tops = gearTops(S.vmax, S.n)
   S.gear, S.rpm, S.limiting, S.cutUntil, S.prevPos, S.limCap = 1, IDLE, false, 0, nil, nil
-  S.prevSpeed, S.accS, S.vx, S.vy, S.slipCos, S.reversing = nil, 0, 0, 0, 1, false
+  S.prevSpeed, S.accS, S.vx, S.vy, S.slipCos, S.reversing, S.restAt = nil, 0, 0, 0, 1, false, nil
   S.grade = nil
   S.tvx, S.tvy, S.prevNose, S.noseRate, S.autoBack, S.backSince, S.stillSince, S.stopped =
     0, 0, nil, 0, false, nil, nil, nil
@@ -1381,8 +1432,16 @@ local function setUp(car, me)
   S.wantUp, S.wantDown, S.wantBest = false, false, true  -- start in the gear that fits the speed
   S.ready = true
   -- the key: only for a car the player was seen getting into, never the one he sits in as the mod loads (a reload
-  -- on a save would turn his engine off each time) or as its gears are spread again. The gearbox takes it from here
-  S.armKey = S.afoot == true and not S.skip and not S.bike
+  -- on a save would turn his engine off each time) or as its gears are spread again. The gearbox takes it from here.
+  -- Nor for a car taken from its driver: another was at the wheel while the player got in (pulled out at a light,
+  -- say), within HAND.TAKEN_MS of his sitting down. Its engine runs, and it went dead under him until he turned
+  -- the key (the review of Dec 24).
+  local taken = S.taken == car and vh.ticks() - (S.takenAt or 0) <= HAND.TAKEN_MS
+  S.taken, S.takenAt = nil, nil
+  S.armKey = S.afoot == true and not S.skip and not S.bike and not taken
+  if taken and S.afoot == true and not S.skip and not S.bike and cfg.ignition then
+    HAND.keySay("this car was taken from its driver: its engine stays on, with no key to turn")
+  end
   S.afoot = false
   local t = {}
   for i, top in ipairs(S.tops) do t[i] = string.format("%d", math.floor(top * 3.6 + 0.5)) end
@@ -1676,6 +1735,7 @@ HAND.TIPS = {
   {"Drift score", "Points for long, fast slides"},
   {"Fix car on respawn", "Going back to your spawn point repairs the car"},
   {"Reset to config.lua", "Every setting back to the config file's value"},
+  {"Sure? Reset everything", "Every setting and preset you changed will be lost"},
   {"Developer >", "The drift camera's inner numbers, to tune"},
   {"Close", "Closes the menu"},
   {"Back", "Back to the main page"},
@@ -2412,6 +2472,35 @@ function HAND.hideNow(busy)
   return hide
 end
 
+-- ---- backing up, or only sliding backwards? ----------------------------------------------------------------------
+-- Past about 107 degrees between the way the car travels and the way its nose points (BACK.COS) it moves against
+-- its nose. That alone used to be "reversing": so a slide or a spin that went past it at speed, the throttle held
+-- and the wheels driving forwards all the while, showed R on the panel, lifted the gear's speed limit, stopped the
+-- drift torque, the wheelspin's revs and the handbrake's carry, and lost the drift score's chain at 107 degrees,
+-- short of the 120 it counts to and the 150 it calls a spin (the review of Dec 24).
+-- It is reversing now only when the driver backs up. A car moving against its nose begins to reverse
+--   with the throttle out (the wheels aren't driving forwards), and
+--   from rest (it stood or crept, under BACK.REST m/s, within the last BACK.REST_MS: backed up, or rolling back), or
+--   with the brake in: the game's own reverse pedal, at any speed.
+-- Once reversing it stays so until it no longer moves against its nose, whatever the pedals do then (the throttle
+-- that stops it, a turn round on the spot out of reverse). So backing up is as it was, from the first metre; a
+-- slide or a spin at speed is one in the gear the car is in, until the driver brakes in it with the throttle out,
+-- which is where the game itself goes into reverse.
+HAND.BACK = {COS = -0.3, REST = 1.0, REST_MS = 1500, PEDAL = 0.2}
+function HAND.backing(back, now)
+  if not back then return false end
+  if S.reversing then return true end
+  local B = HAND.BACK
+  local pad = HAS.pad and HAND.pad() or nil
+  local throttle = pad and tonumber(pad.rt) or 0
+  if throttle < 0.05 and try("PAD::IS_CONTROL_PRESSED", 0, INPUT_ACCELERATE) == true then throttle = 1 end
+  if throttle >= B.PEDAL then return false end
+  if S.restAt and now - S.restAt <= B.REST_MS then return true end
+  local brake = pad and tonumber(pad.lt) or 0
+  if brake < 0.05 and try("PAD::IS_CONTROL_PRESSED", 0, INPUT_BRAKE) == true then brake = 1 end
+  return brake >= B.PEDAL
+end
+
 -- ---- the game's own gearbox (native_gears) -----------------------------------------------------------------------
 -- With native_gears on, the plugin finds the player's car's own gearbox and holds the gear the mod asks for: each car
 -- keeps its own gear count, ratios, shifts and sound, and the mod only says which gear. No speed cap, no bog, no
@@ -2509,7 +2598,16 @@ HAND.KEY_STARTER = 1500
 function HAND.keyHold(now, car)
   if not S.keyHoldUntil then return end
   if now >= S.keyHoldUntil or S.stalled or S.engineCut then S.keyHoldUntil, S.starterUntil = nil, nil return end
-  if S.starterUntil and now < S.starterUntil then return end  -- on the game's starter
+  if S.starterUntil then
+    if now < S.starterUntil then return end  -- on the game's starter
+    -- the starter's time is up: from here the engine is put on at once, where the game didn't. Not one that died
+    -- on the starter: that one is the game's (HAND.engine)
+    S.starterUntil = nil
+    if HAND.engineDead(car) then
+      S.keyHoldUntil = nil
+      return HAND.engine(car, true)
+    end
+  end
   try(HAND.KEYS.ENGINE, car, true, true, false)
 end
 function HAND.keySay(fmt, ...)
@@ -2517,6 +2615,58 @@ function HAND.keySay(fmt, ...)
   if HAND.KEYS.said <= 40 then vh.log(TAG .. ": " .. string.format(fmt, ...)) end
 end
 HAND.KEYS = {strikes = 0, off = false, ENGINE = "VEHICLE::SET_VEHICLE_ENGINE_ON"}
+HAND.TAKEN_MS = 10000  -- from another seen at the wheel to the player sitting there: the car was taken from him
+-- A dead engine isn't the key's to start (the review of Dec 24: the key started a wreck, and a car under water: the
+-- start put the game's engine on at once and held it on, whatever state it was in). The game tells an engine's
+-- health (1000 whole; at 0 and below it burns and is gone), a wreck, and how much of the car is under water. None
+-- of the three had been read in his game, and a reading that is wrong would take the key away from every car. So
+-- each is believed only once it has read as it must on a car that plainly runs (HAND.keyProve: driven at speed on
+-- the throttle, once a run, and the log has what was read): a health that isn't above 0 there, a wreck there, a
+-- car under water there, says nothing in this game and is left out for the run. Until then, and with none of the
+-- three to go by, the key starts any car, as it did.
+-- A dead engine is the game's: the mod doesn't put it on, and doesn't hold it off either (HAND.engine). So a car
+-- got into dead has no key to turn, and a turn of the key in one that died with its engine off gives the engine
+-- back to the game. Nothing is ever stuck off by this: what the game can start after all, it starts by itself.
+HAND.KEY_DEAD = 0    -- an engine's health at or under this,
+HAND.KEY_WET = 0.5   -- or this much of the car under water
+HAND.KEY_PROOF = 8   -- m/s, on the throttle: this car runs
+function HAND.engineDead(car)
+  local K = HAND.KEYS
+  if not K.proved then return nil end
+  if K.health then
+    local h = try("VEHICLE::GET_VEHICLE_ENGINE_HEALTH", car)
+    if type(h) == "number" and h <= HAND.KEY_DEAD then return "its engine is destroyed" end
+  end
+  if K.wreck and try("ENTITY::IS_ENTITY_DEAD", car) == true then return "it is a wreck" end
+  if K.wet then
+    local w = try("ENTITY::GET_ENTITY_SUBMERGED_LEVEL", car)
+    if type(w) == "number" and w >= HAND.KEY_WET then return "it is under water" end
+  end
+  return nil
+end
+function HAND.keyProve(car, speed, throttle)
+  local K = HAND.KEYS
+  if K.proved or S.stalled or S.engineCut or not S.onWheels or S.reversing or speed < HAND.KEY_PROOF or
+     throttle < 0.5 then
+    return
+  end
+  K.proved = true
+  local h = try("VEHICLE::GET_VEHICLE_ENGINE_HEALTH", car)
+  local d = try("ENTITY::IS_ENTITY_DEAD", car)
+  local w = try("ENTITY::GET_ENTITY_SUBMERGED_LEVEL", car)
+  K.health = type(h) == "number" and h > HAND.KEY_DEAD
+  K.wreck = d == false
+  K.wet = type(w) == "number" and w >= 0 and w < HAND.KEY_WET
+  local by = {}
+  if K.health then by[#by + 1] = "its health" end
+  if K.wreck then by[#by + 1] = "a wreck" end
+  if K.wet then by[#by + 1] = "water" end
+  vh.log(string.format("%s: a car that runs reads engine health %s, wreck %s, under water %s: %s", TAG,
+    type(h) == "number" and string.format("%.0f", h) or tostring(h), tostring(d),
+    type(w) == "number" and string.format("%.2f", w) or tostring(w),
+    #by > 0 and "a dead engine is told by " .. table.concat(by, ", ") .. ", and isn't the key's to start" or
+    "nothing tells a dead engine here: the key starts any car"))
+end
 -- Off by hand (Dec 24: the same commenter, "You cannot turn the engine off once it is started"). With ignition_off
 -- the stick turned a full circle (or key_ignition pressed) switches a running engine off, where nothing else can be
 -- meant by it: the car standing on its wheels (KEY_STILL), both pedals out, for KEY_PARK ms, and the stick let go
@@ -2544,6 +2694,7 @@ function HAND.keyRest(pad)
 end
 -- Each frame, before the engine's own rules: the key turned back?
 function HAND.keyOffTick(now, car, pad, busy, speed, throttle, brake)
+  if not HAND.KEYS.proved then HAND.keyProve(car, speed, throttle) end
   local parked = cfg.ignition_off and not S.stalled and not S.engineCut and not busy and not S.shy and not S.bike and
                  S.onWheels and speed < HAND.KEY_STILL and throttle < 0.05 and brake < 0.05 and HAND.keyed(pad)
   -- (frames the gearbox didn't run for, a pause or the mod switched off, don't count as standing)
@@ -2574,7 +2725,12 @@ function HAND.keyed(pad)
 end
 function HAND.engine(car, on)
   -- (the vehicle, running or not, at once, and whether the game may not start it by itself)
-  try(HAND.KEYS.ENGINE, car, on, true, not on)
+  -- A dead engine asked for on is left off, and the game's own to start if it can after all (HAND.engineDead)
+  if on and HAND.engineDead(car) then
+    try(HAND.KEYS.ENGINE, car, false, true, false)
+  else
+    try(HAND.KEYS.ENGINE, car, on, true, not on)
+  end
   if not on and not S.engineCut then S.keyV0, S.keyGasMs = S.speed or 0, 0 end
   S.engineCut = not on
 end
@@ -2596,7 +2752,14 @@ function HAND.keyTick(now, dt, car, pad, busy, speed, throttle, catches)
   if S.crankUntil then
     if now >= S.crankUntil then
       S.crankUntil = nil
-      if catches then
+      local dead = catches and HAND.engineDead(car)
+      if dead then
+        -- a wreck, or a car under water: the key starts nothing, and the engine is the game's from here
+        S.stalled, S.keyOff, S.keyHoldUntil, S.starterUntil = false, false, nil, nil
+        HAND.engine(car, true)
+        HAND.keySay("the key turned: %s: nothing is started, and the engine is the game's from here", dead)
+        if cfg.limiter_buzz then try("PAD::SET_CONTROL_SHAKE", 0, 150, 160) end
+      elseif catches then
         S.stalled, S.keyOff, S.keyStartedAt = false, false, now
         if cfg.starter_sound then
           try(HAND.KEYS.ENGINE, car, true, false, false)  -- the game's own start: not at once, its starter turns
@@ -2830,9 +2993,17 @@ local function gearbox(now, dt, car, pad, speed)
   end
   S.padUp, S.padDown = up, down
   if S.armKey then
-    -- just got into a standing car, with a key to turn: the engine is off until it is turned
+    -- just got into a standing car, with a key to turn: the engine is off until it is turned. Not a dead one's:
+    -- there is nothing for the key to start (HAND.engineDead)
     S.armKey = false
-    if HAND.keyed(pad) and speed < 2 then S.stalled, S.keyOff, S.keyWait = true, true, nil end
+    if HAND.keyed(pad) and speed < 2 then
+      local dead = HAND.engineDead(car)
+      if dead then
+        HAND.keySay("got into a standing car: %s: no key to turn, its engine is the game's", dead)
+      else
+        S.stalled, S.keyOff, S.keyWait = true, true, nil
+      end
+    end
   end
   if HAND.nativeOn(now) then return HAND.nativeTick(now, dt, car, pad, speed, busy) end
   if HAND.NATIVE.live then HAND.NATIVE.live, S.wantBest = false, true end  -- back on the mod's own gears
@@ -2893,10 +3064,13 @@ local function gearbox(now, dt, car, pad, speed)
   local dead = S.stalled
 
   -- launch control: standing in first with the brake and the throttle down, the revs hold and the car with them;
-  -- the brake let go, it goes with more power, fading out
+  -- the brake let go, it goes with more power, fading out. Not on the starter: after the key's turn the mod's own
+  -- engine counts as running at once, but the game's is still being started (KEY_STARTER), and a launch armed and
+  -- let go in that time spent its power on an engine that wasn't running yet (the review of Dec 24).
   local launch = false
-  if cfg.launch_control and g == 1 and not clutch and not busy and not dead and S.onWheels and not S.reversing and
-     throttle > 0.8 then
+  local starting = S.starterUntil ~= nil and now < S.starterUntil
+  if cfg.launch_control and g == 1 and not clutch and not busy and not dead and not starting and S.onWheels and
+     not S.reversing and throttle > 0.8 then
     if S.launchArmed then
       if brake < 0.2 then
         S.launchArmed, S.launchSince = false, nil
@@ -3317,7 +3491,80 @@ function HAND.navKey(button) return S.nav == true and HAND.NAV_KEYS[button] == t
 function HAND.spawnHeld(pad)
   return cfg.spawn_point and pad ~= nil and pad.lb == true and (pad.up == true or pad.down == true) and not S.nav
 end
+-- The ground at a spawn point far off (the review's point 2, Dec 24). The game keeps the ground's shape loaded only
+-- round the player, so a car put down across the map could be on nothing for a moment and fall through. So the
+-- ground there is asked for, and for a quarter of a second after the car is put down the game is asked whether the
+-- ground round it is loaded. Told that it isn't, the car is kept at the spot, standing, until it is: then it is put
+-- down afresh, as it was there, with its speed. A spawn point near by (the use it was made for: a drift line again
+-- and again) has its ground loaded, and nothing waits: the car arrives exactly as before.
+-- None of these calls is proven in his game, so: what the game says of the ground is believed only once it has said
+-- "loaded" where the car was driving (proved); the wait ends by itself after WAIT_MS, and after one such wait the
+-- spawn point no longer waits in this run (off); a call that fails is "nothing told", and the car arrives at once.
+-- Nothing of this is asked on a frame without a respawn.
+HAND.SPAWN = {WATCH_MS = 250, WAIT_MS = 5000, FRAME_MS = 100, STILL = {x = 0, y = 0, z = 0}}
+
+-- the car put at the spawn point SP, moving as VEL says; what the mod knows of its motion starts again from there
+-- (not taken for the game's own respawn, nor for a push that went wrong)
+function HAND.spawnPut(car, sp, vel)
+  try("ENTITY::SET_ENTITY_COORDS", car, sp.pos, false, false, false, false, -1.0)
+  try("ENTITY::SET_ENTITY_ROTATION", car, sp.rot, 2, true)
+  try("ENTITY::SET_ENTITY_VELOCITY", car, vel)
+  try("ENTITY::SET_ENTITY_ANGULAR_VELOCITY", car, {x = 0, y = 0, z = 0})
+  S.prevPos, S.respawnAt, S.pushed, S.twisted, S.prevSpeed = nil, nil, nil, false, nil
+  S.vx, S.vy, S.tvx, S.tvy = vel.x, vel.y, vel.x, vel.y
+  S.heading, S.prevNose, S.noseRate = nil, nil, 0
+  S.stallSince = nil  -- (and no stall is counted for a car kept standing in a high gear)
+end
+
+-- the car arrives at the spawn point as it was there: its speed, its gear, its engine, the camera behind it
+function HAND.spawnArrive(car, sp)
+  HAND.spawnPut(car, sp, sp.vel)
+  local gear = math.tointeger(tonumber(sp.gear))
+  if gear and gear >= 1 and gear <= (S.n or gear) then S.gear = gear end
+  -- its engine running, as it was there: a stall on the way (the ignition has it off) isn't brought along, or
+  -- every try at the line after one would start at speed with a dead engine and the key to turn
+  if S.stalled and not sp.off then
+    S.stalled, S.keyOff, S.crankUntil = false, false, nil
+    if S.engineCut then HAND.engine(car, true) end
+  end
+  -- the camera: behind the car at once, its swing and hold started afresh (the plugin's begin anew with them)
+  S.swing, S.easedAim, S.holdAt, S.holdT = nil, nil, nil, nil
+  scoreReset()
+end
+
+-- a frame of the watch, or of the wait, after the car was put down (W = S.spawnWait)
+function HAND.spawnWaitTick(car, now, W)
+  local G = HAND.SPAWN
+  if W.car ~= car then S.spawnWait = nil return end
+  W.ms, W.at = W.ms + math.min(now - W.at, G.FRAME_MS), now  -- (a frame the loading held up isn't counted whole)
+  local there = try("ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY", car)
+  if not W.held then
+    if there ~= false then
+      if W.ms >= G.WATCH_MS then S.spawnWait = nil end
+      return
+    end
+    W.held, W.ms = true, 0
+    vh.notify("Spawn point: waiting for the map to load there")
+    vh.log(TAG .. ": the ground at the spawn point isn't loaded yet: the car is kept there until it is")
+  elseif there ~= false or W.ms >= G.WAIT_MS then
+    S.spawnWait = nil
+    HAND.spawnArrive(car, W.sp)
+    if there ~= false then
+      vh.log(string.format("%s: the ground at the spawn point is there after %.1f s: the car is let go", TAG,
+        W.ms / 1000))
+    else
+      G.off = true
+      vh.log(string.format("%s: the game still says the ground at the spawn point isn't loaded after %.0f s: " ..
+        "the car is let go, and the spawn point doesn't wait again in this run", TAG, W.ms / 1000))
+    end
+    return
+  end
+  try("STREAMING::REQUEST_COLLISION_AT_COORD", W.sp.pos)
+  HAND.spawnPut(car, W.sp, G.STILL)
+end
+
 function HAND.spawnTick(car, now)
+  if S.spawnWait then HAND.spawnWaitTick(car, now, S.spawnWait) end
   local pad = HAS.pad and not S.menuOpen and HAND.pad() or nil
   HAND.navTick(pad)
   local held = HAND.spawnHeld(pad) and (pad.down and "set" or "go") or nil
@@ -3355,28 +3602,18 @@ function HAND.spawnTick(car, now)
     try("VEHICLE::SET_VEHICLE_FIXED", car)
     try("VEHICLE::SET_VEHICLE_ENGINE_HEALTH", car, 1000.0)
   end
-  try("ENTITY::SET_ENTITY_COORDS", car, sp.pos, false, false, false, false, -1.0)
-  try("ENTITY::SET_ENTITY_ROTATION", car, sp.rot, 2, true)
-  try("ENTITY::SET_ENTITY_VELOCITY", car, sp.vel)
-  try("ENTITY::SET_ENTITY_ANGULAR_VELOCITY", car, {x = 0, y = 0, z = 0})
-  -- what the mod knows of the car's motion starts again from there (not taken for the game's own respawn, nor for a
-  -- push that went wrong), in the gear it had
-  local v = sp.vel
-  S.prevPos, S.respawnAt, S.pushed, S.twisted, S.prevSpeed = nil, nil, nil, false, nil
-  S.vx, S.vy, S.tvx, S.tvy = v.x, v.y, v.x, v.y
-  S.heading, S.prevNose, S.noseRate = nil, nil, 0
-  local gear = math.tointeger(tonumber(sp.gear))
-  if gear and gear >= 1 and gear <= (S.n or gear) then S.gear = gear end
-  -- and its engine running, as it was there: a stall on the way (the ignition has it off) isn't brought along, or
-  -- every try at the line after one would start at speed with a dead engine and the key to turn
-  S.stallSince = nil
-  if S.stalled and not sp.off then
-    S.stalled, S.keyOff, S.crankUntil = false, false, nil
-    if S.engineCut then HAND.engine(car, true) end
+  -- the ground there is asked for; and where the car drives now the game must say the ground is loaded, or what it
+  -- says of the ground isn't believed (HAND.SPAWN)
+  local G = HAND.SPAWN
+  if not G.off and not G.proved and try("ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY", car) == true then
+    G.proved = true
   end
-  -- the camera: behind the car at once, its swing and hold started afresh (the plugin's begin anew with them)
-  S.swing, S.easedAim, S.holdAt, S.holdT = nil, nil, nil, nil
-  scoreReset()
+  try("STREAMING::REQUEST_COLLISION_AT_COORD", sp.pos)
+  HAND.spawnArrive(car, sp)
+  if G.proved and not G.off then
+    S.spawnWait = {car = car, sp = sp, at = now, ms = 0}
+    HAND.spawnWaitTick(car, now, S.spawnWait)
+  end
 end
 
 local function tick(now, dt)
@@ -3392,6 +3629,7 @@ local function tick(now, dt)
   if not cfg.mod_on then
     -- the menu's top switch: everything off, the game as it comes (the menu still opens, to turn it on again)
     release(S.car, now)
+    S.spawnWait = nil
     if S.one then camOff() end
     if not S.allOff then
       S.allOff = true
@@ -3410,7 +3648,7 @@ local function tick(now, dt)
   if car ~= S.car then
     release(S.car, now)
     camOff()
-    S.car, S.ready, S.camWait = car, false, nil
+    S.car, S.ready, S.camWait, S.spawnWait = car, false, nil, nil
     -- (what the plugin said of the game's gearbox was the last car's: its next word, in a moment, is this one's)
     HAND.NATIVE.ok, HAND.NATIVE.skipUntil = false, now + 150
     S.aside, S.stoodSince, S.fadedAt, S.inside, S.insideAt = nil, nil, nil, false, nil
@@ -3418,13 +3656,15 @@ local function tick(now, dt)
   end
   if not car then S.wantUp, S.wantDown, S.afoot = false, false, true return end
 
-  local driving = try("VEHICLE::GET_PED_IN_VEHICLE_SEAT", car, -1) == me and
-                  (S.ready or try("PED::IS_PED_SITTING_IN_ANY_VEHICLE", me) ~= false)
+  local seat = try("VEHICLE::GET_PED_IN_VEHICLE_SEAT", car, -1)
+  local driving = seat == me and (S.ready or try("PED::IS_PED_SITTING_IN_ANY_VEHICLE", me) ~= false)
   if not driving then
     release(car, now)
     if S.one then camOff() end
-    S.ready, S.wantUp, S.wantDown, S.camWait = false, false, false, nil
+    S.ready, S.wantUp, S.wantDown, S.camWait, S.spawnWait = false, false, false, nil, nil
     S.afoot = true  -- (seen out of the driver's seat: the next car he drives is one he got into)
+    -- another at the wheel of the car he is getting into: a car taken from its driver (setUp: no key for it)
+    if seat ~= nil and seat ~= 0 and seat ~= me then S.taken, S.takenAt = car, now end
     scoreReset()
     return
   end
@@ -3461,10 +3701,11 @@ local function tick(now, dt)
     end
     local sv = math.sqrt(S.vx * S.vx + S.vy * S.vy)
     local fl = math.sqrt(fv.x * fv.x + fv.y * fv.y)
+    if speed < HAND.BACK.REST then S.restAt = now end
     if sv > 0.7 and fl > 0.1 then
       S.slipCos = (S.vx * fv.x + S.vy * fv.y) / (sv * fl)
       S.slipSin = (fv.x * S.vy - fv.y * S.vx) / (sv * fl)  -- (> 0: the car goes to the left of its nose)
-      S.reversing = S.slipCos < -0.3
+      S.reversing = HAND.backing(S.slipCos < HAND.BACK.COS, now)
     else
       S.slipCos, S.slipSin, S.reversing = 1, 0, false
     end
@@ -3594,6 +3835,7 @@ local function keep(key, value)
   local t = vh.store.get("menu", {})
   if type(t) ~= "table" then t = {} end
   t[key] = value
+  HAND.menuLine(t, key)
   vh.store.set("menu", t)
   if HAND.PRESET_KEY[key] then HAND.presetOwn() end  -- (a setting of the in-car view's preset: now that preset's own)
   return true
@@ -3914,18 +4156,28 @@ local function menu()
     end
     checkbox("drift_score", "Drift score")
     if cfg.spawn_point then checkbox("spawn_fix", "Fix car on respawn (L1 + up)") end
-    if vh.ui.button("Reset to config.lua") then
-      vh.store.delete("menu")
-      vh.store.delete("presets")
-      local was = S.on
-      cfg = loadConfig()
-      HAND.presetLoad()
-      S.on = was
-      setOn(cfg.enabled)
-      if not cfg.drift_cam then camOff() end
-      claimClutch()
-      regear = true
-      vh.notify(TAG .. ": back to config.lua's values")
+    do  -- every setting and every in-car preset back to the file's: two presses, as "Reset presets" asks, so a slip
+      -- of the thumb loses nothing (the review's point 5, Dec 24: one press wiped them all)
+      local now = vh.ticks()
+      local sure = S.resetSure and now - S.resetSure < HAND.PRE.SURE
+      if vh.ui.button(sure and "Sure? Reset everything" or "Reset to config.lua") then
+        if sure then
+          S.resetSure = nil
+          vh.store.delete("menu")
+          vh.store.delete("presets")
+          local was = S.on
+          cfg = loadConfig()
+          HAND.presetLoad()
+          S.on = was
+          setOn(cfg.enabled)
+          if not cfg.drift_cam then camOff() end
+          claimClutch()
+          regear = true
+          vh.notify(TAG .. ": back to config.lua's values")
+        else
+          S.resetSure = now
+        end
+      end
     end
     -- the Developer page (dev.lua, beside main.lua: HAND.devLoad), a row of its own above Close
     if HAND.dev and vh.ui.button("Developer >") then
@@ -4180,20 +4432,27 @@ function HAND.holdTick(now, pad, stale)
 end
 
 -- The in-car view's quick button. A LibertyCity comment on 1.6.0: "I don't know how to switch from 1st to 3rd person
--- once inside the car"; the menu's "In-car view" row was the only way. pad_view's buttons, R1 and the D-pad's up
--- arrow as the mod comes: with the first held, a press of the last switches the in-car view on, and the next press
--- off again. It is the menu row's setting, kept as the menu keeps it. At the press, not after a hold: it is a view
--- button. Only while the player drives a car the view can show in, with the mod's menu shut; not over the game's
--- pause menu, map or hold menus, nor with the phone, a shop or another mod's menu up, nor with L1 held for the spawn
--- point (whose arrows up and down are): the buttons are theirs then.
+-- once inside the car"; the menu's "In-car view" row was the only way. pad_view's buttons, R1 and R3 (the right
+-- stick's click) as the mod comes: with the first held, a press of the last switches the in-car view on, and the
+-- next press off again. It is the menu row's setting, kept as the menu keeps it. At the press, not after a hold: it
+-- is a view button. Only while the player drives a car the view can show in, with the mod's menu shut; not over the
+-- game's pause menu, map or hold menus, nor with the phone, a shop or another mod's menu up, nor with L1 held for
+-- the spawn point (whose arrows up and down are): the buttons are theirs then.
 --
--- The up arrow is the phone's button, and the phone comes at the press. So from the frame R1 is held the plugin
--- keeps the arrow from the game (as it does the spawn point's arrows from L1 on, and the menu combo's arrow): pressed
--- then, the game never sees it. Both pressed in one frame, or the arrow a moment (VIEW.GRACE) before R1, switch the
--- view all the same, but the game has had the press by then, and the phone may come up with it. So: R1 first.
+-- The pair was R1 and the D-pad's up arrow for a morning (Dec 24). R1 with that arrow held opens his ViceRally's
+-- menu (his word, 1:03 PM: "r1 and arrow up held open the vicerally mod we made"), and R1 goes with every other
+-- arrow and with L3 in his mods as well: down is Vice Wheelie's menu, right this mod's, left another menu's, L3
+-- ViceRally's stage button. R1 and R3 is no other mod's, and R3 is the camera's button already.
+--
+-- The game has work for the button pressed (R3 looks behind; an arrow is the phone's or a hold menu's), and it
+-- does it at the press. So from the frame R1 is held the plugin keeps the button from the game (as it does the
+-- spawn point's arrows from L1 on, and the menu combo's arrow): pressed then, the game never sees it. Both pressed
+-- in one frame, or the button a moment (VIEW.GRACE) before R1, switch the view all the same, but the game has had
+-- the press by then (a glance behind; with the up arrow the phone may come up). So: R1 first.
 -- A button the plugin kept from the game at its press stays kept until it is let go, whatever it was kept for (R1
 -- or L1 let go before the arrow handed the game an arrow held down). An arrow of the game's hold menus as the last
 -- button (rb+left) takes R1 first every time: pressed before R1 it is the game's (HAND.holdTick).
+-- While the button is the view's it is no look of the drift camera's either (VIEW.has: camTick's R3).
 -- A key can do the same (key_view; none as the mod comes).
 HAND.VIEW = {GRACE = 200}
 -- Does the player drive a car the in-car view can show in? (The plugin makes the view, and keeps the button.)
@@ -4219,6 +4478,7 @@ end
 function HAND.viewTick(now)
   local V, combo = HAND.VIEW, cfg.view_combo
   local pad = combo and HAS.pad and not S.paused and HAND.pad() or nil
+  V.has = nil  -- (the button, in the frames it is the view's and kept from the game)
   if not pad then
     V.was, V.mine, V.at, V.free, V.done = nil, nil, nil, nil, nil
     return
@@ -4236,7 +4496,7 @@ function HAND.viewTick(now)
   if not down then
     V.was, V.mine, V.done = false, nil, nil
     -- with the rest held, the button is kept from the game before it is pressed
-    if rest and HAND.viewFree(pad, name) then S.arrowHide = (S.arrowHide or 0) | bit end
+    if rest and HAND.viewFree(pad, name) then S.arrowHide, V.has = (S.arrowHide or 0) | bit, name end
     return
   end
   if not V.was then  -- pressed in this frame
@@ -4256,7 +4516,7 @@ function HAND.viewTick(now)
     V.mine = true
     HAND.viewSwitch("its button")
   end
-  if V.mine then S.arrowHide = (S.arrowHide or 0) | bit end
+  if V.mine then S.arrowHide, V.has = (S.arrowHide or 0) | bit, name end
 end
 -- The main page's "In-car view" row says its quick button too, when there is one and the line fits the window
 function HAND.viewTip()

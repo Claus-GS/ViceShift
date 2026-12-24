@@ -99,3 +99,103 @@ test("a clutch button that's a shift button too is dropped, and a clutch key tha
   w.press("b")
   eq(w.gear(), "2", "Circle still shifts")
 end)
+
+-- ---- a line of config.lua edited after the menu set that setting (the review's point 4, Dec 24) ----
+
+-- the mod loaded again with the store it left, and CONFIG as the file now
+local function again(w, config)
+  local kept = w.store()
+  fake.reset()
+  local w2 = H.sim({config = config, store = kept})
+  fake.enter(w2.car)
+  w2.step(5, 1)
+  return w2
+end
+local function first(config, store)
+  local w = H.sim({config = config, store = store})
+  fake.enter(w.car)
+  w.step(5, 1)
+  return w
+end
+local OLD = '{"menu":{"gears":8,"hud":false}}'  -- (as an older build kept it: the values alone)
+
+test("a store kept by an older build: the menu's values win as ever, and what the file says is noted beside them",
+  function()
+  local w = first(H.with({gears = 5}), OLD)
+  ok(w.logged("8 gears"), "the menu's eight gears")
+  eq(w.gear(), nil, "and its panel off")
+  ok(not w.logged("was changed since the menu set it"), "nothing taken for an edit")
+  ok(w.store():find('"_file"', 1, true) and w.store():find('"gears":"n:5"', 1, true),
+    "the file's five noted: " .. w.store())
+  ok(w.store():find('"gears":8', 1, true), "the menu's eight still kept")
+  -- and again, the file as it was: the same, and nothing more is written
+  local kept = w.store()
+  local w2 = again(w, H.with({gears = 5}))
+  ok(w2.logged("8 gears") and not w2.logged("was changed since the menu set it"), "the menu's eight again")
+  eq(w2.store(), kept, "the store as it was")
+end)
+
+test("a line edited after the menu set that setting wins, and the log and a note say so; the other settings keep " ..
+  "the menu's values", function()
+  local w = first(H.with({gears = 5}), OLD)
+  local w2 = again(w, H.with({gears = 7}))
+  ok(w2.logged("7 gears"), "the file's seven gears")
+  ok(w2.logged("config.lua's gears was changed since the menu set it (it says 7 now, 5 then): the file's value is " ..
+    "used, and the menu's (8) is let go"), "logged")
+  ok(fake.noted("config.lua's new gears is used"), "and said")
+  eq(w2.gear(), nil, "the panel off still: the menu's value for a line that wasn't touched")
+  ok(not w2.store():find('"gears"', 1, true), "the menu's gears let go: " .. w2.store())
+  ok(w2.store():find('"hud":false', 1, true), "its panel kept")
+  -- loaded again: the file's seven, and nothing said twice
+  local w3 = again(w2, H.with({gears = 7}))
+  ok(w3.logged("7 gears") and not w3.logged("was changed since the menu set it"), "seven again, quietly")
+  ok(not fake.noted("config.lua's new"), "no note")
+end)
+
+test("a value set in the menu after the edit wins again, until the line is edited once more", function()
+  local w = first(H.with({drift_score = false}), nil)
+  fake.press("F12")
+  w.step(2, 1)
+  ok(w.click("Drift score"), "Drift score ticked in the menu")
+  ok(w.store():find('"drift_score":true', 1, true) and w.store():find('"drift_score":"b:false"', 1, true),
+    "kept, with the file's line beside it: " .. w.store())
+  -- the file as it was: the menu's
+  local w2 = again(w, H.with({drift_score = false}))
+  ok(w2.store():find('"drift_score":true', 1, true) and not w2.logged("was changed since"), "the menu's value stays")
+  -- the line edited (to what the menu says, even): the file's from here, the menu's let go
+  local w3 = again(w2, H.with({drift_score = true}))
+  ok(w3.logged("config.lua's drift_score was changed since the menu set it (it says true now, false then)"), "logged")
+  ok(not w3.store():find('"drift_score":true', 1, true), "let go: " .. w3.store())
+  -- and edited back: the file's again, with nothing of the menu's in the way
+  local w4 = again(w3, H.with({drift_score = false}))
+  ok(not w4.logged("was changed since"), "nothing to let go")
+  fake.press("F12")
+  w4.step(2, 1)
+  ok(w4.click("Drift score"), "(the box is there)")
+  ok(w4.store():find('"drift_score":true', 1, true), "off as the file says: a click turns it on: " .. w4.store())
+end)
+
+test("a line taken out of the file is an edit too: the default, not the menu's old value; the same number spelt " ..
+  "another way is none", function()
+  local w = first(H.with({gears = 5}), OLD)
+  local w2 = again(w, H.with({gears = "5.0"}))
+  ok(w2.logged("8 gears") and not w2.logged("was changed since"), "5.0 for 5: no edit, the menu's eight")
+  local gone = H.with({gears = 5}):gsub("\n%s*gears = 5,[^\n]*", "")
+  ok(not gone:find("\n%s*gears = "), "(the line is out)")
+  local w3 = again(w2, gone)
+  ok(w3.logged("config.lua's gears was changed since the menu set it (it says nothing now, 5 then)"), "logged")
+  ok(w3.logged("6 gears"), "the default six")
+end)
+
+test("the first run of another version takes nothing for an edit: an update's zip brings its own config.lua",
+  function()
+  local w = first(H.with({gears = 7}),
+    '{"menu":{"gears":8,"_file":{"gears":"n:5"},"_version":"1.5.0"}}')
+  ok(w.logged("8 gears"), "the menu's eight, though the file says another thing than it did")
+  ok(not w.logged("was changed since"), "no edit taken")
+  ok(w.store():find('"gears":"n:7"', 1, true) and not w.store():find('"_version":"1.5.0"', 1, true),
+    "what the file says now is noted, under this version: " .. w.store())
+  -- from here an edit is told
+  local w2 = again(w, H.with({gears = 4}))
+  ok(w2.logged("4 gears") and w2.logged("it says 4 now, 7 then"), "the next edit wins")
+end)

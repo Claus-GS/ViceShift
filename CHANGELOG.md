@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- **A car taken from its driver keeps its engine.** With *Ignition start* on, a standing car you get into has its
+  engine off and the key to turn. A car that had someone at its wheel as you got in was switched off the same way,
+  though its engine was running: it now stays on, with no key to turn. The log names it.
+- **The key doesn't start a dead engine.** A destroyed engine, a wreck or a car under water has no key to turn, and
+  a half turn of the stick starts nothing: the engine is the game's there. What the game says of a car's engine is
+  read once, on a car that runs and drives, and believed only where it reads sound there; the log line that names
+  the readings is `a car that runs reads engine health ...`.
+- **Launch control waits for the starter.** It no longer arms during the second the starter turns.
+- **A slide is not reverse.** A slide or a spin past about 107 degrees, where the car travels against its nose, was
+  taken for reversing: the panel showed R, the gear's speed limit lifted, drift torque stopped and the score's
+  chain was lost. Reversing is now a car that backs up from rest, or travels backwards with the brake in and the
+  throttle out; it stays reverse until the car no longer goes backwards. A slide on the throttle scores to 120
+  degrees and keeps its chain to 150, as the score's own rule says.
+- **The spawn point waits for the map.** Going back (L1 + D-pad up) to a spawn point far away, the game is asked to
+  load the ground there, and the car is kept at the spot, standing, until the ground is loaded: then it is let go
+  as it was, with its speed. Near by, where the ground is loaded, nothing waits and the car arrives at once as
+  before. The wait ends by itself after five seconds, and where the game tells nothing of the ground there is none.
+- **An edited line of `config.lua` wins over the menu's older value.** A setting changed once in the menu used to
+  beat every later edit of its line in `config.lua`, silently. Now a line edited after the menu's change wins: the
+  menu's value for it is let go, a note says so and `ViceHook.log` names the setting and both values. A value
+  changed in the menu afterwards wins again, as ever. Nothing is taken for an edit on the first run of a new
+  version, whose zip brings its own `config.lua`.
+- **"Reset to config.lua" asks first.** The button wipes every setting and every in-car preset you changed, at one
+  press. It now asks *Sure? Reset everything*, and a second press within three seconds does it, as *Reset presets*
+  always has.
 - **The key switches the engine off too.** With the car standing still and both pedals out, let the left stick go
   and turn it a full circle: the engine is off, the panel says ENGINE OFF and the key's dial is up. Past the half
   the dial comes up lit and its dots go out as the stick goes on round. A half turn starts the engine again, once
@@ -9,11 +34,11 @@
   second, so steering, the end of a slide, rocking a car off its roof or a turn with a menu or the phone up never
   switch the engine off; `key_ignition` does the same from the keyboard. *Engine off by hand* under *Ignition
   start* on the Gearing page (`ignition_off`) switches it.
-- **A quick button for the in-car view.** Hold R1 and press D-pad up while you drive: first person, and the same
-  again for the chase camera. It switches the menu's *In-car view* setting and is kept like it. With R1 held the
-  up arrow is kept from the game, so the phone doesn't come up; the arrow before R1 is the game's as ever.
-  `pad_view` in `config.lua` sets other buttons or none, `key_view` a key. The menu's *In-car view* row names the
-  button.
+- **A quick button for the in-car view.** Hold R1 and click the right stick (R3) while you drive: first person,
+  and the same again for the chase camera. It switches the menu's *In-car view* setting and is kept like it. With
+  R1 held R3 is kept from the game and is no look behind; R3 on its own looks behind as ever. R1 with a D-pad
+  arrow or with L3 is left alone: other mods open their menus with those. `pad_view` in `config.lua` sets other
+  buttons or none, `key_view` a key. The menu's *In-car view* row names the button.
 - **The starter is heard.** Turning the key (the left stick's half turn) asks the game for its own start: the
   starter turns, and the engine runs when the game has it running, about a second. The key's start was "at once",
   which skips the game's starter and was silent. *Starter sound* on the Gearing page (`starter_sound`) switches it:
