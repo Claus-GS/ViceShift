@@ -156,6 +156,8 @@ Vice Shift: ViceShift.asi 1.6.0 is there, the shift buttons are kept from the ga
 | L2 + R2 held, standing in 1st | brake + throttle | Launch control: let the brake go to launch |
 | R1 + D-pad right held half a second | F12 | Menu: on/off and every setting |
 | R1 held, then D-pad up | `key_view` | In-car view on and off (first person and back), while you drive |
+| Left stick turned half a circle | `key_ignition` | The key: starts the engine when it is off |
+| Left stick turned a full circle, standing still | `key_ignition` | Switches the engine off |
 | Right stick, pushed left or right | | Look to that side (drift camera) |
 | R3, held | | Look behind (drift camera) |
 | L1, then D-pad down, held a second | | Set a spawn point where the car is |
@@ -170,6 +172,15 @@ For the mod's menu press R1 first or together with the arrow: the game doesn't g
 The in-car view's button takes R1 first: with R1 held the up arrow is kept from the game, and its press switches
 the view. The up arrow before R1 is the game's, and opens the phone. `pad_view` in `config.lua` sets other
 buttons (the last one named is the one to press), `key_view` a key.
+
+The key (*Ignition start* on the Gearing page). After a stall, and in a standing car you have just got into, the
+engine is off: the panel says so and a small dial shows the left stick. Turn the stick half a circle, either way,
+and the game's starter turns. A full circle of the stick switches a running engine off (*Engine off by hand*),
+where nothing else can be meant by it: the car standing still on its wheels, both pedals out for half a second,
+and the stick let go before the turn. Past the half the dial comes up with its dots lit, and they go out as the
+stick goes on round. Steering never does it, through the middle or round the rim, nor does a slide's end, rocking
+a car back onto its wheels, or a turn with a menu or the phone up. Let the stick go before you turn it again to
+start.
 
 A look swings the view round the car and changes no camera. Backing up from a stop with the brake held, the view turns to where you're going by itself and turns back when you drive off (*Reverse view* on the drift camera's page turns that off; R3 then looks back). Holding L1 for the game's wheel stands the drift camera aside (unless L1 is your clutch). All of these can be changed in `config.lua`. The headlights stay on your runner's own key (H under VODKA).
 
@@ -186,8 +197,9 @@ opens each; **Back**, Esc or Circle goes back, with the cursor on the row that o
   the game), whether the plugin's limiter and button hiding are working and each gear's top speed, race mode, the
   drift camera on/off, the in-car view on/off, the pad's shift rumble, the gear panel, the drift score, fixing the car on respawn;
 - **Gearing**: the number of gears, gear spread (lower = shorter, punchier low gears), gear length,
-  drift torque, shift time, the bog and the stall, the ignition start (turn the key after a stall) on/off and
-  its starter sound (the game's own starter turns; off: the engine is on at once),
+  drift torque, shift time, the bog and the stall, the ignition start (turn the key after a stall) on/off,
+  its starter sound (the game's own starter turns; off: the engine is on at once) and engine off by hand (a
+  full circle of the stick, with the car standing, switches the engine off),
   rev-matched downshifts, the clutch and its kick;
 - **Braking**: brake strength, engine braking, the handbrake drift assist;
 - **Drift camera settings**: swing, swing speed, distance, height, field of view, and the reverse view on/off (the

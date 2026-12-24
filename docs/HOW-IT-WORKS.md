@@ -98,6 +98,22 @@ more is asked of the game's: an "at once" would cut its starter short. Then the 
 the game didn't, and held on for a second and a half more. With `starter_sound` off the engine is on at once, 0.2 s
 after the half turn, with no starter.
 
+**Off by hand** (`ignition_off`, with `ignition`; `HAND.keyOffTick`). The stick turned a full circle, one way,
+within three seconds, switches a running engine off, where nothing else can be meant by it. The car has to stand
+(under 0.5 m/s) on all its wheels with both pedals out, with no menu, phone or held menu of the game's up, for half
+a second; then the stick has to be let go (inside 0.3 of its travel, and `key_ignition` up); only a turn begun
+after that counts, and it is dropped the moment any of it stops being so. A full circle and not the start's half,
+because a thumb rolled round the rim from one lock to the other is half a circle. So a turn begun while the car
+still rolled, the turn that started the engine carried on round, steering (through the middle or round the rim),
+a wobble at one side, and the stick whirled to rock a car off its roof all leave the engine alone. Past the half
+the key's dial shows the turn (`HAND.keyDial`): all its dots lit, going out as the stick goes on round, so that
+whoever tries the start's half turn sees there is more to it; up to the half nothing is drawn. Switched off, the
+engine is exactly as it is in a car just got into: asked off on every frame, ENGINE OFF on the panel, the key's
+dial up. A half turn starts it, once the stick has been let go in between, so one long turn isn't off and on
+again; a stall or getting in afresh never waits for that. `key_ignition` does both from the keyboard, one press
+each. On bikes the stick is the rider's and nothing is switched off. Both gear paths call it, the mod's own gears
+and the game's gearbox. While the engine runs it asks nothing of the game.
+
 **Launch control** (`launch_control`). Standing in first with the brake over half and the throttle over 90 % for
 0.4 s arms it: the cap holds the car, the needle holds at 62 % and the panel says LAUNCH. The brake let go, the power
 goes to `launch_boost` times and fades out over 1.5 s. Lifting the throttle lets go without a launch.

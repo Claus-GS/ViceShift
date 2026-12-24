@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **The key switches the engine off too.** With the car standing still and both pedals out, let the left stick go
+  and turn it a full circle: the engine is off, the panel says ENGINE OFF and the key's dial is up. Past the half
+  the dial comes up lit and its dots go out as the stick goes on round. A half turn starts the engine again, once
+  the stick has been let go in between. It takes a full circle, with the car on its wheels and at rest for half a
+  second, so steering, the end of a slide, rocking a car off its roof or a turn with a menu or the phone up never
+  switch the engine off; `key_ignition` does the same from the keyboard. *Engine off by hand* under *Ignition
+  start* on the Gearing page (`ignition_off`) switches it.
 - **A quick button for the in-car view.** Hold R1 and press D-pad up while you drive: first person, and the same
   again for the chase camera. It switches the menu's *In-car view* setting and is kept like it. With R1 held the
   up arrow is kept from the game, so the phone doesn't come up; the arrow before R1 is the game's as ever.

@@ -51,6 +51,8 @@ local DEFAULTS = {
                              -- the left stick (like a key) starts it
   key_ignition = "",         -- keyboard: this key starts it too; "" for none
   starter_sound = true,      -- the key's start is the game's own start: its starter is heard (false: on at once)
+  ignition_off = true,       -- the stick turned a full circle switches a running engine off: only with the car
+                             -- standing, both pedals out and the stick let go first
   native_gears = false,      -- the game's own gearbox, each car's own gears, shifted by hand (through the plugin)
   car_gears = false,         -- the mod's own gears, as many as the car has of its own (read through the plugin)
   protect_downshift = true,  -- refuse a downshift that would pass the rev limiter
@@ -157,7 +159,8 @@ local CHOICES = {units = {kmh = true, mph = true}}
 local MENU_KEYS = {
   mod_on = true,
   enabled = true, gears = true, bike_gears = true, spacing = true, top_speed_scale = true, shift_time = true,
-  lug = true, stall = true, ignition = true, starter_sound = true, protect_downshift = true, rev_match = true,
+  lug = true, stall = true, ignition = true, starter_sound = true, ignition_off = true, protect_downshift = true,
+  rev_match = true,
   handbrake_assist = true, block_buttons = true, hud = true, units = true,
   hud_scale = true, hud_x = true, hud_y = true, low_gear_torque = true, engine_braking = true, drift_cam = true,
   cam_swing = true, cam_lag = true, cam_distance = true, cam_height = true, cam_fov = true, cam_reverse = true,
@@ -1686,6 +1689,7 @@ HAND.TIPS = {
   {"Stall in too high a gear", "Far too high a gear at a crawl kills the engine"},
   {"Ignition start", "Engine off after a stall: turn the stick to start"},
   {"Starter sound", "The key start cranks the game's starter. Off: instant"},
+  {"Engine off by hand", "Standing still, pedals out: stick a full circle"},
   {"Rev-match downshifts", "Downshifts blip the throttle: no jolt"},
   {"Clutch kick", "How hard the car kicks as the clutch comes up"},
   {"Clutch", "Hold to free the engine, let go for a kick"},
@@ -2444,7 +2448,8 @@ function HAND.nativeTick(now, dt, car, pad, speed, busy)
   S.prevSpeed = speed  -- (for the check on the pushes, next frame: pushCheck)
   S.rpm = S.rpm + (clamp(N.rpm or IDLE, 0, 1) - S.rpm) * math.min(1, dt * 14)
   S.limiting = S.rpm >= 0.97 and throttle > 0.3 and not S.stalled
-  -- the key still works on the game's gearbox: off when got in, a half turn starts it
+  -- the key still works on the game's gearbox: off when got in, a half turn starts it, and switches it off standing
+  HAND.keyOffTick(now, car, pad, busy, speed, throttle, brake)
   if S.stalled and HAND.keyed(pad) then
     HAND.keyTick(now, dt, car, pad, busy, speed, throttle, true)
   elseif S.stalled or S.engineCut then
@@ -2512,6 +2517,55 @@ function HAND.keySay(fmt, ...)
   if HAND.KEYS.said <= 40 then vh.log(TAG .. ": " .. string.format(fmt, ...)) end
 end
 HAND.KEYS = {strikes = 0, off = false, ENGINE = "VEHICLE::SET_VEHICLE_ENGINE_ON"}
+-- Off by hand (Dec 24: the same commenter, "You cannot turn the engine off once it is started"). With ignition_off
+-- the stick turned a full circle (or key_ignition pressed) switches a running engine off, where nothing else can be
+-- meant by it: the car standing on its wheels (KEY_STILL), both pedals out, for KEY_PARK ms, and the stick let go
+-- (KEY_REST) since then. A full circle and not the start's half: a thumb rolled round the rim from one lock to the
+-- other is half a circle, and steering is never to switch an engine off. So none of these does it: a turn begun
+-- while the car still rolled; the turn that started the engine, carried on round; steering, through the middle or
+-- round the rim; the stick whirled to rock a car off its roof; a turn with a menu, the phone or one of the game's
+-- held menus up. Past the half the key's dial shows, its dots going out as the stick goes on round (HAND.keyDial):
+-- whoever tries the start's half turn sees that there is more to it. The engine is then off as it is in a car just
+-- got into (ENGINE OFF on the panel, the key's dial) and a half turn starts it again, once the stick has been let
+-- go in between (S.keyWait): one long turn isn't off and on again.
+HAND.KEY_STILL = 0.5              -- m/s
+HAND.KEY_PARK = 500
+HAND.KEY_REST = 0.3
+HAND.KEY_OFF_TURN = 2 * math.pi   -- a full circle,
+HAND.KEY_OFF_MS = 3000            -- within this long
+-- The stick let go and the keyboard's key up: where a turn of the key by hand begins
+function HAND.keyRest(pad)
+  if cfg.key_ignition ~= "" and HAS.key_down then
+    local ok, down = pcall(vh.key_down, cfg.key_ignition)
+    if ok and down then return false end
+  end
+  local lx, ly = pad and pad.lx or 0, pad and pad.ly or 0
+  return type(lx) ~= "number" or type(ly) ~= "number" or lx * lx + ly * ly < HAND.KEY_REST ^ 2
+end
+-- Each frame, before the engine's own rules: the key turned back?
+function HAND.keyOffTick(now, car, pad, busy, speed, throttle, brake)
+  local parked = cfg.ignition_off and not S.stalled and not S.engineCut and not busy and not S.shy and not S.bike and
+                 S.onWheels and speed < HAND.KEY_STILL and throttle < 0.05 and brake < 0.05 and HAND.keyed(pad)
+  -- (frames the gearbox didn't run for, a pause or the mod switched off, don't count as standing)
+  local gap = S.keySeen ~= nil and now - S.keySeen > 250
+  S.keySeen = now
+  if not parked or gap then
+    if S.keyArmed then S.keyAng, S.keyPrev, S.keyFrom = 0, nil, nil end  -- a turn under way is dropped
+    S.keyParkAt, S.keyArmed = nil, false
+    return
+  end
+  S.keyParkAt = S.keyParkAt or now
+  if not S.keyArmed then
+    if now - S.keyParkAt < HAND.KEY_PARK or not HAND.keyRest(pad) then return end
+    S.keyArmed = true
+    S.keyAng, S.keyPrev, S.keyFrom = 0, nil, nil
+  end
+  if not HAND.keyTurned(pad, now, false, HAND.KEY_OFF_TURN, HAND.KEY_OFF_MS) then return end
+  S.keyParkAt, S.keyArmed = nil, false
+  S.stalled, S.keyOff, S.keyWait, S.stallSince, S.crankUntil = true, true, true, nil, nil
+  HAND.engine(car, false)
+  HAND.keySay("the key turned with the car standing: the engine is off (gear %d)", S.gear)
+end
 -- Is there a key to turn here?
 function HAND.keyed(pad)
   local K = HAND.KEYS
@@ -2560,6 +2614,9 @@ function HAND.keyTick(now, dt, car, pad, busy, speed, throttle, catches)
         if cfg.limiter_buzz then try("PAD::SET_CONTROL_SHAKE", 0, 150, 160) end
       end
     end
+  elseif S.keyWait then
+    -- switched off by hand: the stick is let go before the next turn counts
+    if HAND.keyRest(pad) then S.keyWait = nil end
   elseif HAND.keyTurned(pad, now, busy) then
     S.crankUntil = now + (cfg.starter_sound and 0 or HAND.KEY_CRANK)
   end
@@ -2606,12 +2663,16 @@ end
 function HAND.keyDial(now, g)
   local K = HAND.KD
   local started = S.keyStartedAt and now - S.keyStartedAt < 900
-  if not (S.engineCut or started) or S.shy then return end
+  -- the key being turned back with the engine running (HAND.keyOffTick), past the half: all its dots lit, going
+  -- out as the stick goes on round to the full circle that switches the engine off
+  local back = S.keyArmed and not S.engineCut and math.abs(S.keyAng or 0) >= HAND.KEY_TURN
+  if not (S.engineCut or started or back) or S.shy then return end
   S.drew = true
   local cx, cy, r = K.X, K.Y, K.R
   local function at(a, rr) return cx + g.W(rr or r) * math.cos(a), cy - g.H(rr or r) * math.sin(a) end
-  local green = started or S.crankUntil
+  local green = not back and (started or S.crankUntil)
   local done = green and 1 or math.min(1, math.abs(S.keyAng or 0) / HAND.KEY_TURN)
+  if back then done = clamp(2 - math.abs(S.keyAng) / HAND.KEY_TURN, 0, 1) end
   local lit = math.floor(done * K.N + 0.5)
   local hot = green and 0x6CF08AFF or 0xFFFFFFFF
   if not green and S.keyNoCatch and now - S.keyNoCatch < 700 then hot = 0xFF3B30FF end  -- turned over, no catch
@@ -2642,7 +2703,8 @@ function HAND.keyDial(now, g)
   HAND.kdWrite(g, "L", sx, sy - g.H(9), 16, hot, 1)
 end
 
-function HAND.keyTurned(pad, now, busy)
+-- (TURN and MS: how far round and within how long; the start's half circle when left out)
+function HAND.keyTurned(pad, now, busy, turn, ms)
   if cfg.key_ignition ~= "" and HAS.key_down and not busy then
     local ok, down = pcall(vh.key_down, cfg.key_ignition)
     if ok and down then S.keyAng, S.keyPrev = 0, nil return true end
@@ -2653,7 +2715,7 @@ function HAND.keyTurned(pad, now, busy)
     return false
   end
   local a = math.atan(ly, lx)
-  if not S.keyPrev or now - (S.keyFrom or now) > HAND.KEY_MS then
+  if not S.keyPrev or now - (S.keyFrom or now) > (ms or HAND.KEY_MS) then
     S.keyAng, S.keyPrev, S.keyFrom = 0, a, now
     return false
   end
@@ -2663,7 +2725,7 @@ function HAND.keyTurned(pad, now, busy)
   if math.abs(d) > HAND.KEY_FLICK then S.keyAng, S.keyFrom = 0, now return false end
   -- one way only: turning back undoes it
   S.keyAng = S.keyAng + d
-  if math.abs(S.keyAng) >= HAND.KEY_TURN then
+  if math.abs(S.keyAng) >= (turn or HAND.KEY_TURN) then
     S.keyAng, S.keyPrev, S.keyFrom = 0, nil, nil
     return true
   end
@@ -2770,7 +2832,7 @@ local function gearbox(now, dt, car, pad, speed)
   if S.armKey then
     -- just got into a standing car, with a key to turn: the engine is off until it is turned
     S.armKey = false
-    if HAND.keyed(pad) and speed < 2 then S.stalled, S.keyOff = true, true end
+    if HAND.keyed(pad) and speed < 2 then S.stalled, S.keyOff, S.keyWait = true, true, nil end
   end
   if HAND.nativeOn(now) then return HAND.nativeTick(now, dt, car, pad, speed, busy) end
   if HAND.NATIVE.live then HAND.NATIVE.live, S.wantBest = false, true end  -- back on the mod's own gears
@@ -2799,6 +2861,7 @@ local function gearbox(now, dt, car, pad, speed)
   -- comes back in first or second, with the clutch in, in reverse, or rolling fast enough for the gear, after a
   -- moment's cranking
   local keyed = HAND.keyed(pad)
+  HAND.keyOffTick(now, car, pad, busy, speed, throttle, brake)
   if S.stalled and keyed then
     HAND.keyTick(now, dt, car, pad, busy, speed, throttle, g <= 2 or clutch or S.reversing or road >= RESTART_X)
   elseif S.engineCut then
@@ -2816,7 +2879,7 @@ local function gearbox(now, dt, car, pad, speed)
   elseif g >= 3 and road < STALL_X and not clutch and not S.reversing and S.onWheels then
     S.stallSince = S.stallSince or now
     if now - S.stallSince >= STALL_MS then
-      S.stalled, S.stallSince, S.kickUntil, S.shock = true, nil, 0, nil
+      S.stalled, S.stallSince, S.kickUntil, S.shock, S.keyWait = true, nil, 0, nil, nil
       if cfg.limiter_buzz then try("PAD::SET_CONTROL_SHAKE", 0, 220, 200) end
       if keyed then HAND.engine(car, false) end
       HAND.keySay("stalled in gear %d at %.0f km/h (throttle %.0f %%)%s", g, speed * 3.6, throttle * 100,
@@ -3650,7 +3713,10 @@ function HAND.menuPage(page)
     if cfg.lug then checkbox("stall", "Stall in too high a gear") end
     -- (his word, Dec 23, 12:59 AM: "let's add in gearing switchable on off for the ignition start")
     checkbox("ignition", "Ignition start")
-    if cfg.ignition then checkbox("starter_sound", "Starter sound") end
+    if cfg.ignition then
+      checkbox("starter_sound", "Starter sound")
+      checkbox("ignition_off", "Engine off by hand")
+    end
     checkbox("rev_match", "Rev-match downshifts")
     local where = cfg.pad_clutch ~= "" and PAD_NAME[cfg.pad_clutch] or (cfg.key_clutch ~= "" and cfg.key_clutch)
     if checkbox("clutch", "Clutch" .. (where and " on " .. where or ": no button set")) then claimClutch() end

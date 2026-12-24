@@ -10,6 +10,8 @@ A sequential manual gearbox and a drift camera for GTA VI story mode. Needs Vice
 | L1 (Xbox LB), held | `key_clutch` | Clutch, when it's turned on in the menu |
 | R1 + D-pad right held half a second | F12 | Menu: on/off and every setting |
 | R1 held, then D-pad up | `key_view` | In-car view on and off, while you drive (R1 first: the arrow alone is the phone) |
+| Left stick turned half a circle | `key_ignition` | The key: starts the engine when it is off (after a stall, or in a car you just got into) |
+| Left stick turned a full circle | `key_ignition` | Switches the engine off: standing still, both pedals out, the stick let go first |
 | Right stick, pushed left or right | | Look to that side (drift camera) |
 | R3, held | | Look behind (drift camera; it turns round by itself when you back up from a stop) |
 
