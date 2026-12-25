@@ -3,7 +3,7 @@
 -- users ask for on a rival mod's page" and "a quick switch between automatic and manual".
 -- What the game gets of the pad is the plugin's mask (w.st.hide): a button's bit set there is kept from the game.
 local H = dofile("tests/support/sim.lua")
-local PLUGIN = '{"version":2,"build":"1.6.0","hooked":true,"native":true,"inside":true,"back":true,"chase":true,' ..
+local PLUGIN = '{"version":2,"build":"1.7.0","hooked":true,"native":true,"inside":true,"back":true,"chase":true,' ..
   '"rule":true,"looks":true}'
 local BIT = {a = 1 << 0, b = 1 << 1, x = 1 << 2, y = 1 << 3, ls = 1 << 7, rs = 1 << 8, lb = 1 << 9, rb = 1 << 10,
   up = 1 << 11, down = 1 << 12, left = 1 << 13, right = 1 << 14}

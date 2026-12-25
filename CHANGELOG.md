@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.7.0 (2026-12-25)
 
 - **R3's look behind is no camera cut any more.** The game has a look behind of its own on R3, and it cut its camera
   round at the press, out of sight under the drift camera's view, at a cost in frames. While the drift camera shows,

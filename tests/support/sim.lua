@@ -63,7 +63,7 @@ end
 H.tops = tops
 H.T = tops(68.6, 6)  -- every car gets the same gears: 6th to 247 km/h
 
-H.PLUGIN = '{"version":2,"build":"1.6.0","hooked":true,"chase":true,"rule":true,"looks":true}'
+H.PLUGIN = '{"version":2,"build":"1.7.0","hooked":true,"chase":true,"rule":true,"looks":true}'
 H.PLACED = '{"ok":true,"frames":30,"calls":60,"first":false,"lens":true,"far":0}'
 
 function H.sim(opts)

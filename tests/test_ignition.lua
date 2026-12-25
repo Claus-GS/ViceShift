@@ -1264,7 +1264,7 @@ function()
     local base = {ignition = true}
     for k, v in pairs(c) do base[k] = v end
     local w = sim({config = H.with(base), pluginJson = c.native_gears and
-      '{"version":2,"build":"1.6.0","hooked":true,"native":true}' or nil})
+      '{"version":2,"build":"1.7.0","hooked":true,"native":true}' or nil})
     w.st.other = H.person()
     fake.enter(w.car)
     w.step(20, 0)

@@ -7,7 +7,7 @@
 -- of these tests still drive with that pair, set in config.lua (drive): an arrow is the hardest button to take, with
 -- the phone and the game's hold menus on it. The pair the mod comes with has its own tests at the end (stock).
 local H = dofile("tests/support/sim.lua")
-local PLUGIN = '{"version":2,"build":"1.6.0","hooked":true,"native":true,"inside":true,"back":true,"chase":true,' ..
+local PLUGIN = '{"version":2,"build":"1.7.0","hooked":true,"native":true,"inside":true,"back":true,"chase":true,' ..
   '"rule":true,"looks":true}'
 local UP, LEFT, RS = 1 << 11, 1 << 13, 1 << 8
 

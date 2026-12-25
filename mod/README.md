@@ -1,4 +1,4 @@
-# Vice Shift 1.6.0
+# Vice Shift 1.7.0
 
 A sequential manual gearbox and a drift camera for GTA VI story mode. Needs ViceHook 0.24.0 or newer and
 `ViceShift.asi` in the mods folder beside `ViceHook.dll`. https://github.com/Claus-GS/ViceShift

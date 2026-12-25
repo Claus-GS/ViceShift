@@ -131,7 +131,7 @@ Close the game first.
 newest version, or from [Releases](../../releases), then from a command prompt in ViceHook's folder:
 
 ```
-install.bat -Mod path\to\ViceShift-1.6.0.zip
+install.bat -Mod path\to\ViceShift-1.7.0.zip
 ```
 
 It installs into every mods folder it finds, and `install.bat -RemoveMod vice-shift` takes it out again. An
@@ -147,10 +147,10 @@ update keeps what you set in the menu; `config.lua` is replaced, so copy any edi
 Start the game. `ViceHook.log` in the mods folder should say, within a few seconds:
 
 ```
-ViceShift.asi: 1.6.0 loaded, under ViceHook 0.24.0
+ViceShift.asi: 1.7.0 loaded, under ViceHook 0.24.0
 ViceShift.asi: the shift buttons are kept from the game while manual is on (...)
-Vice Shift 1.6.0 loaded: manual, 6 gears (bikes 5), Circle up / Square down, F12 opens the menu
-Vice Shift: ViceShift.asi 1.6.0 is there, the shift buttons are kept from the game
+Vice Shift 1.7.0 loaded: manual, 6 gears (bikes 5), Circle up / Square down, F12 opens the menu
+Vice Shift: ViceShift.asi 1.7.0 is there, the shift buttons are kept from the game
 ```
 
 ## Controls
