@@ -3,6 +3,11 @@
 A Forza-style **sequential manual gearbox**, a **drift chase camera** and an **in-car view** for GTA VI story mode
 on PC, as a [ViceHook](https://github.com/0x000NULL/vicehook) mod.
 
+> [!IMPORTANT]
+> **Vice Shift is now part of [ViceUnleashed](https://github.com/Claus-GS/ViceUnleashed)**, with wheelies and a kickstart for bikes, rally stages, and a camera for helicopters and planes, all in one mod with one
+> menu. Get [ViceUnleashed](https://github.com/Claus-GS/ViceUnleashed/releases/latest) instead, and take Vice Shift out before
+> you install it (`ViceShift.asi` and `scripts\vice-shift` in the mods folder): the two can't run together.
+
 <p align="center">
   <img src="docs/media/chase-cam.webp" width="800"
        alt="Gameplay: the drift chase camera swings out as the car slides under a hotel canopy, with the gear panel in the corner">
