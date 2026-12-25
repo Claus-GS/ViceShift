@@ -80,14 +80,63 @@ function H.sim(opts)
     cams = {}, alive = {}, rendering = nil, renderOffs = 0, fovSets = 0, camAttaches = 0, propAttaches = 0,
     propDeleted = 0, propDetached = 0, destroyed = 0}
   local N = fake.natives
+  -- st.other: another at the wheel (the player, "using" the car, is still getting in: a car taken from its driver)
   N["VEHICLE::GET_PED_IN_VEHICLE_SEAT"] = function(v, seat)
-    if v == car and seat == -1 and st.driver and fake.player_vehicle == car then return fake.player end
+    if v ~= car or seat ~= -1 then return nil end
+    if st.other then return st.other end
+    if st.driver and fake.player_vehicle == car then return fake.player end
   end
+  -- On his way in, still on foot: st.entering, the game says which car he is getting into ("early": only asked the
+  -- one way, "door": only the other, true: both; st.enteringCar: another car than the one of the tests); st.jacking,
+  -- he is pulling somebody out; st.last, who last sat at the car's wheel. As it comes the game says none of the three.
+  N["PED::GET_VEHICLE_PED_IS_ENTERING"] = function(p, early)
+    if p == fake.player and fake.player_vehicle == nil and
+       (st.entering == true or st.entering == (early and "early" or "door")) then
+      return st.enteringCar or car
+    end
+  end
+  N["PED::IS_PED_JACKING"] = function(p) return p == fake.player and st.jacking == true end
+  N["VEHICLE::GET_LAST_PED_IN_VEHICLE_SEAT"] = function(v, seat)
+    if v == car and seat == -1 then return st.last end
+  end
+  -- What the game tells of a dead engine: its health (1000 whole; opts.health: another, 0 for a game whose call
+  -- tells nothing), a wreck (st.wreck), how much of the car is under water (st.wet). A dead engine doesn't run
+  -- (H.dead), and st.deadStarts counts the times the game was asked to put one on.
+  st.health, st.wreck, st.wet, st.deadStarts = opts.health or 1000, false, opts.wet or 0, 0
+  N["VEHICLE::GET_VEHICLE_ENGINE_HEALTH"] = function(v) return v == car and st.health or 0 end
+  N["ENTITY::IS_ENTITY_DEAD"] = function(e) return e == car and st.wreck == true end
+  N["ENTITY::GET_ENTITY_SUBMERGED_LEVEL"] = function(e) return e == car and st.wet or 0 end
+  local function dead() return st.broken == true end
   N["PED::IS_PED_SITTING_IN_ANY_VEHICLE"] = function() return fake.player_vehicle ~= nil end
   N["PED::IS_PED_ON_ANY_BIKE"] = function() return st.bike end
   N["VEHICLE::GET_VEHICLE_ESTIMATED_MAX_SPEED"] = function() return st.vmax end
   N["ENTITY::GET_ENTITY_SPEED"] = function() return math.sqrt(st.speed ^ 2 + st.lateral ^ 2) end
   N["ENTITY::GET_ENTITY_FORWARD_VECTOR"] = function() return {x = st.fwd.x, y = st.fwd.y, z = 0} end
+  -- the ground's shape (opts.ground): loaded round the place the car was last at home, and after a move of more than
+  -- GROUND_FAR metres only groundMs later; what the game says of it is true (the default here, as in a game that
+  -- tells nothing: false), "lies" (never loaded, it says) or "none" (the call fails). A car on ground that isn't
+  -- loaded, and not put anywhere in that frame, falls (st.fell)
+  st.ground = opts.ground
+  st.groundMs = opts.groundMs or 1500
+  st.groundAsked, st.groundReads, st.puts = 0, 0, 0
+  local function groundLoaded() return st.groundAt == nil or fake.now >= st.groundAt end
+  st.groundLoaded = groundLoaded
+  N["ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY"] = function()
+    st.groundReads = st.groundReads + 1
+    if st.ground == "none" then error("no such native here") end
+    if st.ground == "lies" then return st.lied ~= true end  -- (true where it drives, false after the first move)
+    if st.ground == nil then return false end
+    return groundLoaded()
+  end
+  N["STREAMING::REQUEST_COLLISION_AT_COORD"] = function() st.groundAsked = st.groundAsked + 1 end
+  N["ENTITY::SET_ENTITY_COORDS"] = function(e, v)
+    if e == nil then return end
+    local dx, dy = v.x - e.pos.x, v.y - e.pos.y
+    e.pos = {x = v.x, y = v.y, z = v.z}
+    st.puts, st.putOn = st.puts + 1, st.frameNo
+    st.lied = true
+    if dx * dx + dy * dy > 300 * 300 then st.groundAt = fake.now + st.groundMs end
+  end
   N["ENTITY::GET_ENTITY_COORDS"] = function(e) return {x = e.pos.x, y = e.pos.y, z = e.pos.z} end
   N["VEHICLE::IS_VEHICLE_ON_ALL_WHEELS"] = function() return st.wheels end
   N["ENTITY::HAS_ENTITY_COLLIDED_WITH_ANYTHING"] = function()  -- st.hit: it hit something this frame
@@ -101,10 +150,23 @@ function H.sim(opts)
            (h == HANDBRAKE and st.handbrake == true)
   end
   -- the engine: off, the throttle does nothing; and the game starts it again by itself on the throttle unless it
-  -- was told not to (opts.engineStaysOn: a game that doesn't take it being turned off)
-  st.engine, st.noAutoStart = true, false
-  N["VEHICLE::SET_VEHICLE_ENGINE_ON"] = function(v, on, _, noAuto)
+  -- was told not to (opts.engineStaysOn: a game that doesn't take it being turned off). Asked for "not at once",
+  -- the game starts it its own way: the starter turns, and is heard, for opts.starterMs (0.7 s), then the engine
+  -- runs (opts.starterNever: it doesn't). Anything asked "at once" meanwhile ends the starter: st.starterCut, and
+  -- st.starterRan says how long it had turned
+  st.engine, st.noAutoStart, st.starters = true, false, 0
+  N["VEHICLE::SET_VEHICLE_ENGINE_ON"] = function(v, on, atOnce, noAuto)
     if v ~= car or (not on and opts.engineStaysOn) then return end
+    if on and dead() then st.deadStarts = st.deadStarts + 1 end
+    if on and atOnce == false then
+      st.noAutoStart = noAuto == true
+      if not st.engine and not st.starterUntil then
+        st.starters, st.starterFrom = st.starters + 1, fake.now
+        st.starterUntil = opts.starterNever and math.huge or fake.now + (opts.starterMs or 700)
+      end
+      return
+    end
+    if st.starterUntil then st.starterCut, st.starterRan, st.starterUntil = true, fake.now - st.starterFrom, nil end
     st.engine, st.noAutoStart = on, noAuto == true
   end
   st.pushes, st.pushed, st.twist, st.twistNet, st.twists = 0, 0, 0, 0, 0
@@ -261,9 +323,14 @@ function H.sim(opts)
         pad.rt, pad.lt = st.keyThrottle and 0 or (throttle or 0), brake or 0
         fake.pad_state = pad
       end
-      if not st.engine and t > 0 and not st.noAutoStart and st.driver and fake.player_vehicle == car then
+      if st.starterUntil and fake.now >= st.starterUntil then  -- the starter has turned its time: it runs
+        st.engine, st.starterRan, st.starterUntil = true, fake.now - st.starterFrom, nil
+      end
+      if not st.engine and t > 0 and not st.noAutoStart and not st.starterUntil and st.driver and
+         fake.player_vehicle == car and not dead() then
         st.engine = true  -- the game's own start
       end
+      if dead() then st.engine = false end  -- (whatever was asked of it)
       if not st.engine then t = 0 end
       local p = math.max(1, st.power)
       local a
@@ -271,7 +338,7 @@ function H.sim(opts)
       st.brakeOffNow = false
       if braking > 0 and st.speed > 0 then a = -12 * braking
       elseif braking > 0 and t > 0.5 and st.speed > -0.05 then a = 0  -- a burnout: it stays where it is
-      elseif braking > 0 and st.speed <= 0.05 then a = -4 * braking
+      elseif braking > 0 and st.speed <= 0.05 then a = st.engine and -4 * braking or 0  -- (backing up: on the engine)
       else
         local v = math.abs(st.speed)
         local resist = math.min(0.3 + 0.004 * v ^ 1.5, v / H.DT) * (st.speed >= 0 and 1 or -1)
@@ -289,7 +356,9 @@ function H.sim(opts)
       local d = st.travel or st.fwd  -- where it goes: the nose, or (in a slide) somewhere else
       car.pos.x = car.pos.x + (d.x * st.speed + d.y * st.lateral) * H.DT
       car.pos.y = car.pos.y + (d.y * st.speed - d.x * st.lateral) * H.DT
+      st.frameNo = (st.frameNo or 0) + 1
       fake.frame(1)
+      if not st.groundLoaded() and st.putOn ~= st.frameNo then st.fell = true end  -- (nothing under it, and let go)
       plugin()
     end
   end
@@ -399,6 +468,14 @@ function H.peeked()
     local e, r, k = tostring(fake.logs[i]):match("peek: ease (%a+), nose rate (%-?[%d%.]+), nose kept (%a+)")
     if e then return e == "true", tonumber(r), k == "true" end
   end
+end
+
+-- Another person of the rig, as the game hands one over (GONE: one who is no longer there). Not one of fake.entities.
+function H.person(gone)
+  local p = fake.vehicle(0xBEEF, {x = 0, y = 0, z = 0})
+  table.remove(fake.entities)
+  p.kind, p.deleted = "ped", gone
+  return p
 end
 
 -- Drives through the gears to gear G at full throttle, shifting at 97 % of each gear's top.

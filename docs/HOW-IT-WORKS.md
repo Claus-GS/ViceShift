@@ -86,19 +86,61 @@ slowed (rolling and air included), which shows whether the game takes the number
 **The stall** (`stall`, with `lug`). In third or higher, below 7 % of the gear's top speed with the clutch out for
 half a second, the engine stalls: no drive, no extra power, the needle at nothing, STALLED on the panel. In first or
 second, with the clutch in, in reverse or above 12 % it cranks for 0.6 s and runs again (with the key, `ignition`:
-0.2 s after the half turn, which has taken its time already). The brake alone is left to
+on the game's starter, below). The brake alone is left to
 the game while stalled, since that is also how the car is put into reverse.
+
+**The starter** (`starter_sound`, with `ignition`). The key's start asks the game for its own start
+(`SET_VEHICLE_ENGINE_ON` with "at once" false): the starter turns and is heard, and the engine runs when the game has
+it running, as when the game starts a car itself. "At once" is the game's way of skipping that, and was why the
+key's start was silent. Nothing tells a mod when the engine has caught, so the mod's own engine counts as running
+from the turn of the key (the gear is on the panel, the pedals are its own) and for a second and a half nothing
+more is asked of the game's: an "at once" would cut its starter short. Then the engine is put on at once, in case
+the game didn't, and held on for a second and a half more. With `starter_sound` off the engine is on at once, 0.2 s
+after the half turn, with no starter.
+
+**A car taken from its driver** (`HAND.TAKE`, `HAND.takeTick`, `HAND.taken`) runs, and gets no key. The game calls a
+car the player's only once he sits in it, with the driver long out, so the player is watched on foot, with
+`ignition` on only: ten times a second one question of three, turn about. Which car he is getting into
+(`GET_VEHICLE_PED_IS_ENTERING`, asked both ways: its flag isn't documented) and whether he is pulling somebody out
+(`IS_PED_JACKING`). Of the car he is getting into it is asked who is at the wheel, and once who was last; the last
+one is asked after once more as he sits down. Another person at the wheel, pulled out, or last there and still
+about, within ten seconds, and the car was taken: its engine is left alone. Which of these the game answers was not
+known when this was written, so any one is enough and the log names it: `this car was taken from its driver (pulled
+out): its engine stays on, with no key to turn`. Nothing of it is asked at the wheel.
+
+**Off by hand** (`ignition_off`, with `ignition`; `HAND.keyOffTick`). The stick turned a full circle, one way,
+within three seconds, switches a running engine off, where nothing else can be meant by it. The car has to stand
+(under 0.5 m/s) on all its wheels with both pedals out, with no menu, phone or held menu of the game's up, for half
+a second; then the stick has to be let go (inside 0.3 of its travel, and `key_ignition` up); only a turn begun
+after that counts, and it is dropped the moment any of it stops being so. A full circle and not the start's half,
+because a thumb rolled round the rim from one lock to the other is half a circle. So a turn begun while the car
+still rolled, the turn that started the engine carried on round, steering (through the middle or round the rim),
+a wobble at one side, and the stick whirled to rock a car off its roof all leave the engine alone. Past the half
+the key's dial shows the turn (`HAND.keyDial`): all its dots lit, going out as the stick goes on round, so that
+whoever tries the start's half turn sees there is more to it; up to the half nothing is drawn. Switched off, the
+engine is exactly as it is in a car just got into: asked off on every frame, ENGINE OFF on the panel, the key's
+dial up. A half turn starts it, once the stick has been let go in between, so one long turn isn't off and on
+again; a stall or getting in afresh never waits for that. `key_ignition` does both from the keyboard, one press
+each. Both gear paths call it, the mod's own gears and the game's gearbox. While the engine runs it asks nothing of
+the game.
+
+**Motorbikes and quads** have no key (`HAND.keyed`). On a bike the stick leans the rider, and a mod with a kickstart
+(Vice Wheelie) switches the engine itself, each time the rider gets on; two mods asking the game for the opposite
+about one engine is a bike that won't start. So nothing here asks the game about a bike's engine: no ENGINE OFF as
+the rider gets on, and a stall is the mod's own (no drive for a moment, then it runs again). What is a bike is asked
+of the game (`IS_PED_ON_ANY_BIKE`) and, because that says no for some, looked up by name: `HAND.MOTORBIKES` and
+`QUADS`, the same lists as Vice Wheelie's.
 
 **Launch control** (`launch_control`). Standing in first with the brake over half and the throttle over 90 % for
 0.4 s arms it: the cap holds the car, the needle holds at 62 % and the panel says LAUNCH. The brake let go, the power
-goes to `launch_boost` times and fades out over 1.5 s. Lifting the throttle lets go without a launch.
+goes to `launch_boost` times and fades out over 1.5 s. Lifting the throttle lets go without a launch. It waits while
+the starter turns.
 
 **Standing aside** (a shop, a garage). The game has no "in a shop" for a mod to ask, so `standAside` goes by what
 it can see: the car has stood still (under 0.5 m/s) for 0.7 s inside a building (`GET_INTERIOR_FROM_ENTITY` not 0),
 or stands within 4 s of a fade to black. Then the drift camera is off, the panel isn't drawn, the gearbox takes no
-shifts and no button is kept from the game. It ends above 2.5 m/s (1.25 with the throttle in). Apart from that, a car
-standing still for a second with the throttle out has its shift buttons given to the game as well (the mod still
-shifts by them), so a menu the mod can't tell of still gets its Circle. With the developer's recorder on
+shifts and no button is kept from the game. It ends above 2.5 m/s (1.25 with the throttle in). With the developer's
+recorder on
 (`cam_debug`, not in a release), a standing car logs the building's id and whether the game's camera shows, up to
 eight times, to learn what a shop looks like.
 
@@ -116,6 +158,15 @@ like that, so a kerb or a brush that doesn't slow the car costs nothing.
 its own. When it's let out, the gap between the engine's revs and the wheels' (the road speed over the gear's top) sets
 a kick: the power goes up by `clutch_kick` times that gap and fades out over 0.4 s. A launch and the handbrake's
 kick use the same fade, with their own strength and length.
+
+**Neutral** (`neutral`; `HAND.N`, `S.neutral`). A shift down in first, with the car stopped: under 0.5 m/s for 0.3 s
+of frames, and not within 0.4 s of the shift down before it. So the presses of a driver who shifts down while he
+brakes to a stop never end in it, however many there are. In it the gearbox is as it is with the clutch held in: the
+rev bar follows the throttle and the cap takes the drive away. With both pedals out there is no cap, so the car rolls
+down a hill and gives way to a push; with the brake in there is, because the game backs a standing car up on a held
+brake. A shift up is first, or the gear for the speed if the car has rolled off, with the clutch's kick if the revs
+are up. A pause keeps it; getting out, a respawn, the spawn point and the automatic are out of it. It needs the
+plugin, whose cap is all that holds the car, and the game's own gearbox (`native_gears`) has none.
 
 **Low-gear torque.** The game's automatic would be in a higher gear at most speeds, so holding a short gear would
 otherwise feel weak. The mod raises the car's power (`SET_VEHICLE_CHEAT_POWER_INCREASE`) by how much shorter the
@@ -207,6 +258,42 @@ own; when ViceHook hooks a newly loaded SDL3.dll or moves its hook, the plugin h
 ViceHook's unload handler puts the original jump back (only if it is still the plugin's). `plugin/test/hook_test.cpp`
 runs this code on real machine code under Linux.
 
+## The mod's buttons
+
+**The quick buttons** (`HAND.QUICK`, `HAND.quick`): two pad buttons, the first held and then the last one pressed,
+that switch something while driving. `pad_view` (R1, then R3) switches `cam_inside`, the setting of the menu's
+*In-car view* row, and `pad_toggle` (R1, then L1) `enabled`, that of its *Manual gears* row; each is kept as the menu
+keeps it. At the press, with no hold. The game has work for the button pressed (R3 looks behind, L1 is the weapons'),
+and does it at the press, so from the frame R1 is held the plugin keeps it from the game (the button mask, as for the
+spawn point's arrows and the menu combo's), and a button pressed for one of them is nothing else of the mod's until
+it is let go: it is taken out of that frame's `HAND.pad()`, so R3 is no look behind and L1 no clutch, no spawn point
+and no wheel for the camera to stand aside for. Both in one frame, or R3 up to 0.2 s before R1, work too, but the
+game has had the press by then; not so L1, whose tap takes out a weapon: an L1 the game has had is the game's, and so
+is every L1 while the player aims or has a weapon out. They work only at the wheel, with the mod's menu shut, and not
+over the pause menu, the map, a held menu of the game's, the phone, a shop, another mod's menu, or with L1 held for
+the spawn point.
+
+The pairs are ones no other mod of the same author's has: R1 with an arrow or with L3 opens ViceRally's and Vice
+Wheelie's menus. `checkButtons` looks a pair over as the settings are read, and leaves it off with a word in the log
+where its last button is a shift button, the menu's arrow or the other quick button's, where one pair lies within
+another, or where it would be the spawn point's own.
+
+**Changing them** (`HAND.BTN`; the menu's *Buttons* and *Keyboard* pages). A row that is pressed waits eight seconds
+for the new button. Meanwhile the other rows are drawn as words, so the arrows and Cross move nothing in the menu;
+Circle is a button like the others; the keys that are bound do nothing; and the game gets none of the buttons until
+they are let go (`S.capHide`). A button with other work in the game is refused with the reason, and the row waits on.
+What is taken goes into the store like any menu value and is bound again on the spot (`HAND.bindAll`, `vh.hotkey` with
+nil taking the old key off), and `vh.input_claim`'s word on another mod that has the button is shown as a warning, not
+a refusal.
+
+**Whose menu is open.** While another menu has the pad, no gear may be shifted by its buttons. ViceMenu says
+`menu_opened` and `menu_closed` with nothing in them, ViceRally the same with `{"by": "vice-rally"}`. Vice Shift
+keeps who has said so (`HAND.MENUS`), and says it of its own menu as `{"by": "vice-shift"}`, and as `viceshift:menu`
+with `{"open": true or false}`. The end is said once the buttons that shut the menu are let go, so the press is
+nobody else's. `vh.emit` reaches the mod that sent it too, so its own word is passed over. A mod that stops with its
+menu open never says that it is shut: so any other's `menu_closed` ends every open menu but ViceMenu's, and the gears
+can't stay blocked.
+
 ## The drift camera
 
 The drift camera is the game's own third-person camera, placed by `ViceShift.asi` on every frame the game draws.
@@ -284,10 +371,10 @@ looks straight to that side (until it is back under 0.35, so a stick held near t
 backing up the view turns to where the car goes. A look is no other camera: it is an angle (180 or 90 degrees) that
 the script says with every word (`look`), with how long the view may take to get there (`looks`). The plugin adds
 it to the rule's direction through a spring of its own, critically damped and solved exactly, that settles within
-that time: 0.3 s for a look by hand, 0.5 s into and out of the reverse view (`HAND.LOOK_S`, `HAND.BACK_S`, sliders
-on the Developer page; under 0.02 s it is a cut). So the camera is swung round the car, a little further on every
-drawn frame, and the rule goes on underneath: letting go, the view comes back to where the rule has got to
-meanwhile.
+that time: 0.3 s for a look to a side, 0.5 s behind and back, held by hand or backing up (`HAND.LOOK_S`,
+`HAND.BACK_S`, sliders on the Developer page; under 0.02 s it is a cut). So the camera is swung round the car, a
+little further on every drawn frame, and the rule goes on underneath: letting go, the view comes back to where the
+rule has got to meanwhile.
 
 - The angle is never wrapped: back from behind, the view returns the way it came. To the view straight across
   (behind, from none) it goes on the way it is turning, else round the side the swing leans to, so that it passes
@@ -298,6 +385,23 @@ meanwhile.
   exception: then ours begins looking that way.
 - Standing aside with a look held (the mod switched off, the script silent), the view swings back first and only
   then eases to the game's own camera.
+
+**R3 and the game** (`HAND.lookTick`, `HAND.LOOK`). The game looks behind on R3 too, and its camera cuts there at
+the press. Our view is written over that camera, so nobody saw the cut, but it was one: "the camera switch only
+happens when R3 is held down. If it's just from reverse, it doesn't seem like it's happening" (the owner, Dec 24,
+with the frame rate falling at it). Backing up, no button is pressed and the game's camera stays where it is. So for
+as long as the drift camera shows, the plugin keeps R3 from the game (its bit in the button mask, there before the
+press), and R3 held is the same move as backing up. That a cut under the view costs frames because upscaling and
+frame generation start anew at one is a guess; that the two looks differed in nothing else is not.
+
+- A press is whose it was as it began, until it is let go. One that was kept stays kept when the camera steps aside
+  (the phone opened over a look: the game's camera would cut at once); one the game has had (R3 held as the camera
+  comes on, or out of the pause menu) stays the game's.
+- It is the game's, and no look of ours, with an arrow of its hold menus down (R3 sets Quick Navigation's direction)
+  and with L3: both sticks clicked are its Focus Mode, L3 first or up to 0.25 s after R3. L3 later than that is the
+  horn, under a look that goes on.
+- Where the drift camera doesn't show (off, on foot, first person, not to be placed) the game has R3 as if the mod
+  weren't there. R3 as a shift button or the clutch is that in manual, and a look in automatic.
 
 Until this the looks were cuts, at the owner's word of Dec 21 ("no gradual transition"): a gradual look through
 blends had been slow and choppy. Swung on every drawn frame it is neither, which is what he asked for on Dec 23
@@ -404,6 +508,8 @@ Bends differ by up to 6 degrees as they begin (the racing line sees them coming)
 
 **When it can't.** The plugin says why, the drift camera carries on as if the switch were off, and the player is told
 once. The same after four seconds in which the game stayed in third person.
+
+**Its quick button** (`pad_view`, `key_view`): R1 held, then R3. See *The mod's buttons*.
 
 **What it costs.** It reads the game's memory as the drift camera does (*What it costs* there), through the quick
 question to Windows. Before that its seven guarded reads a frame cost about 5 ms a frame with ViceHook 0.24.0.

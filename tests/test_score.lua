@@ -1,13 +1,14 @@
 -- The drift score: points while sliding, the multiplier, the grace time and banking, a hit, the setting, the box.
 local H = dofile("tests/support/sim.lua")
 
--- a slide of `deg` degrees to the right (left with a negative angle) at `speed` m/s, for `secs` seconds
-local function slide(w, secs, deg, speed)
+-- a slide of `deg` degrees to the right (left with a negative angle) at `speed` m/s, for `secs` seconds (`brake`:
+-- with the brake pedal in)
+local function slide(w, secs, deg, speed, brake)
   local a = math.rad(deg)
   w.st.travel = {x = math.sin(a), y = math.cos(a)}
   for _ = 1, math.floor(secs * 60) do
     w.st.speed = speed or 20
-    w.step(1, 0)
+    w.step(1, 0, brake)
   end
 end
 
@@ -156,10 +157,30 @@ test("a spin or reversing loses the chain", function()
   slide(w, 2, 30)
   slide(w, 0.5, 160)
   ok(w.label("LOST"), "spun out")
+  -- backing up: against the nose with the brake in (at 130 degrees, short of a spin: it is the reversing)
   local v = drive()
   slide(v, 2, 30)
-  slide(v, 0.5, 170)
+  slide(v, 0.5, 130, 20, 1)
   ok(v.label("LOST"), "reversing")
+end)
+
+-- The review of Dec 24: past 107 degrees a slide counted as reversing, so the chain was lost there, short of the 120
+-- degrees a slide scores to and the 150 that are a spin.
+test("a slide past 107 degrees is a slide still: it scores to 120 degrees, and the chain lives to 150", function()
+  local w = drive()
+  slide(w, 2, 30)
+  local p = points()
+  ok(p and p > 0, "(a chain: " .. tostring(p) .. ")")
+  slide(w, 1, 115)
+  ok(not w.label("LOST"), "115 degrees: not lost")
+  ok(points() and points() > p, "and it scores: " .. tostring(points()))
+  slide(w, 0.4, 140)  -- (the travel swings round to it through the last scoring degrees)
+  p = points()
+  slide(w, 0.4, 140)
+  ok(not w.label("LOST"), "140 degrees: not lost")
+  eq(points(), p, "no points past 120, the chain waiting")
+  slide(w, 1, 40)
+  ok(points() and points() > p, "back in a slide within the wait: the same chain goes on: " .. tostring(points()))
 end)
 
 test("race mode and drift_score = false show nothing", function()

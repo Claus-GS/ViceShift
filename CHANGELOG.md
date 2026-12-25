@@ -2,6 +2,77 @@
 
 ## Unreleased
 
+- **R3's look behind is no camera cut any more.** The game has a look behind of its own on R3, and it cut its camera
+  round at the press, out of sight under the drift camera's view, at a cost in frames. While the drift camera shows,
+  R3 is now kept from the game, and holding it swings the view round just as backing up does, in half a second. It
+  stays the game's everywhere else: on foot, in the in-car view, with the drift camera off or out of the way, under
+  the menus of a held D-pad arrow, and clicked together with L3. (What else the game does with R3 alone in a car
+  waits for that too.)
+- **Buttons and keys are changed in the menu.** *Buttons >* on the main page has a row for each of the pad's
+  buttons: shift up, shift down, the clutch, the menu, the in-car view and automatic/manual. Press a row, then the
+  new button; where it takes two, hold the first and press the second. *Keyboard >* under it does the same for the
+  keys. A button with other work in the game or in the mod (the handbrake, a pair's own) is refused, and the line at
+  the foot says why; one that another mod uses as well is taken, and the line says whose it is. Shift up, shift down
+  and the clutch trade places when one is given another's. Triangle (Delete on the keyboard) sets none, and *Reset
+  buttons* goes back to `config.lua`'s. VODKA's F5 to F10, ViceMenu's F4 and ViceHook's Insert can't be taken.
+- **A quick switch between automatic and manual.** Hold R1 and press L1 (`pad_toggle`; `key_toggle` for a key): the
+  game shifts, and the same again gives you your own gears, in the gear for your speed. L1 on its own is what it
+  always was, and while you aim or have a weapon out R1 and L1 are the game's.
+- **Neutral.** *Neutral under 1st* on the Gearing page (`neutral`, off as the mod comes): stopped in first, a shift
+  down is N. The engine revs freely, the held brake only holds the car, and with the pedals out it can roll. A shift
+  up is first again, with a kick if the revs are up. It never comes while you drive, nor by a shift down too many as
+  you brake to a stop.
+- **Ten motorbikes and quads were taken for cars** where the game itself didn't say they were bikes, and got a car's
+  gears: the motorbikes `alvinov1`, `nightblade2`, `pulsebike`, `ragno`, `sfb1000` and `sovereign107`, and the quads
+  `blazer`, `blazer2`, `blazer3` and `blazer5`.
+- **No key to turn on motorbikes and quads.** *Ignition start* is for cars. A bike's engine is the game's, or that of
+  a mod with a kickstart (Vice Wheelie): Vice Shift doesn't switch it off when you get on or when it stalls, and
+  there is no second starter on top of the kickstart.
+- **Other mods can tell when Vice Shift's menu is open.** It says `menu_opened` and `menu_closed`, as ViceMenu does,
+  with `{"by": "vice-shift"}`, and `viceshift:menu` with `{"open": true or false}`. It listens to ViceRally's in the
+  same way, so no gear is shifted while another mod's menu has the buttons.
+- **A car taken from its driver keeps its engine.** With *Ignition start* on, a standing car you get into has its
+  engine off and the key to turn. A car you pulled someone out of was switched off the same way, though its engine
+  was running: it now stays on, with no key to turn, and so does one whose driver has just run off. The mod watches
+  you get in for it: who sits at the wheel, whether you pull somebody out, who sat there last. The log says which.
+- **The key doesn't start a dead engine.** A destroyed engine, a wreck or a car under water has no key to turn, and
+  a half turn of the stick starts nothing: the engine is the game's there. What the game says of a car's engine is
+  read once, on a car that runs and drives, and believed only where it reads sound there; the log line that names
+  the readings is `a car that runs reads engine health ...`.
+- **Launch control waits for the starter.** It no longer arms during the second the starter turns.
+- **A slide is not reverse.** A slide or a spin past about 107 degrees, where the car travels against its nose, was
+  taken for reversing: the panel showed R, the gear's speed limit lifted, drift torque stopped and the score's
+  chain was lost. Reversing is now a car that backs up from rest, or travels backwards with the brake in and the
+  throttle out; it stays reverse until the car no longer goes backwards. A slide on the throttle scores to 120
+  degrees and keeps its chain to 150, as the score's own rule says.
+- **The spawn point waits for the map.** Going back (L1 + D-pad up) to a spawn point far away, the game is asked to
+  load the ground there, and the car is kept at the spot, standing, until the ground is loaded: then it is let go
+  as it was, with its speed. Near by, where the ground is loaded, nothing waits and the car arrives at once as
+  before. The wait ends by itself after five seconds, and where the game tells nothing of the ground there is none.
+- **An edited line of `config.lua` wins over the menu's older value.** A setting changed once in the menu used to
+  beat every later edit of its line in `config.lua`, silently. Now a line edited after the menu's change wins: the
+  menu's value for it is let go, a note says so and `ViceHook.log` names the setting and both values. A value
+  changed in the menu afterwards wins again, as ever. Nothing is taken for an edit on the first run of a new
+  version, whose zip brings its own `config.lua`.
+- **"Reset to config.lua" asks first.** The button wipes every setting and every in-car preset you changed, at one
+  press. It now asks *Sure? Reset everything*, and a second press within three seconds does it, as *Reset presets*
+  always has.
+- **The key switches the engine off too.** With the car standing still and both pedals out, let the left stick go
+  and turn it a full circle: the engine is off, the panel says ENGINE OFF and the key's dial is up. Past the half
+  the dial comes up lit and its dots go out as the stick goes on round. A half turn starts the engine again, once
+  the stick has been let go in between. It takes a full circle, with the car on its wheels and at rest for half a
+  second, so steering, the end of a slide, rocking a car off its roof or a turn with a menu or the phone up never
+  switch the engine off; `key_ignition` does the same from the keyboard. *Engine off by hand* under *Ignition
+  start* on the Gearing page (`ignition_off`) switches it.
+- **A quick button for the in-car view.** Hold R1 and click the right stick (R3) while you drive: first person,
+  and the same again for the chase camera. It switches the menu's *In-car view* setting and is kept like it. With
+  R1 held R3 is kept from the game and is no look behind; R3 on its own looks behind as ever. R1 with a D-pad
+  arrow or with L3 is left alone: other mods open their menus with those. The menu's Buttons page (`pad_view` and
+  `key_view` in `config.lua`) sets other buttons, a key or none. The menu's *In-car view* row names the button.
+- **The starter is heard.** Turning the key (the left stick's half turn) asks the game for its own start: the
+  starter turns, and the engine runs when the game has it running, about a second. The key's start was "at once",
+  which skips the game's starter and was silent. *Starter sound* on the Gearing page (`starter_sound`) switches it:
+  off, the engine is on at once as before.
 - **Every helicopter and plane is left alone.** Five of the game's 23 aircraft were missing from the mod's list (the
   Cargobob, the Crake, the police Maverick, the Valkyrie and the Lazer) and were taken for cars: they got gears, a
   speed cap and the drift camera, and Circle and Square, which are an aircraft's rudder, were kept from the game.

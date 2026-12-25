@@ -1,6 +1,7 @@
 -- Standing aside in a shop or a garage: the game's camera, no panel, no shifting, and Circle is the game's again.
 local H = dofile("tests/support/sim.lua")
 local CAM = H.with({drift_cam = true})
+local KEPT = 6 | 1 << 8  -- Circle and Square, and with the drift camera showing R3, its look behind (HAND.lookTick)
 
 local function parked(opts)
   local w = H.sim(opts or {config = CAM})
@@ -32,7 +33,7 @@ test("standing inside a building, the mod stands aside: the game's camera, no pa
   ok(w.st.speed > 3, "driving: " .. w.kmh())
   ok(w.camOn(), "the drift camera is back")
   eq(w.gear(), "1", "the panel is back, still in first")
-  eq(w.st.hide, 6, "Circle and Square are kept again")
+  eq(w.st.hide, KEPT, "Circle and Square are kept again")
   ok(w.logged("driving again"), "logged")
 end)
 
@@ -48,7 +49,7 @@ test("a fade to black with the car standing: aside after it too, until the car d
   ok(w.logged("standing after a fade"), "the log says why")
   w.step(60 * 2, 1)
   ok(w.camOn(), "back once it drives")
-  eq(w.st.hide, 6, "buttons kept again")
+  eq(w.st.hide, KEPT, "buttons kept again")
 end)
 
 test("a fade at speed (a tunnel's cut, a mission's) doesn't stand the mod aside", function()
@@ -68,16 +69,16 @@ test("standing outside with the throttle out: the mod stays, and Circle and Squa
   -- and had the game's Circle and Square on the buttons he shifts by. His word, Dec 22: "completely disabled")
   local w = parked()
   w.step(30, 0)
-  eq(w.st.hide, 6, "kept at first")
+  eq(w.st.hide, KEPT, "kept at first")
   w.step(60 * 5, 0)
-  eq(w.st.hide, 6, "and after five seconds at a standstill")
+  eq(w.st.hide, KEPT, "and after five seconds at a standstill")
   ok(w.camOn(), "the drift camera stays")
   eq(w.gear(), "1", "the panel stays")
   w.press("b")
   w.step(3, 0)
   eq(w.gear(), "2", "and the mod shifts")
   w.step(10, 1, 1)
-  eq(w.st.hide, 6, "kept with the throttle in too (a launch)")
+  eq(w.st.hide, KEPT, "kept with the throttle in too (a launch)")
   ok(not w.logged("stands aside"), "never aside")
 end)
 
