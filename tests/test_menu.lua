@@ -398,7 +398,13 @@ test("closing the menu with the combo puts back what its arrow moved in that hal
   fake.pad_state.rb, fake.pad_state.right = false, false
   w.step(3, 1)
   ok(not w.label("Manual gears") and not w.label("Gears"), "closed")
-  eq(w.store(), before, "and the gears are back as they were")
+  local function sorted(json)  -- (the keys of a saved table come in no fixed order)
+    local parts = {}
+    for part in json:gmatch("[^{},]+") do parts[#parts + 1] = part end
+    table.sort(parts)
+    return table.concat(parts, ",")
+  end
+  eq(sorted(w.store()), sorted(before), "and the gears are back as they were")
 end)
 
 test("pad_menu (config only) names other buttons, or none; a mistake goes back to R1 + D-pad right", function()

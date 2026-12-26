@@ -6,7 +6,7 @@
 -- it reads the pad through the plugin, which keeps the buttons of the mod's last word from it (w.st.hide), and only
 -- while that word is under 0.4 s old. (How the plugin does that, and the swing itself: plugin/test/hook_test.cpp.)
 local H = dofile("tests/support/sim.lua")
-local PLUGIN = '{"version":2,"build":"1.6.0","hooked":true,"native":true,"inside":true,"back":true,"chase":true,' ..
+local PLUGIN = '{"version":2,"build":"1.7.0","hooked":true,"native":true,"inside":true,"back":true,"chase":true,' ..
   '"rule":true,"looks":true}'
 local RS, FIRST = 1 << 8, '{"ok":true,"first":true}'
 

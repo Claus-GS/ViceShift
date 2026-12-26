@@ -27,7 +27,7 @@
 -- The drift camera is a scripted chase camera that swings with the slide: it looks along where the car is going more
 -- than where it points, like the chase cams of Assetto Corsa or Forza. It stands aside while the phone is open.
 
-local VERSION = "1.6.0"
+local VERSION = "1.7.0"
 local TAG = "Vice Shift"
 local MENU = "Vice Shift " .. VERSION     -- the in-game window's title
 local OWNER = "vice-shift drift camera"  -- the tag on the camera's hidden prop (vh.entity_owner)

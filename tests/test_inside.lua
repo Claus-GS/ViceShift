@@ -3,7 +3,7 @@
 -- plugin/test/hook_test.cpp.)
 local H = dofile("tests/support/sim.lua")
 local YES, WAIT, NO = '{"ok":true,"first":true}', '{"ok":true,"first":false}', '{"ok":false,"why":"another mod has it"}'
-local PLUGIN = '{"version":2,"build":"1.6.0","hooked":true,"native":true,"inside":true,"back":true,"chase":true,' ..
+local PLUGIN = '{"version":2,"build":"1.7.0","hooked":true,"native":true,"inside":true,"back":true,"chase":true,' ..
   '"rule":true,"looks":true}'
 
 -- the "viceshift:neck" events since the test began

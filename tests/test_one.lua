@@ -6,7 +6,7 @@
 -- camera shows and the log says why. (The rule, the looks' swing and the placing are the plugin's:
 -- plugin/chasefx.h, plugin/test/hook_test.cpp.)
 local H = dofile("tests/support/sim.lua")
-local CHASE = '{"version":2,"build":"1.6.0","hooked":true,"native":true,"inside":true,"back":true,"chase":true,' ..
+local CHASE = '{"version":2,"build":"1.7.0","hooked":true,"native":true,"inside":true,"back":true,"chase":true,' ..
   '"rule":true,"looks":true}'
 -- the plugin of the first frame-by-frame camera (installs 24 to 27, Dec 23): it works the view out, looks are cuts
 local CUTS = '{"version":2,"build":"1.5.0","hooked":true,"native":true,"inside":true,"back":true,"chase":true,' ..
