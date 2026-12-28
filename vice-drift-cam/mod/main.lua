@@ -1073,7 +1073,7 @@ function CAM.perf()
   end
   F.ms, F.frames, F.ticks = F.ms + ms, F.frames + (S.tickFrames or 1), F.ticks + 1
   F.longest = math.max(F.longest, S.frameTime or 0)
-  local view = S.one and "chase" or (CAM.IN.ok and CAM.IN.first and "in-car") or "the game's own"
+  local view = S.one and "chase" or (CAM.IN.since and CAM.IN.ok and CAM.IN.first and "in-car") or "the game's own"
   F.views[view] = (F.views[view] or 0) + 1
   if F.ms < 10000 then return end
   local avg, most = 0, 0
