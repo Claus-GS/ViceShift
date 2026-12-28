@@ -305,6 +305,21 @@ test("a bicycle, an EV and a skipped model stay automatic", function()
   end
 end)
 
+test("no aircraft of the game's is driven: no gears, no cap, and Circle and Square stay its rudder", function()
+  for _, name in ipairs({"buzzard", "cargobob", "crake", "dzy200", "dzy80", "maverick", "polmav", "seasparrow",
+    "supervolito", "swift", "valkyrie", "volatus", "216cstreamer", "dodo", "duster", "duster2", "jet", "jet2",
+    "lazer", "mallard", "mammatus", "nimbus", "shamal"}) do
+    fake.reset()
+    local w = H.sim({name = name})
+    fake.enter(w.car)
+    w.step(120, 1)
+    w.press("b")
+    eq(w.gear(), nil, name .. " has no gear panel")
+    eq(w.st.cap, 0, name .. " has no cap")
+    eq(w.st.hide, 0, name .. " keeps its buttons")
+  end
+end)
+
 test("a passenger gets nothing", function()
   local w = H.sim()
   w.st.driver = false

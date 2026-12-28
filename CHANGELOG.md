@@ -73,6 +73,9 @@
   starter turns, and the engine runs when the game has it running, about a second. The key's start was "at once",
   which skips the game's starter and was silent. *Starter sound* on the Gearing page (`starter_sound`) switches it:
   off, the engine is on at once as before.
+- **Every helicopter and plane is left alone.** Five of the game's 23 aircraft were missing from the mod's list (the
+  Cargobob, the Crake, the police Maverick, the Valkyrie and the Lazer) and were taken for cars: they got gears, a
+  speed cap and the drift camera, and Circle and Square, which are an aircraft's rudder, were kept from the game.
 - **Nothing of the mod's over the game's held menus.** Holding the D-pad's down, right or left arrow opens a menu of
   the game's (down is its Quick Navigation). From the moment one of them goes down the gear panel, the key's dial
   and the drift score's box leave the screen and the mod's menu can't be opened. They are back once the arrow is
