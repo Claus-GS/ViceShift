@@ -2,7 +2,7 @@
 
 A drift chase camera and an in-car view for GTA VI story mode. Only cameras: nothing here changes how a car drives.
 They are the cameras of [Vice Shift](https://github.com/Claus-GS/ViceShift). If you use Vice Shift you have them
-already; use one or the other.
+already, and so you do with ViceUnleashed: beside either of them this mod switches itself off.
 
 Needs ViceHook 0.24.0 or newer, game build 1.0.2.1, and `ViceDriftCam.asi` in the mods folder beside `ViceHook.dll`.
 

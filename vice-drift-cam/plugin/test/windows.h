@@ -48,6 +48,7 @@ typedef struct {
 
 // set by the test
 extern HMODULE g_testSdl;            // what GetModuleHandleW(L"SDL3.dll") gives
+extern const wchar_t* g_testOther;   // another mod's plugin that is loaded, or null
 extern void* g_testButtonFn;         // what GetProcAddress(sdl, "SDL_GetGamepadButton") gives
 extern ULONGLONG g_testNow;          // GetTickCount64
 
@@ -66,6 +67,7 @@ inline LONG64 InterlockedCompareExchange64(volatile LONG64* d, LONG64 x, LONG64 
     return __sync_val_compare_and_swap(d, c, x);
 }
 inline HMODULE GetModuleHandleW(const wchar_t* name) {
+    if (g_testOther && wcscmp(name, g_testOther) == 0) return reinterpret_cast<HMODULE>(0x9999);
     return wcscmp(name, L"SDL3.dll") == 0 ? g_testSdl : nullptr;
 }
 inline void* GetProcAddress(HMODULE m, const char* name) {

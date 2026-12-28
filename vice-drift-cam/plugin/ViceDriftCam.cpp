@@ -603,6 +603,33 @@ void unhook() {
     // jump no longer leads there, as the swap above put ViceHook's own target back.
 }
 
+// ---- the mods that have these cameras already
+//
+// Vice Shift and ViceUnleashed hook the same pad function and the same camera calls, and each hooks the pad again when
+// it finds another jump over its own. Two mods doing that end up calling each other without end, which crashes the
+// game. So with either of them loaded this plugin hooks nothing, and says so to the mod (hello's "other").
+void sayHello();
+const char* g_other;  // script thread
+
+const char* otherMod() {
+    if (GetModuleHandleW(L"ViceUnleashed.asi")) return "ViceUnleashed";
+    if (GetModuleHandleW(L"ViceShift.asi")) return "Vice Shift";
+    return nullptr;
+}
+
+// Looks for them again. True: one is there. Our jump comes out if it is still the one at the function; under another's
+// it stays where it is, and is not put back on top.
+bool standsBack() {
+    const char* const other = otherMod();
+    if (other != g_other) {
+        g_other = other;
+        if (other) log("%s is loaded and has the same cameras: this plugin does nothing beside it", other);
+        if (other && g_hooked.load() && stillHooked()) unhook();
+        sayHello();
+    }
+    return other != nullptr;
+}
+
 // ---- the game build the addresses belong to
 //
 // Two checks before anything is hooked or called: ViceHook names this executable 1.0.2.1 (its timestamp, or its build
@@ -1466,9 +1493,9 @@ void chaseTick(Ent car, bool driving, ULONGLONG now) {
 // ---- events
 
 void sayHello() {
-    char json[96];
-    snprintf(json, sizeof(json), "{\"build\":\"%s\",\"hooked\":%s}", MG_VERSION_STR,
-             g_hooked.load() ? "true" : "false");
+    char json[128];
+    snprintf(json, sizeof(json), "{\"build\":\"%s\",\"hooked\":%s,\"other\":\"%s\"}", MG_VERSION_STR,
+             g_hooked.load() ? "true" : "false", g_other ? g_other : "");
     if (pEmit) pEmit("vicedriftcam:plugin", json);
 }
 
@@ -1617,12 +1644,13 @@ void scriptMain() {
         const int64_t began = perfNow();
         if (now >= nextLook) {
             nextLook = now + (g_hooked.load() ? 2000 : 500);
-            if (g_hooked.load() && !stillHooked()) {
+            const bool back = standsBack();
+            if (!back && g_hooked.load() && !stillHooked()) {
                 g_hooked.store(false);  // ViceHook moved its hook: ours went with it
                 gaveUp = false, waits = 0;
                 log("SDL_GetGamepadButton was hooked again by ViceHook: looking again");
             }
-            if (!g_hooked.load() && !gaveUp) {
+            if (!back && !g_hooked.load() && !gaveUp) {
                 const HookResult r = tryHook();
                 if (r == HOOK_DONE) {
                     sayHello();
@@ -1639,7 +1667,7 @@ void scriptMain() {
         if (g_hooked.load()) reportReads(now), gateTick(), upTick();
         const Ent me = playerPed();
         const Ent car = me.valid() ? vehicleOf(me) : Ent{};
-        const bool driving = car.valid() && driverOf(car) == me;
+        const bool driving = !g_other && car.valid() && driverOf(car) == me;
         neckTick(car, driving, now);
         chaseTick(car, driving, now);
         g_spentScript.add(perfNow() - began);

@@ -1347,6 +1347,7 @@ local function menu()
 end
 
 local function toggleMenu()
+  if S.other then return end
   if not HAS.ui then return vh.notify(TAG .. ": this ViceHook has no in-game windows (needs 0.12 or newer)") end
   if (S.paused or S.shy) and not S.menuOpen then return end  -- (not over the pause menu, the map or a hold menu)
   S.menuOpen = not S.menuOpen
@@ -1669,7 +1670,7 @@ local function frameClock(now)
 end
 
 vh.on_frame(function()
-  if S.failed then return end
+  if S.failed or S.other then return end
   local now = vh.ticks()
   local F = CAM.F
   F.on, F.now, F.pad, F.phone, F.gtAsked = true, now, nil, nil, false
@@ -1757,6 +1758,14 @@ vh.on("vicedriftcam:next", function() S.wantNext = "D-pad up" end)
 vh.on("vicedriftcam:plugin", function(_, v)
   local first, info = S.plugin ~= true, type(v) == "table" and v or {}
   S.plugin, S.hooked = true, info.hooked == true
+  local other = type(info.other) == "string" and info.other ~= "" and info.other or nil
+  if other and not S.other then  -- (that mod has the same cameras: the plugin's otherMod)
+    CAM.leave()
+    S.menuOpen = false
+    vh.log(TAG .. ": " .. other .. " is installed and has these cameras: this mod is off beside it")
+    vh.notify(TAG .. " is off: " .. other .. " has the same cameras")
+  end
+  S.other = other
   if first then
     CAM.ONE.dead, CAM.ONE.told = nil, nil  -- (a plugin just loaded: the chase camera is tried again)
     vh.log(TAG .. ": ViceDriftCam.asi " .. tostring(info.build or "?") .. " is there")

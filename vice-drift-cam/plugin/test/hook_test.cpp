@@ -11,6 +11,7 @@
 #include "../ViceDriftCam.cpp"
 
 HMODULE g_testSdl;
+const wchar_t* g_testOther;
 void* g_testButtonFn;
 ULONGLONG g_testNow = 1000000;
 
@@ -1829,6 +1830,16 @@ int main() {
     CHECK(after == before, "someone else's jump is left as it is");
 
     CHECK(g_relay != nullptr, "one relay page, used again: no new page per hook");
+    // a mod with the same cameras: nothing of ours stays in the pad's way
+    CHECK(tryHook() == HOOK_DONE && !standsBack(), "alone: hooked");
+    g_testOther = L"ViceUnleashed.asi";
+    CHECK(standsBack() && !g_hooked.load(), "ViceUnleashed is loaded: our jump comes out");
+    memcpy(&after, sdl, 8);
+    CHECK(after == before, "and the function is as it was before");
+    g_testOther = L"ViceShift.asi";
+    CHECK(standsBack(), "Vice Shift as well");
+    g_testOther = nullptr;
+    CHECK(!standsBack(), "neither: this one works");
     gateTests(button);
     upTests(button);
     CHECK(imageMade(), "memory for the stand-in game image");

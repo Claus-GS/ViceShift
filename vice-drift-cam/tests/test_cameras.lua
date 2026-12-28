@@ -132,3 +132,17 @@ test("config.lua has every setting, each at its default", function()
   for k, v in pairs(defaults) do eq(set[k], v, k) end
   for k in pairs(set) do ok(defaults[k] ~= nil, k .. " is no setting") end
 end)
+
+test("beside a mod with the same cameras this one does nothing, and says so once", function()
+  local w = drive({pluginJson = '{"build":"1.0.0","hooked":false,"other":"ViceUnleashed"}'})
+  local n = #fake.emitted
+  fake.press("F12")
+  fake.press("F11")
+  w.step(300, 0.6)
+  eq(#fake.emitted, n, "words to the plugin")
+  eq(#fake.draws, 0, "drawn")
+  eq(w.count("this mod is off beside it"), 1, "said")
+  fake.event("vicedriftcam:plugin", H.PLUGIN)
+  w.step(60, 0.6)
+  ok(w.camOn(), "the other one gone: the chase camera")
+end)
