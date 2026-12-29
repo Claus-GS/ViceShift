@@ -1,8 +1,16 @@
 # Third-party material
 
-Vice Shift' own code is MIT (`LICENSE`). The release zip holds only that code.
+ViceShift's own code is MIT (`LICENSE`). The release zip holds that code and the menu's two fonts.
+ViceShift is by Claus and MIT. The menu's pictures (`mod/banner*.png`, `mod/icon-*.png`) are its own too.
 
-The source repository also holds these, for the offline tests (`tools/`), unchanged from ViceHook's Lua template:
+The menu's letters are two fonts, unchanged, each with its licence beside it in `mod/` and in the zip:
+
+- **Yellowtail** (`Yellowtail-Regular.ttf`), Apache License 2.0: `Yellowtail-LICENSE.txt`.
+- **Barlow Semi Condensed** (`BarlowSemiCondensed-Medium.ttf`, `-SemiBold.ttf`), SIL Open Font License 1.1:
+  `Barlow-OFL.txt`.
+
+The source repository also holds these, for the offline tests (`tools/`), from ViceHook's Lua template
+(`tools/fake-game.lua` has a small change, so a mod of several files can be tested):
 
 - `tools/fake-game.lua`, `tools/test.lua`, `tools/vh.lua` and `tools/vh.d.lua` come from
   [ViceHook](https://github.com/0x000NULL/vicehook) (Copyright (c) 2026 Ethan Aldrich, MIT).
@@ -22,6 +30,3 @@ uses it is our own:
 - [fp-drivecam](https://github.com/reqlay/fp-drivecam)
 - [FirstPersonRealism](https://github.com/watafoki/FirstPersonRealism)
 - [ViceHook](https://github.com/0x000NULL/vicehook)
-
-Vice Shift is a fan-made mod. It is not made by, endorsed by or affiliated with Rockstar Games or Take-Two
-Interactive. Grand Theft Auto and GTA are their trademarks.

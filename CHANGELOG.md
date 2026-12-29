@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.8.1
+
+- **ViceShift is one word now**, in the menu and everywhere else, like my other mods. Nothing else has changed.
+
+## 1.8.0
+
+- **A new menu**, still on F12 or R1 + D-pad right. Cars, bikes, camera, screen and options each have their own page. What
+  you set in the old one is kept.
+- **R1 + R3 goes through all the cameras**: the game's own, drift, driver's seat, hood, bumper. It used to switch only the
+  in-car view.
+- **Your phone can be seen from every camera.** While it is out the game's own camera shows.
+- **Circle and Square work on the game's own screens**, like the card before a race. When the car has stood for three seconds
+  with nothing pressed they are the game's; press the clutch or touch a pedal and you shift again.
+- **Side-by-sides are cars, and the Nimbe and Aphid scooters are motorbikes.**
+- **Less work on every frame** for the gear panel, the drift camera and the key.
+- **It works next to my other mods**: ViceWheelie, ViceRally, ViceManual, ViceDrag and ViceDriftCam, in any mix. Only one
+  of them does the gears, one has the camera, and one menu is open at a time.
+
 ## 1.7.0 (2026-12-25)
 
 - **R3's look behind is no camera cut any more.** The game has a look behind of its own on R3, and it cut its camera
@@ -26,9 +44,9 @@
   gears: the motorbikes `alvinov1`, `nightblade2`, `pulsebike`, `ragno`, `sfb1000` and `sovereign107`, and the quads
   `blazer`, `blazer2`, `blazer3` and `blazer5`.
 - **No key to turn on motorbikes and quads.** *Ignition start* is for cars. A bike's engine is the game's, or that of
-  a mod with a kickstart (Vice Wheelie): Vice Shift doesn't switch it off when you get on or when it stalls, and
+  a mod with a kickstart (ViceWheelie): ViceShift doesn't switch it off when you get on or when it stalls, and
   there is no second starter on top of the kickstart.
-- **Other mods can tell when Vice Shift's menu is open.** It says `menu_opened` and `menu_closed`, as ViceMenu does,
+- **Other mods can tell when ViceShift's menu is open.** It says `menu_opened` and `menu_closed`, as ViceMenu does,
   with `{"by": "vice-shift"}`, and `viceshift:menu` with `{"open": true or false}`. It listens to ViceRally's in the
   same way, so no gear is shifted while another mod's menu has the buttons.
 - **A car taken from its driver keeps its engine.** With *Ignition start* on, a standing car you get into has its
@@ -229,7 +247,7 @@ set of numbers or a report of what you see is very welcome: see *Help wanted* in
 
 ## 1.4.0 (2026-12-20)
 
-**Manual Gears is now Vice Shift.** The plugin is `ViceShift.asi` and the Lua mod lives in `scripts\vice-shift`. From
+**Manual Gears is now ViceShift.** The plugin is `ViceShift.asi` and the Lua mod lives in `scripts\vice-shift`. From
 an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-gears` first, and copy
 `scripts\manual-gears\store.json` into `scripts\vice-shift` to keep your menu settings.
 
@@ -305,7 +323,7 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
 - **After a respawn you're in first.** A respawn in a race put the car back on the road in the gear it crashed in,
   a high one that bogs. Not every respawn fades the screen, so the mod now also sees the car being put somewhere it
   couldn't have driven to (or turned round on the spot) and picks the gear for its speed: first, from a standstill.
-- **One switch for everything.** The menu's top row, "Vice Shift (everything)" (`mod_on`), turns the whole mod off
+- **One switch for everything.** The menu's top row, "ViceShift (everything)" (`mod_on`), turns the whole mod off
   at once: the gears, the drift camera, the gear panel, the rumble and the score, with the buttons back with the
   game. The menu still opens (F12, or R1 + D-pad right) to turn it on again, as it was. "Manual gears" and
   "Drift camera" keep their own switches. To make room, the plugin's line under them shows only when something is wrong.
@@ -375,7 +393,7 @@ an older Manual Gears install, take out `ManualGears.asi` and `scripts\manual-ge
 - **Fewer camera changes.** The camera is carried round with the car only in a donut (once the nose has come a
   full round in one go), no longer in every quick turn or low-speed weave: a slide's start, a spin, a U-turn and
   looking around change no camera.
-- **Bikes, quads and bicycles are left to Vice Bike** while that mod says it is there: Vice Shift's gears and camera
+- **Bikes, quads and bicycles are left to Vice Bike** while that mod says it is there: ViceShift's gears and camera
   stand aside for them.
 - **After the mod reloads, the drift camera still stands aside for cutscenes.** It used to start before the game
   said its own camera was showing again, took the game for one that can't say, and stayed over cutscenes until you

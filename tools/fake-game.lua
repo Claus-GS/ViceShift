@@ -1446,7 +1446,7 @@ local function sandbox(vh)
     if loaded[name] ~= nil then return loaded[name] end
     local rel = name:gsub("%.", "/") .. ".lua"
     local dir = fake.dir or "."
-    local text, chunk = readFile(dir .. "/" .. rel), "@" .. fake.mod.folder .. "/" .. rel
+    local text, chunk = fake.files[rel] or readFile(dir .. "/" .. rel), "@" .. fake.mod.folder .. "/" .. rel
     if not text then text, chunk = readFile(dir .. "/../lib/" .. rel), "@lib/" .. rel end
     if not text then error('require "' .. name .. '": no ' .. rel .. " in the mod's folder or in scripts\\lib", 2) end
     loaded[name] = true
@@ -1649,6 +1649,16 @@ function fake.frame(n)
     end
     for _, f in ipairs(fake.frameFns) do f() end
     fake.pressed = {}
+    -- A short layer with the speed's digits in it is a panel's picture kept from frame to frame: the tests look at what is
+    -- in it (a long one is a dial's art, its scale's numbers with it)
+    local open = {}
+    for _, d in ipairs(fake.draws) do
+      local kept, live = d.kind == "layer" and fake.layers[d.layer] or nil, false
+      for _, k in ipairs(kept or {}) do live = live or (k.text or ""):find("^%d$") ~= nil end
+      if live and #kept <= 12 and d.dx == 0 and d.dy == 0 then for _, k in ipairs(kept) do open[#open + 1] = k end
+      else open[#open + 1] = d end
+    end
+    fake.draws = open
   end
 end
 function fake.answer(text)

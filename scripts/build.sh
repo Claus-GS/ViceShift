@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds Vice Shift from source and makes the release zip. Linux, WSL or MSYS2; CI runs the same script.
+# Builds ViceShift from source and makes the release zip. Linux, WSL or MSYS2.
 #
 #   scripts/build.sh            lint, test, build ViceShift.asi, make dist/ViceShift-<version>.zip
 #   scripts/build.sh --no-lint  without luacheck
@@ -27,11 +27,11 @@ WINDRES=${WINDRES:-x86_64-w64-mingw32-windres}
 VERSION=$(sed -n 's/^version *= *\([0-9.]*\).*/\1/p' mod/manifest.ini)
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "mod/manifest.ini: no version" >&2; exit 1; }
 IFS=. read -r MAJ MIN PAT <<< "$VERSION"
-grep -q "^local VERSION = \"$VERSION\"" mod/main.lua || { echo "mod/main.lua's VERSION isn't $VERSION" >&2; exit 1; }
+grep -q "VERSION = \"$VERSION\"" mod/settings.lua || { echo "mod/settings.lua's VERSION isn't $VERSION" >&2; exit 1; }
 grep -q "#define MG_VERSION_MAJOR $MAJ$" plugin/version.h && grep -q "#define MG_VERSION_MINOR $MIN$" plugin/version.h &&
   grep -q "#define MG_VERSION_PATCH $PAT$" plugin/version.h || { echo "plugin/version.h isn't $VERSION" >&2; exit 1; }
 grep -q "^## $VERSION" CHANGELOG.md || { echo "CHANGELOG.md has no '## $VERSION' section" >&2; exit 1; }
-echo "== Vice Shift $VERSION"
+echo "== ViceShift $VERSION"
 
 # ---- lint and test
 if [ "$LINT" = 1 ]; then
@@ -39,7 +39,8 @@ if [ "$LINT" = 1 ]; then
   luacheck . --no-color --quiet
 fi
 echo "== Lua tests"
-"$LUA" tools/test.lua | tail -n 1  # pipefail: a failed test stops the build
+ls tests/test_*.lua | xargs -P "$(nproc)" -I{} sh -c '"$1" tools/test.lua "$2" > /tmp/$$.out 2>&1 && s=0 || s=1
+  echo "$2: $(tail -n 1 /tmp/$$.out)"; [ $s = 0 ] || grep -A4 "^FAIL" /tmp/$$.out; rm -f /tmp/$$.out; exit $s' _ "$LUA" {}
 echo "== plugin hook test"
 mkdir -p build
 g++ -std=c++17 -O2 -Wall -Wextra -Wno-unused-function -I plugin/test plugin/test/hook_test.cpp -o build/hook_test
@@ -49,7 +50,7 @@ build/hook_test | tail -n 1
 echo "== ViceShift.asi"
 "$WINDRES" -I plugin plugin/ViceShift.rc -O coff -o build/ViceShift.res.o
 "$CXX" -std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -shared -static -static-libgcc -static-libstdc++ -s \
-  -o build/ViceShift.asi plugin/ViceShift.cpp build/ViceShift.res.o \
+  -I plugin -o build/ViceShift.asi plugin/ViceShift.cpp build/ViceShift.res.o \
   -Wl,--no-insert-timestamp,--exclude-all-symbols
 imports=$(x86_64-w64-mingw32-objdump -p build/ViceShift.asi | sed -n 's/^\tDLL Name: //p' | sort | tr '\n' ' ')
 [ "$imports" = "KERNEL32.dll msvcrt.dll " ] || { echo "unexpected imports: $imports" >&2; exit 1; }
@@ -62,7 +63,7 @@ rm -rf "$STAGE" && mkdir -p "$STAGE/asi" "$STAGE/scripts/vice-shift"
 cat > "$STAGE/vicemod.json" <<JSON
 {
   "id": "vice-shift",
-  "name": "Vice Shift",
+  "name": "ViceShift",
   "version": "$VERSION",
   "author": "Claus",
   "game_build": "1.0.2.1",
@@ -71,23 +72,16 @@ cat > "$STAGE/vicemod.json" <<JSON
 JSON
 cp build/ViceShift.asi "$STAGE/asi/"
 cp mod/config.lua mod/manifest.ini mod/README.md LICENSE NOTICE.md "$STAGE/scripts/vice-shift/"
-# main.lua and dev.lua (the menu's Developer page, part of the mod since 1.5.0) without the developer's own
-# measuring: the blocks between "-- >>> dev" and "-- <<< dev" (the frame-rate meter, the slow frame's split, the
-# camera's recorder: cam_debug) stay on the developer's PC. tests/test_release.lua drives the mod cut the same way.
-MEASURING='>>> dev|<<< dev|HAND\.lap|LAP_MS|kindSay|DEV\.frame|dev\.frame|dev: perf|a slow frame'
-RECORDER='camRecord|camdebug|HAND\.rec|cfg\.cam_debug|DEFAULTS\.cam_debug|GET_FINAL_RENDERED_CAM|write_file'
-for f in main.lua dev.lua; do
-  sed '/^ *-- >>> dev/,/^ *-- <<< dev/d' "mod/$f" > "$STAGE/scripts/vice-shift/$f"
-  if grep -nE "$MEASURING|$RECORDER" "$STAGE/scripts/vice-shift/$f"; then
-    echo "the developer's measuring is still in the release's $f" >&2; exit 1
-  fi
-  "$LUA" -e "assert(loadfile('$STAGE/scripts/vice-shift/$f'))" < /dev/null
+for f in main core settings keys buttons letters panel gears beside menu; do
+  cp "mod/$f.lua" "$STAGE/scripts/vice-shift/"
+  "$LUA" -e "assert(loadfile('$STAGE/scripts/vice-shift/$f.lua'))" < /dev/null
 done
-# (and nothing a release ships tells anyone to switch the recorder on)
-if grep -nE 'cam_debug|camdebug' "$STAGE/scripts/vice-shift/config.lua" "$STAGE/scripts/vice-shift/README.md"; then
-  echo "the release's config.lua or README.md names the camera's recorder" >&2; exit 1
-fi
-grep -q 'HAND.devLoad()' "$STAGE/scripts/vice-shift/main.lua" || { echo "the release's main.lua doesn't load dev.lua" >&2; exit 1; }
+# the menu's pictures and letters, with the letters' licences
+cp mod/*.png mod/*.ttf mod/Barlow-OFL.txt mod/Yellowtail-LICENSE.txt "$STAGE/scripts/vice-shift/"
+# every part of the mod is in it
+for f in mod/*; do
+  [ -f "$STAGE/scripts/vice-shift/${f#mod/}" ] || { echo "$f isn't in the package" >&2; exit 1; }
+done
 find "$STAGE" -exec touch -h -d "@${SOURCE_DATE_EPOCH:-1797724800}" {} +
 mkdir -p dist
 ZIP="dist/ViceShift-$VERSION.zip"
@@ -96,8 +90,7 @@ rm -f "$ZIP" "$ZIP.sha256"
 # the checks install.bat makes on a package
 bad=$(unzip -Z1 "$ZIP" | grep -Ev '^(vicemod\.json|asi/[^/]+\.(asi|dll)|scripts/vice-shift/.+)$' || true)
 [ -z "$bad" ] || { echo "not allowed in a package: $bad" >&2; exit 1; }
-unzip -Z1 "$ZIP" | grep -qx 'scripts/vice-shift/main.lua' || { echo "the package has no main.lua" >&2; exit 1; }
-unzip -Z1 "$ZIP" | grep -qx 'scripts/vice-shift/dev.lua' || { echo "the package has no dev.lua" >&2; exit 1; }
+unzip -Z1 "$ZIP" | grep -x 'scripts/vice-shift/main.lua' > /dev/null || { echo "the package has no main.lua" >&2; exit 1; }
 (cd dist && sha256sum "ViceShift-$VERSION.zip" > "ViceShift-$VERSION.zip.sha256")
 unzip -l "$ZIP"
 cat "$ZIP.sha256"

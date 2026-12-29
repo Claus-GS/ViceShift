@@ -16,10 +16,10 @@ body:
     id: setup
     attributes:
       label: Your setup
-      placeholder: Vice Shift 1.6.0, ViceHook 0.24.0, VODKA 0.9.0, DualSense (PlayStation controller input SDL)
+      placeholder: ViceShift 1.8.1, ViceHook 0.24.0, VODKA 0.9.0, DualSense (PlayStation controller input SDL)
   - type: textarea
     id: log
     attributes:
       label: ViceHook.log lines (optional)
-      description: The Vice Shift and ViceShift.asi lines. For the camera, attach camdebug.csv (cam_debug = true).
+      description: The ViceShift and ViceShift.asi lines. For the camera, attach camdebug.csv (cam_debug = true).
       render: text
