@@ -11,15 +11,15 @@ body:
     id: versions
     attributes:
       label: Versions
-      description: Vice Shift, ViceHook, and your runner (VODKA, larp, ...) with its version
-      placeholder: Vice Shift 1.6.0, ViceHook 0.24.0, VODKA 0.9.0
+      description: ViceShift, ViceHook, and your runner (VODKA, larp, ...) with its version
+      placeholder: ViceShift 1.8.1, ViceHook 0.24.0, VODKA 0.9.0
     validations:
       required: true
   - type: textarea
     id: log
     attributes:
       label: ViceHook.log
-      description: The lines with "Vice Shift" or "ViceShift.asi" in them (ViceHook.log is in the mods folder)
+      description: The lines with "ViceShift" in them (ViceHook.log is in the mods folder)
       render: text
   - type: input
     id: car

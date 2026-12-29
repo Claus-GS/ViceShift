@@ -6,6 +6,7 @@
 #include <sys/mman.h>
 #include <time.h>
 #include <unistd.h>
+#include <wchar.h>
 
 typedef int BOOL;
 typedef unsigned long DWORD;
@@ -49,6 +50,9 @@ typedef struct {
 // set by the test
 extern HMODULE g_testSdl;            // what GetModuleHandleW(L"SDL3.dll") gives
 extern void* g_testButtonFn;         // what GetProcAddress(sdl, "SDL_GetGamepadButton") gives
+extern const wchar_t* g_testPlugin;    // another plugin that is loaded, by name (or nullptr)
+extern const void* g_testCode;         // an address in a module, and that module's path
+extern const wchar_t* g_testCodeName;
 extern ULONGLONG g_testNow;          // GetTickCount64
 
 inline ULONGLONG GetTickCount64() { return g_testNow; }
@@ -66,7 +70,18 @@ inline LONG64 InterlockedCompareExchange64(volatile LONG64* d, LONG64 x, LONG64 
     return __sync_val_compare_and_swap(d, c, x);
 }
 inline HMODULE GetModuleHandleW(const wchar_t* name) {
+    if (g_testPlugin && wcscmp(name, g_testPlugin) == 0) return reinterpret_cast<HMODULE>(0x77);
     return wcscmp(name, L"SDL3.dll") == 0 ? g_testSdl : nullptr;
+}
+#define GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS 4
+#define GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT 2
+inline BOOL GetModuleHandleExW(DWORD, const wchar_t* at, HMODULE* m) {
+    *m = g_testCode && at == g_testCode ? reinterpret_cast<HMODULE>(0x78) : nullptr;
+    return *m != nullptr;
+}
+inline DWORD GetModuleFileNameW(HMODULE, wchar_t* path, DWORD n) {
+    wcsncpy(path, g_testCodeName, n);
+    return static_cast<DWORD>(wcslen(g_testCodeName));
 }
 inline void* GetProcAddress(HMODULE m, const char* name) {
     return m == g_testSdl && strcmp(name, "SDL_GetGamepadButton") == 0 ? g_testButtonFn : nullptr;

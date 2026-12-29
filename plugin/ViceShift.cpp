@@ -1,5 +1,5 @@
-// ViceShift.asi: the native half of the Vice Shift mod for GTA VI, for ViceHook 0.24.0 or newer.
-// https://github.com/Claus-GS/ViceShift (MIT licence)
+// ViceShift.asi: the native half of the ViceShift mod for GTA VI, for ViceHook 0.24.0 or newer.
+// Made from ViceUnleashed.asi 1.6.0 (https://github.com/Claus-GS/ViceUnleashed, MIT licence).
 //
 // The Lua mod (scripts\vice-shift\main.lua) decides everything. This plugin does the two things a Lua mod can't:
 //   1. A real rev limiter. It sets the car's own physics speed cap (vehicleHandlingSet with VH_HANDLING_SPEED_CAP),
@@ -9,21 +9,24 @@
 //      sits after ViceHook's own hook there, so ViceHook (and the Lua mod) still see the buttons.
 //
 // Messages on ViceHook's event bus:
-//   Lua -> plugin  "viceshift:state"  {"cap": m/s or 0, "hide": SDL_GamepadButton bits}, a few times a second and
+//   Lua -> plugin  "vsgears:state"  {"cap": m/s or 0, "hide": SDL_GamepadButton bits}, a few times a second and
 //                                        on every change. When they stop (the game paused, the mod off or failed),
 //                                        the buttons come back after 0.4 s and the cap after 1 s.
-//   Lua -> plugin  "viceshift:hello"  {} : asks for the next message.
-//   plugin -> Lua  "viceshift:plugin" {"version": 2, "build": "1.3.0", "hooked": bool}
-//   plugin -> Lua  "viceshift:cap_refused" {} : ViceHook couldn't set this car's speed cap.
+//   Lua -> plugin  "vsgears:hello"  {} : asks for the next message.
+//   plugin -> Lua  "vsgears:plugin" {"version": 2, "build": "1.8.1", "hooked": bool, "family": true when another
+//                  plugin that hooks the buttons this way is loaded too, and they are left to that one,
+//                  "pad": 0 none yet, 1 Xbox, 2 PlayStation, 3 another, "gradient": bool, "styled": bool: what this
+//                  ViceHook can draw}, asked for, and on a change.
+//   plugin -> Lua  "vsgears:cap_refused" {} : ViceHook couldn't set this car's speed cap.
 //
-//   3. With "native": 1 in "viceshift:state" (the mod's native_gears switch), the game's OWN gearbox: the player's car
+//   3. With "native": 1 in "vsgears:state" (the mod's native_gears switch), the game's OWN gearbox: the player's car
 //      keeps its own gears, and "gear": n (1 = first forward gear, 0 = none) holds the n-th of them. It hooks the
 //      game's gearbox update (game build 1.0.2.1 only: the executable's timestamp or name as ViceHook gives them,
 //      and the update's first bytes, are checked first) and, for the player's gearbox only, narrows the gears the
 //      game may pick to the held one for that one call.
 //      The facts about the game (where the update is, its arguments, the fields, the way from a car to its gearbox)
 //      are Manual 6's research (github.com/jackonick/Manual-6) and vise-manuals' notes; the code here is our own.
-//   plugin -> Lua  "viceshift:gearbox" {"ok": true, "count": forward gears, "gear": engaged forward gear, "rpm": 0..1}
+//   plugin -> Lua  "vsgears:gearbox" {"ok": true, "count": forward gears, "gear": engaged forward gear, "rpm": 0..1}
 //                                       about ten times a second while the player drives with "native" on;
 //                  {"ok": false, "why": "..."} when it can't (another game build, no gearbox found for this car).
 //
@@ -35,19 +38,19 @@
 //      (github.com/watafoki/FirstPersonRealism) and ViceHook's own (camview.cpp), all MIT; the code here is our own.
 //   5. The pause menu and the map hold the game's scripts, so ViceHook runs no mod while one is up and goes on showing
 //      the last picture a mod drew: the mod's menu or gear panel lay over them. A mod can only take its picture away
-//      before such a screen comes. So while the mod has something on screen ("viceshift:shown" says so), a press of
+//      before such a screen comes. So while the mod has something on screen ("vsgears:shown" says so), a press of
 //      Options (the pause menu), Share (the map) or the touchpad is held back from the game until the mod says its
 //      picture is gone, which takes a frame or two, and never longer than a quarter of a second. A press let go
 //      meanwhile still reaches the game, as a tap. A button the game already has stays the game's.
-//   Lua -> plugin  "viceshift:shown"  {"on": 1 = the mod drew something this frame}, on every change and five times a
+//   Lua -> plugin  "vsgears:shown"  {"on": 1 = the mod drew something this frame}, on every change and five times a
 //                                      second or so while on. Not gone by after 0.4 s of silence.
-//   plugin -> Lua  "viceshift:hold"   {"buttons": SDL_GamepadButton bits} : a press is being held back.
+//   plugin -> Lua  "vsgears:hold"   {"buttons": SDL_GamepadButton bits} : a press is being held back.
 //
-//   Lua -> plugin  "viceshift:neck"   {"in": 1 = first person wanted, "look": 1 = the head may turn (0 while the player
-//                                      aims or has the phone out), and NeckFX's options, 0 = off: "slide", "track",
+//   Lua -> plugin  "vsgears:neck"   {"in": 1 = first person wanted, "look": 1 = the head may turn (0 while the player
+//                                      aims), and NeckFX's options, 0 = off: "slide", "track",
 //                                      "steer" (how much of each it follows), "far" (metres the road look goes ahead)},
 //                                      five times a second while it is wanted.
-//   plugin -> Lua  "viceshift:view"   {"ok": true, "first": is the game in first person} five times a second, or
+//   plugin -> Lua  "vsgears:view"   {"ok": true, "first": is the game in first person} five times a second, or
 //                                      {"ok": false, "why": "..."} when it can't.
 #include <windows.h>
 #ifdef _WIN32
@@ -92,6 +95,7 @@ using EventEmitFn = BOOL (*)(const char*, const char*);
 using LogLineFn = void (*)(const char*);
 using UnloadHandlerRegisterFn = void (*)(HMODULE, void (*)());
 using HookVersionFn = uint32_t (*)();
+using PadKindFn = int (*)();  // (ViceHook 0.12)
 using GameBaseFn = void* (*)();
 using MemReadFn = BOOL (*)(const void*, void*, size_t);
 using MemWriteFn = BOOL (*)(void*, const void*, size_t);
@@ -112,6 +116,7 @@ EventSubscribeFn pSubscribe;
 EventEmitFn pEmit;
 LogLineFn pLog;
 UnloadHandlerRegisterFn pUnloadHandlerRegister;
+PadKindFn pPadKind;
 HookVersionFn pHookVersion;
 GameBaseFn pGameBase;
 MemReadFn pMemRead;
@@ -123,7 +128,7 @@ GameBuildNameFn pGameBuildName;
 
 HMODULE g_module;
 constexpr uint32_t kSpeedCap = 0x03F0E258u;  // VH_HANDLING_SPEED_CAP (ViceHook 0.24.0)
-constexpr int kProtocol = 2;                 // the version in "viceshift:plugin"
+constexpr int kProtocol = 2;                 // the version in "vsgears:plugin"
 
 void log(const char* fmt, ...) {
     if (!pLog) return;
@@ -291,10 +296,31 @@ uint64_t g_newHead;                        // and with our jump
 uint8_t* g_relay;                          // the relay page; kept for the life of the process
 std::atomic<bool> g_hooked{false};
 
+// ---- the other Vice mods' buttons
+//
+// A mod whose plugin has no filter of its own at SDL_GetGamepadButton asks for its buttons in the same words, under its
+// own name ("vicedrag:state", "vicedrag:shown": hide, wait, with, on), and this plugin keeps those from the game too. Only that
+// is taken from it: a speed cap or a gear is its own plugin's.
+struct Guest {
+    const char* prefix;
+    std::atomic<uint32_t> hide{0}, wait{0}, with{0};
+    std::atomic<ULONGLONG> at{0};       // when it last said so
+    std::atomic<bool> shown{false};     // it has something on screen
+    std::atomic<ULONGLONG> shownAt{0};
+    Guest(const char* p) : prefix(p) {}
+    bool fresh(ULONGLONG now) const { return now - at.load(std::memory_order_relaxed) < 400; }
+};
+Guest g_guests[2] = {{"viceunleashed:"}, {"vicedrag:"}};
+
 bool hiding(int button) {
     if (button < 0 || button > 31) return false;
-    if (!(g_hide.load(std::memory_order_relaxed) & (1u << button))) return false;
-    return GetTickCount64() - g_stateAt.load(std::memory_order_relaxed) < 400;
+    const uint32_t bit = 1u << button;
+    const ULONGLONG now = GetTickCount64();
+    if ((g_hide.load(std::memory_order_relaxed) & bit) && now - g_stateAt.load(std::memory_order_relaxed) < 400)
+        return true;
+    for (const Guest& g : g_guests)
+        if ((g.hide.load(std::memory_order_relaxed) & bit) && g.fresh(now)) return true;
+    return false;
 }
 
 // ---- the pause menu and the map: their buttons held back until the mod's picture is off the screen
@@ -321,7 +347,10 @@ std::atomic<uint32_t> g_gateLate{0};    // of them, those the mod didn't answer 
 std::atomic<uint32_t> g_gateWaited{0};  // ms the last one was held back
 
 bool gateArmed(ULONGLONG now) {
-    return g_shown.load(std::memory_order_relaxed) && now - g_shownAt.load(std::memory_order_relaxed) < 400;
+    if (g_shown.load(std::memory_order_relaxed) && now - g_shownAt.load(std::memory_order_relaxed) < 400) return true;
+    for (const Guest& g : g_guests)
+        if (g.shown.load(std::memory_order_relaxed) && now - g.shownAt.load(std::memory_order_relaxed) < 400) return true;
+    return false;
 }
 
 // What the game gets for a gated button that reads DOWN (or up) now.
@@ -359,6 +388,76 @@ bool gate(int button, bool down, ULONGLONG now) {
     }
 }
 
+// ---- the menu's pair pressed at once: its arrow held back for a moment
+//
+// R1 + D-pad up opens the mod's menu, and D-pad up alone is the game's phone. With R1 down first the mod keeps the
+// arrow from the game in time. Pressed together the arrow is often the first by a few hundredths of a second, and the
+// phone was out before R1 was down. So while the mod says so ("wait" the arrow's bit, "with" the rest of the pair) a
+// fresh press of the arrow is held back for kPairMs. The rest of the pair down by then: the press is the mod's until
+// it is let go (MINE). Not: it is the game's, late by that much, or at once as a tap when it is let go sooner.
+constexpr ULONGLONG kPairMs = 150;
+enum : int { PAIR_IDLE, PAIR_PASS, PAIR_HELD, PAIR_TAP, PAIR_MINE };
+std::atomic<uint32_t> g_wait{0}, g_waitWith{0};  // SDL_GamepadButton bits
+std::atomic<int> g_pair{PAIR_IDLE};
+std::atomic<int> g_pairButton{-1};
+std::atomic<void*> g_pairPad{nullptr};  // the pad it is pressed on
+std::atomic<ULONGLONG> g_pairAt{0};     // HELD: since when. TAP: until when
+
+bool pairArmed(int button, ULONGLONG now) {
+    const uint32_t bit = 1u << button;
+    if ((g_wait.load(std::memory_order_relaxed) & bit) && now - g_stateAt.load(std::memory_order_relaxed) < 400)
+        return true;
+    for (const Guest& g : g_guests)
+        if ((g.wait.load(std::memory_order_relaxed) & bit) && g.fresh(now)) return true;
+    return false;
+}
+bool allDown(SdlButtonFn next, void* pad, uint32_t with) {
+    for (int b = 0; b < 32; b++)
+        if ((with & (1u << b)) && !next(pad, b)) return false;
+    return with != 0;
+}
+// Is the rest of the pair that BUTTON belongs to down? Each mod's arrow has its own.
+bool pairRest(SdlButtonFn next, void* pad, int button) {
+    const uint32_t bit = 1u << button;
+    if ((g_wait.load(std::memory_order_relaxed) & bit) &&
+        allDown(next, pad, g_waitWith.load(std::memory_order_relaxed))) return true;
+    for (const Guest& g : g_guests)
+        if ((g.wait.load(std::memory_order_relaxed) & bit) &&
+            allDown(next, pad, g.with.load(std::memory_order_relaxed))) return true;
+    return false;
+}
+// What the game gets for BUTTON, a D-pad arrow, that reads DOWN (or up) on PAD now.
+bool pairGate(SdlButtonFn next, void* pad, int button, bool down, ULONGLONG now) {
+    const auto to = [](int state) { g_pair.store(state, std::memory_order_relaxed); };
+    const int state = g_pair.load(std::memory_order_relaxed);
+    if (state == PAIR_IDLE) {
+        if (!down || !pairArmed(button, now)) {
+            if (down) g_pairButton.store(button), g_pairPad.store(pad), to(PAIR_PASS);
+            return down;
+        }
+        g_pairButton.store(button), g_pairPad.store(pad), g_pairAt.store(now);
+        to(pairRest(next, pad, button) ? PAIR_MINE : PAIR_HELD);
+        return false;
+    }
+    if (g_pairButton.load() != button || g_pairPad.load() != pad) return down;
+    switch (state) {
+    case PAIR_HELD:
+        if (down && pairRest(next, pad, button)) return to(PAIR_MINE), false;
+        if (!down) return g_pairAt.store(now + kTapMs), to(PAIR_TAP), true;
+        if (pairArmed(button, now) && now - g_pairAt.load() < kPairMs) return false;
+        return to(PAIR_PASS), true;
+    case PAIR_TAP:
+        if (now < g_pairAt.load()) return true;
+        return to(down ? PAIR_PASS : PAIR_IDLE), down;
+    case PAIR_MINE:
+        if (!down) to(PAIR_IDLE);
+        return false;
+    default:
+        if (!down) to(PAIR_IDLE);
+        return down;
+    }
+}
+
 // What the game read, for ViceHook.log: each button's reads, and the reads where a held button was kept from it.
 std::atomic<uint32_t> g_reads[32];
 std::atomic<uint32_t> g_kept[32];
@@ -368,10 +467,14 @@ bool hkButton(void* pad, int button) {
     const bool down = next ? next(pad, button) : false;
     if (button < 0 || button > 31) return down;
     g_reads[button].fetch_add(1, std::memory_order_relaxed);
+    const bool arrow = button >= 11 && button <= 14;
     if (down && hiding(button)) {
+        // (the mod has it already: held back for the pair no longer, and no tap when it is let go)
+        if (arrow && g_pair.load() == PAIR_HELD && g_pairButton.load() == button) g_pair.store(PAIR_MINE);
         g_kept[button].fetch_add(1, std::memory_order_relaxed);
         return false;
     }
+    if (arrow && next) return pairGate(next, pad, button, down, GetTickCount64());
     if (kGated & (1u << button)) return gate(button, down, GetTickCount64());
     return down;
 }
@@ -390,7 +493,13 @@ void gateTick() {
     if (const uint32_t ask = g_gateAsk.exchange(0, std::memory_order_relaxed)) {
         char json[48];
         snprintf(json, sizeof(json), "{\"buttons\":%u}", static_cast<unsigned>(ask));
-        if (pEmit) pEmit("viceshift:hold", json);
+        if (pEmit) pEmit("vsgears:hold", json);
+        for (const Guest& g : g_guests) {  // (each takes its own picture away)
+            if (!pEmit || !g.shown.load(std::memory_order_relaxed)) continue;
+            char name[32];
+            snprintf(name, sizeof(name), "%shold", g.prefix);
+            pEmit(name, json);
+        }
     }
     const unsigned waited = static_cast<unsigned>(g_gateWaited.load(std::memory_order_relaxed));
     const uint32_t l = g_gateLate.load(std::memory_order_relaxed);
@@ -439,7 +548,7 @@ void reportReads(ULONGLONG now) {
             if (mask & (1u << b)) r += reads[b], k += kept[b];
         char json[64];
         snprintf(json, sizeof(json), "{\"reads\":%u,\"kept\":%u}", r, k);
-        pEmit("viceshift:buttons", json);
+        pEmit("vsgears:buttons", json);
     }
     if (total && !saidReads) {
         saidReads = true;
@@ -501,6 +610,16 @@ uint8_t* relayNear(uint8_t* target) {
     return p;
 }
 
+// The relay's address, changed: it lies in one cache line, so a read on its way through sees the old or the new one.
+void pointRelay(uint64_t to) {
+    DWORD was;
+    if (!g_relay || !to || !VirtualProtect(g_relay, 14, PAGE_EXECUTE_READWRITE, &was)) return;
+    __atomic_store_n(reinterpret_cast<uint64_t*>(g_relay + 6), to, __ATOMIC_RELEASE);
+    DWORD tmp;
+    VirtualProtect(g_relay, 14, was, &tmp);
+    FlushInstructionCache(GetCurrentProcess(), g_relay, 14);
+}
+
 bool swapHead(uint8_t* fn, uint64_t want, uint64_t have) {
     DWORD was;
     if (!VirtualProtect(fn, 8, PAGE_EXECUTE_READWRITE, &was)) return false;
@@ -511,6 +630,49 @@ bool swapHead(uint8_t* fn, uint64_t want, uint64_t have) {
     FlushInstructionCache(GetCurrentProcess(), fn, 8);
     return static_cast<uint64_t>(seen) == have;
 }
+
+// ---- the plugins that hook the same place
+//
+// ViceThrottle.asi (an early test version of ViceUnleashed) hooks SDL_GetGamepadButton the way this plugin does, and
+// takes the jump back whenever it isn't its own. Two such plugins that both do that end up each calling the other for
+// ever, and the game goes down with a full stack. So with that one there this plugin never goes in front: it doesn't
+// hook, or stays where it is, behind. ViceUnleashed.asi does the same for this plugin, and ViceDriftCam.asi hooks
+// nothing beside it; the other Vice mods' plugins stand in the line another way, which goes with any.
+
+bool familyName(const wchar_t* path) {
+    const wchar_t* base = path;
+    for (const wchar_t* p = path; *p; p++)
+        if (*p == L'\\' || *p == L'/') base = p + 1;
+    for (const wchar_t* want : {L"vicethrottle"})
+        for (const wchar_t* p = base; *p; p++) {
+            size_t i = 0;
+            while (want[i] && (p[i] >= L'A' && p[i] <= L'Z' ? p[i] + 32 : p[i]) == want[i]) i++;
+            if (!want[i]) return true;
+        }
+    return false;
+}
+
+// Is one of them loaded, or is it its code that the jump leads to? AT: where the jump goes. A relay is "jmp [rip+0]"
+// with an address after it; one with ViceWheelie's mark at +16 has the address after its own filter at +24.
+bool familyThere(const uint8_t* at) {
+    if (GetModuleHandleW(L"ViceThrottle.asi")) return true;
+    for (int hop = 0; hop < 8 && at; hop++) {
+        HMODULE m = nullptr;
+        if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               reinterpret_cast<const wchar_t*>(at), &m) && m) {
+            wchar_t path[512];
+            const DWORD n = GetModuleFileNameW(m, path, 511);
+            path[n < 511 ? n : 511] = 0;
+            return n && familyName(path);
+        }
+        if (memcmp(at, "\xFF\x25\0\0\0\0", 6) != 0) return false;
+        const bool marked = memcmp(at + 16, "ViceRly1", 8) == 0;
+        memcpy(&at, at + (marked ? 24 : 6), 8);
+    }
+    return false;
+}
+std::atomic<bool> g_family{false};  // one of them is there: said in the hello
+bool g_behind;  // one of them hooked over this plugin, which stays in the line behind it
 
 enum HookResult { HOOK_DONE, HOOK_WAIT, HOOK_NO };
 
@@ -533,6 +695,13 @@ HookResult tryHook() {
     int32_t rel;
     memcpy(&rel, fn + 1, 4);
     uint8_t* next = fn + 5 + rel;
+    if (familyThere(next)) {
+        g_family.store(true);
+        g_behind = g_next.load() != nullptr;
+        log("Vice Throttle's plugin is loaded too: this one leaves SDL_GetGamepadButton to it. Take that mod out "
+            "(install.bat -RemoveMod vice-throttle) and start the game again");
+        return HOOK_NO;
+    }
     uint8_t* relay = relayNear(fn);
     if (!relay) {
         log("no memory near SDL3.dll for a jump: the shift buttons can't be kept from the game");
@@ -561,7 +730,11 @@ bool stillHooked() {
 }
 
 void unhook() {
-    if (!g_hooked.exchange(false)) return;
+    if (!g_hooked.exchange(false)) {
+        // (the other plugin's filter still leads to this one's relay: from now on that goes on past this module)
+        if (g_behind) pointRelay(reinterpret_cast<uint64_t>(g_next.load()));
+        return;
+    }
     if (GetModuleHandleW(L"SDL3.dll") == g_sdl) swapHead(g_target, g_oldHead, g_newHead);  // only if it's still ours
     // The relay page stays, pointing at this module: a thread may be on its way through it. After an unload the
     // jump no longer leads there, as the swap above put ViceHook's own target back.
@@ -774,7 +947,7 @@ void nativeTick(Ent car, bool driving, ULONGLONG now) {
         snprintf(json, sizeof(json), "{\"ok\":true,\"count\":%d,\"gear\":%d,\"rpm\":%.3f}", count - first,
                  engaged - first + 1, rpm < 0 ? 0.0 : (rpm > 1.2 ? 1.2 : rpm));
     }
-    if (pEmit) pEmit("viceshift:gearbox", json);
+    if (pEmit) pEmit("vsgears:gearbox", json);
 }
 
 // ---- the in-car view (build 1.0.2.1)
@@ -1168,7 +1341,7 @@ void giveViewBack(ULONGLONG now) {
     // the game's own camera again: under a script camera the game's view may not change at all)
     if (view && mode != kThird) log("the game stayed in first person (view %d) for 3 s after the in-car view was given "
                                     "back: left as it is", static_cast<int>(mode));
-    if (pEmit) pEmit("viceshift:view", view && mode != kThird ? "{\"ok\":true,\"first\":true,\"back\":true}"
+    if (pEmit) pEmit("vsgears:view", view && mode != kThird ? "{\"ok\":true,\"first\":true,\"back\":true}"
                                                                 : "{\"ok\":true,\"first\":false,\"back\":true}");
     g_viewOurs = false, g_viewBackBy = 0;
 }
@@ -1192,7 +1365,7 @@ void neckTick(Ent car, bool driving, ULONGLONG now) {
         giveViewBack(now);
         if (sentAt && now - sentAt < 200) return;
         sentAt = now;
-        if (pEmit) pEmit("viceshift:view", "{\"ok\":false,\"why\":\"something else keeps switching the view\"}");
+        if (pEmit) pEmit("vsgears:view", "{\"ok\":false,\"why\":\"something else keeps switching the view\"}");
         return;
     }
     const char* why = hookNeck();
@@ -1232,7 +1405,7 @@ void neckTick(Ent car, bool driving, ULONGLONG now) {
     char json[160];
     if (why) snprintf(json, sizeof(json), "{\"ok\":false,\"why\":\"%s\"}", why);
     else snprintf(json, sizeof(json), "{\"ok\":true,\"first\":%s}", first ? "true" : "false");
-    if (pEmit) pEmit("viceshift:view", json);
+    if (pEmit) pEmit("vsgears:view", json);
 }
 
 // ---- the one camera -----------------------------------------------------------------------------------------------
@@ -1240,7 +1413,7 @@ void neckTick(Ent car, bool driving, ULONGLONG now) {
 // draws, with the view the mod's rule works out (his "Build it", Dec 23, 12:15 AM, on the research's finding that
 // every other game's chase camera moves one camera every drawn frame and none blends: the mod's two script cameras
 // are blended by the game, and each blend ends a few milliseconds off its frame, which is the twitch in slow
-// driving). The mod says where the view looks from on each of its frames ("viceshift:chase": the yaw and how fast it
+// driving). The mod says where the view looks from on each of its frames ("vsgears:chase": the yaw and how fast it
 // turns, the distance, the height, the road's slope, the lens); here the camera is put there from the car's place on
 // this very frame, the yaw carried on for the frames the mod wasn't run on. Same angle, distance and height as the
 // script cameras had: the camera sits DIST behind the view's direction in the world's axes, HEIGHT up (plus the
@@ -1279,6 +1452,7 @@ struct ChaseView {  // the mod's word
     bool rule = false;
     chasefx::Settings set;
     float look = 0, looks = 0, tvx = 0, tvy = 0;  // (looks: seconds the view takes to swing round to a look; 0: a cut)
+    float glide = 0;  // seconds the distance and the height take to get to what is asked for (0: there at once)
     int anew = 0;
     uint32_t ms = 0;  // the game's time when it came
 };
@@ -1295,10 +1469,13 @@ struct CallSite {
     const uint8_t* bytes;  // as the game has them
     uint8_t now[5];        // with our thunk
     bool in;
+    uint8_t* thunk = nullptr;  // made once, and used again
 };
-CallSite g_follow[2] = {{kFollowCallA, kFollowBytesA, {}, false}, {kFollowCallB, kFollowBytesB, {}, false}};
+CallSite g_follow[2] = {{kFollowCallA, kFollowBytesA, {}, false, nullptr}, {kFollowCallB, kFollowBytesB, {}, false, nullptr}};
 uint8_t g_lensNow[5];
 bool g_chaseIn, g_lensIn;
+bool g_chaseWas;    // they have been in before
+bool g_chaseTaken;  // another mod's were in their place: tried anew the next time
 const char* g_chaseWhy;
 struct Chaser {  // (the thread the game works its camera out on)
     float w = 0;
@@ -1309,6 +1486,7 @@ struct Chaser {  // (the thread the game works its camera out on)
     // the mod's count of new beginnings
     chasefx::Rule rule;
     chasefx::Look look;  // the player's look on top of it, as far round as it has swung
+    chasefx::Place dist, height;  // and how far off and how high the camera is, on its way to the mod's
     uint32_t ruleMs = 0;
     Packed was{};
     int anew = -1;
@@ -1410,18 +1588,19 @@ void placeCamera(uint8_t* cam) {
     k.w = std::clamp(k.w + (wanted ? dt : -dt) / kChaseEase, 0.f, 1.f);
     if (!(k.w > 0) || !peek(atCar, car + 0x40, &p, sizeof(p)) || !sound(p)) return none();
     // where the mod's rule has the camera: behind the view's direction, in the world's axes, from the car's place now
-    const float age = std::min(float(ms - v.ms) / 1000.f, kChaseAhead), d = v.dist;
-    float yaw = v.yaw + v.rate * age;
+    const float age = std::min(float(ms - v.ms) / 1000.f, kChaseAhead);
+    float yaw = v.yaw + v.rate * age, took = 0;
     if (v.rule) {
-        float took = 0;
         yaw = ruleHere(k, v, p, ms, step, &took);
         yaw += lookHere(k, v, game, yaw, took, wanted, begins);
     } else {
         k.rule.reset(), k.look.set(0);
     }
     g_chaseRule.store(v.rule, std::memory_order_relaxed);
+    const float glide = v.rule && !begins ? v.glide : 0.f;
+    const float d = k.dist.step(v.dist, glide, took), height = k.height.step(v.height, glide, took);
     neckfx::Vec off{-d * std::cos(yaw), -d * std::sin(yaw), 0};
-    off.z = v.height + std::clamp(v.gx * off.x + v.gy * off.y, -kChaseGrade * d, kChaseGrade * d);
+    off.z = height + std::clamp(v.gx * off.x + v.gy * off.y, -kChaseGrade * d, kChaseGrade * d);
     neckfx::Vec f = neckfx::unit(p.up.vec() * v.aim + off * -1.f);  // at the car's middle, AIM up
     const Packed ours = moved(p.at, off);
     const neckfx::Vec gap = between(game.at, ours);
@@ -1524,7 +1703,7 @@ void unhookChase() {
     g_lensIn = g_chaseIn = false;
 }
 
-// The hooks, once a load. NULL when they are in, else why not (plain words, no quotes: it goes into a JSON string).
+// The hooks: in while the camera is asked for. NULL when they are in, else why not (plain words, no quotes: it goes into a JSON string).
 const char* hookChase() {
     if (g_chaseIn) return nullptr;
     if (g_chaseWhy) return g_chaseWhy;
@@ -1546,6 +1725,7 @@ const char* hookChase() {
                 taken ? "another mod works the game's third-person camera already (FirstPersonRealism?)"
                       : "the third-person camera isn't where game build 1.0.2.1 has it",
                 static_cast<unsigned long long>(s.rva), b[0], b[1], b[2], b[3], b[4]);
+            g_chaseTaken = taken;
             return g_chaseWhy = taken ? "another mod already works the game's third-person camera"
                                       : "the game's third-person camera isn't where build 1.0.2.1 has it";
         }
@@ -1561,9 +1741,12 @@ const char* hookChase() {
     if (!pMemRead(base + kDirector, &director, 8)) return g_chaseWhy = "the game's camera director can't be read";
     for (CallSite& s : g_follow) {
         uint8_t* const call = base + s.rva;
-        uint8_t code[192];
-        const size_t n = neckThunk(code, base + kFinalize, reinterpret_cast<const void*>(&onFollow));
-        uint8_t* thunk = codeNear(call, code, n);  // kept for the life of the process, as the in-car view's
+        if (!s.thunk) {
+            uint8_t code[192];
+            const size_t n = neckThunk(code, base + kFinalize, reinterpret_cast<const void*>(&onFollow));
+            s.thunk = codeNear(call, code, n);  // kept for the life of the process, as the in-car view's
+        }
+        uint8_t* const thunk = s.thunk;
         memcpy(s.now, s.bytes, 5);
         const int32_t rel = thunk ? static_cast<int32_t>(thunk - (call + 5)) : 0;
         memcpy(s.now + 1, &rel, 4);
@@ -1573,19 +1756,25 @@ const char* hookChase() {
         }
         s.in = true;
     }
-    g_chaseIn = true;
+    const bool again = g_chaseWas;
+    g_chaseIn = g_chaseWas = true;
     // the lens, if it is where it is known to be; without it the camera is placed all the same, with the game's own
     uint8_t* const store = base + kLensStore;
     uint8_t b[5] = {};
     if (pMemRead(store, b, 5) && memcmp(b, kLensBytes, 5) == 0) {
-        uint8_t code[160];
-        const size_t n = lensThunk(code, store + 5);
-        if (uint8_t* thunk = codeNear(store, code, n)) {
+        static uint8_t* thunk;
+        if (!thunk) {
+            uint8_t code[160];
+            const size_t n = lensThunk(code, store + 5);
+            thunk = codeNear(store, code, n);
+        }
+        if (thunk) {
             const int32_t rel = static_cast<int32_t>(thunk - (store + 5));
             g_lensNow[0] = 0xE9, memcpy(g_lensNow + 1, &rel, 4);
             g_lensIn = swapFive(store, kLensBytes, g_lensNow);
         }
     }
+    if (again) return nullptr;
     if (!g_lensIn)
         log("the one camera keeps the game's own field of view: its place isn't as game build 1.0.2.1 has it "
             "(%02X %02X %02X %02X %02X)", b[0], b[1], b[2], b[3], b[4]);
@@ -1600,6 +1789,8 @@ void chaseTick(Ent car, bool driving, ULONGLONG now) {
     if (!driving || now - g_chaseAt.load(std::memory_order_relaxed) >= 1000) {  // (nothing asked, or not for a second)
         g_chaseCar.store(nullptr, std::memory_order_release);
         sentAt = 0;
+        if (g_chaseIn) unhookChase();
+        if (g_chaseTaken) g_chaseWhy = nullptr, g_chaseTaken = false;
         return;
     }
     const char* why = hookChase();
@@ -1630,18 +1821,24 @@ void chaseTick(Ent car, bool driving, ULONGLONG now) {
     else snprintf(json, sizeof(json), "{\"ok\":true,\"frames\":%u,\"calls\":%u,\"first\":%s,\"lens\":%s,\"far\":%u}",
                   frames, calls, first ? "true" : "false", g_lensIn ? "true" : "false",
                   g_chaseFarOff.load(std::memory_order_relaxed));
-    if (pEmit) pEmit("viceshift:chased", json);
+    if (pEmit) pEmit("vsgears:chased", json);
 }
 
 // ---- events
 
+int g_padKind;           // the pad used last, as last told the Lua mod: 1 Xbox, 2 PlayStation, 3 another, 0 none yet
+bool g_gradient = true;  // has this ViceHook drawGradient and drawTextStyled? (VISE's stand-in may not, and Lua's
+bool g_styled = true;    // vh.has can't tell)
+
 void sayHello() {
-    char json[192];
+    char json[384];
     snprintf(json, sizeof(json),
              "{\"version\":%d,\"build\":\"%s\",\"hooked\":%s,\"native\":true,\"inside\":true,\"gate\":true,"
-             "\"back\":true,\"chase\":true,\"rule\":true,\"looks\":true}", kProtocol,
-             MG_VERSION_STR, g_hooked.load() ? "true" : "false");
-    if (pEmit) pEmit("viceshift:plugin", json);
+             "\"back\":true,\"chase\":true,\"rule\":true,\"looks\":true,\"brief\":true,\"glides\":true,\"pad\":%d,"
+             "\"gradient\":%s,\"styled\":%s%s}",
+             kProtocol, MG_VERSION_STR, g_hooked.load() ? "true" : "false", g_padKind, g_gradient ? "true" : "false",
+             g_styled ? "true" : "false", g_family.load() ? ",\"family\":true" : "");
+    if (pEmit) pEmit("vsgears:plugin", json);
 }
 
 double field(const char* json, const char* key, double fallback) {
@@ -1659,6 +1856,12 @@ void onState(const char*, const char* json, void*) {
     const double cap = field(json, "cap", 0), hide = field(json, "hide", 0);
     g_cap.store(cap > 0 && cap < 500 ? static_cast<float>(cap) : 0.f, std::memory_order_relaxed);
     g_hide.store(hide >= 0 && hide < 4294967296.0 ? static_cast<uint32_t>(hide) : 0u, std::memory_order_relaxed);
+    const auto bits = [json](const char* name) {
+        const double v = field(json, name, 0);
+        return v >= 0 && v < 4294967296.0 ? static_cast<uint32_t>(v) : 0u;
+    };
+    g_waitWith.store(bits("with"), std::memory_order_relaxed);
+    g_wait.store(bits("wait"), std::memory_order_relaxed);
     const double gear = field(json, "gear", 0);
     g_native.store(field(json, "native", 0) > 0, std::memory_order_relaxed);
     g_holdGear.store(gear >= 1 && gear <= 24 ? static_cast<int>(gear) : 0, std::memory_order_relaxed);
@@ -1687,9 +1890,30 @@ void onChase(const char*, const char* json, void*) {
         const double v = field(json, name, usual);
         return std::isfinite(v) ? std::clamp(static_cast<float>(v), low, high) : static_cast<float>(usual);
     };
-    ChaseView v;
+    // A word with "part" (the mod sends those between, while none of the settings has changed) has only what moves: the
+    // rest is as the last whole one had it. With none to go by it is left alone: a whole one comes twice a second.
+    static ChaseView whole;  // (script thread only, as every subscriber)
+    // (A yaw that is no number is the camera off for that word, part or whole, as it always was: below.)
+    const bool part = field(json, "part", 0) > 0;
+    if (part && !whole.on) return;
     const double yaw = field(json, "yaw", NAN);
-    v.on = field(json, "on", 0) > 0 && std::isfinite(yaw) && std::fabs(yaw) < 1000;
+    const bool sound = std::isfinite(yaw) && std::fabs(yaw) < 1000;
+    if (part && sound) {
+        ChaseView v = whole;
+        v.yaw = static_cast<float>(yaw), v.rate = number("rate", 0, -20.f, 20.f);
+        v.gx = number("gx", 0, -kChaseGrade, kChaseGrade), v.gy = number("gy", 0, -kChaseGrade, kChaseGrade);
+        v.look = number("look", 0, -3.2f, 3.2f);
+        v.tvx = number("tvx", 0, -200.f, 200.f), v.tvy = number("tvy", 0, -200.f, 200.f);
+        v.anew = static_cast<int>(number("anew", 0, 0.f, 1e6f));
+        if (pGameBase) memcpy(&v.ms, static_cast<uint8_t*>(pGameBase()) + kGameMs, 4);
+        while (g_chaseLock.test_and_set(std::memory_order_acquire)) {}
+        g_chaseView = v;
+        g_chaseLock.clear(std::memory_order_release);
+        g_chaseAt.store(GetTickCount64(), std::memory_order_relaxed);
+        return;
+    }
+    ChaseView v;
+    v.on = field(json, "on", 0) > 0 && sound;
     v.yaw = v.on ? static_cast<float>(yaw) : 0.f;
     v.rate = number("rate", 0, -20.f, 20.f);
     v.dist = number("dist", 5.5, 1.f, 30.f), v.height = number("height", 1.6, -2.f, 15.f);
@@ -1708,15 +1932,17 @@ void onChase(const char*, const char* json, void*) {
     v.set.deadOff = number("doff", built.deadOff, 0.f, 1.f);
     v.set.farthest = number("far", built.farthest, 0.5f, 3.1416f);
     v.look = number("look", 0, -3.2f, 3.2f), v.looks = number("looks", 0, 0.f, 3.f);
+    v.glide = number("glide", 0, 0.f, 3.f);
     v.tvx = number("tvx", 0, -200.f, 200.f), v.tvy = number("tvy", 0, -200.f, 200.f);
     v.anew = static_cast<int>(number("anew", 0, 0.f, 1e6f));
+    if (!part) whole = v, whole.on = field(json, "on", 0) > 0;
     if (pGameBase) memcpy(&v.ms, static_cast<uint8_t*>(pGameBase()) + kGameMs, 4);
     while (g_chaseLock.test_and_set(std::memory_order_acquire)) {}
     if (!v.on) {  // (off: the view it had is kept for the way out)
         const ChaseView was = g_chaseView;
         v.yaw = was.yaw, v.rate = 0, v.dist = was.dist, v.height = was.height, v.aim = was.aim;
         v.gx = was.gx, v.gy = was.gy, v.lens = was.lens;
-        v.rule = was.rule, v.set = was.set, v.look = was.look, v.looks = was.looks;
+        v.rule = was.rule, v.set = was.set, v.look = was.look, v.looks = was.looks, v.glide = was.glide;
         v.tvx = was.tvx, v.tvy = was.tvy, v.anew = was.anew;
     }
     g_chaseView = v;
@@ -1743,7 +1969,7 @@ void spentTick(ULONGLONG now) {
     snprintf(json, sizeof(json), "{\"cam\":%.2f,\"camMost\":%.1f,\"camN\":%u,\"tick\":%.2f,\"tickMost\":%.1f,"
              "\"tickN\":%u,\"guard\":%.1f,\"guardMost\":%.1f,\"guardN\":%u,\"quick\":%.2f,\"quickMost\":%.1f,"
              "\"quickN\":%u,\"lensN\":%u}", c, cm, cn, t, tm, tn, g, gm, gn, q, qm, qn, lens);
-    pEmit("viceshift:spent", json);
+    pEmit("vsgears:spent", json);
 }
 void onShown(const char*, const char* json, void*) {
     if (!json) return;
@@ -1751,6 +1977,30 @@ void onShown(const char*, const char* json, void*) {
     g_shownAt.store(GetTickCount64(), std::memory_order_relaxed);
 }
 void onHello(const char*, const char*, void*) { sayHello(); }
+// Another Vice mod's word ("vicedrag:state", ...): whose it is, by its name
+Guest* guestOf(const char* name) {
+    for (Guest& g : g_guests)
+        if (name && strncmp(name, g.prefix, strlen(g.prefix)) == 0) return &g;
+    return nullptr;
+}
+void onGuestState(const char* name, const char* json, void*) {
+    Guest* g = guestOf(name);
+    if (!g || !json) return;
+    const auto bits = [json](const char* key) {
+        const double v = field(json, key, 0);
+        return v >= 0 && v < 4294967296.0 ? static_cast<uint32_t>(v) : 0u;
+    };
+    g->hide.store(bits("hide"), std::memory_order_relaxed);
+    g->with.store(bits("with"), std::memory_order_relaxed);
+    g->wait.store(bits("wait"), std::memory_order_relaxed);
+    g->at.store(GetTickCount64(), std::memory_order_relaxed);
+}
+void onGuestShown(const char* name, const char* json, void*) {
+    Guest* g = guestOf(name);
+    if (!g || !json) return;
+    g->shown.store(field(json, "on", 0) > 0, std::memory_order_relaxed);
+    g->shownAt.store(GetTickCount64(), std::memory_order_relaxed);
+}
 
 // ---- the script: the speed cap on the player's car
 
@@ -1782,12 +2032,19 @@ void onUnload() {
 
 void scriptMain() {
     if (pSubscribe) {
-        pSubscribe(g_module, "viceshift:state", onState, nullptr);
-        pSubscribe(g_module, "viceshift:hello", onHello, nullptr);
-        pSubscribe(g_module, "viceshift:neck", onNeck, nullptr);
-        pSubscribe(g_module, "viceshift:shown", onShown, nullptr);
-        pSubscribe(g_module, "viceshift:chase", onChase, nullptr);
-        pSubscribe(g_module, "viceshift:meter", onMeter, nullptr);
+        pSubscribe(g_module, "vsgears:state", onState, nullptr);
+        pSubscribe(g_module, "vsgears:hello", onHello, nullptr);
+        pSubscribe(g_module, "vsgears:neck", onNeck, nullptr);
+        pSubscribe(g_module, "vsgears:shown", onShown, nullptr);
+        pSubscribe(g_module, "vsgears:chase", onChase, nullptr);
+        pSubscribe(g_module, "vsgears:meter", onMeter, nullptr);
+        for (const Guest& g : g_guests) {
+            char name[32];  // (ViceHook keeps a copy of it, as of a Lua mod's)
+            snprintf(name, sizeof(name), "%sstate", g.prefix);
+            pSubscribe(g_module, name, onGuestState, nullptr);
+            snprintf(name, sizeof(name), "%sshown", g.prefix);
+            pSubscribe(g_module, name, onGuestShown, nullptr);
+        }
     }
     if (pUnloadHandlerRegister) pUnloadHandlerRegister(g_module, onUnload);
     const uint32_t hv = pHookVersion ? pHookVersion() : 0;
@@ -1799,11 +2056,17 @@ void scriptMain() {
     Ent refused{};      // a car whose cap couldn't be set
     float applied = 0;  // the cap on g_capped
     ULONGLONG nextLook = 0;
+    ULONGLONG nextPad = 0;
     int waits = 0;
     bool gaveUp = false;
     for (;;) {
         const ULONGLONG now = GetTickCount64();
         const int64_t began = perfNow();
+        if (pPadKind && now >= nextPad) {
+            nextPad = now + 1000;
+            const int kind = pPadKind();
+            if (kind != g_padKind) g_padKind = kind, sayHello();
+        }
         if (now >= nextLook) {
             nextLook = now + (g_hooked.load() ? 2000 : 500);
             if (g_hooked.load() && !stillHooked()) {
@@ -1842,7 +2105,7 @@ void scriptMain() {
             } else {
                 refused = car;  // ViceHook.log says why; not again for this car
                 log("this car's speed cap can't be set: the limiter can't hold it");
-                if (pEmit) pEmit("viceshift:cap_refused", "{}");
+                if (pEmit) pEmit("vsgears:cap_refused", "{}");
             }
         }
         g_spentScript.add(perfNow() - began);
@@ -1868,6 +2131,9 @@ bool resolve() {
     pEmit = reinterpret_cast<EventEmitFn>(get("eventEmit"));
     pUnloadHandlerRegister = reinterpret_cast<UnloadHandlerRegisterFn>(get("unloadHandlerRegister"));
     pHookVersion = reinterpret_cast<HookVersionFn>(get("getHookVersion"));
+    pPadKind = reinterpret_cast<PadKindFn>(get("getPadKind"));
+    g_gradient = get("drawGradient") != nullptr;
+    g_styled = get("drawTextStyled") != nullptr;
     pGameBase = reinterpret_cast<GameBaseFn>(get("getGameBase"));
     pMemRead = reinterpret_cast<MemReadFn>(get("memRead"));
     if (HMODULE k32 = GetModuleHandleW(L"kernel32.dll"))

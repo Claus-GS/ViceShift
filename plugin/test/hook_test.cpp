@@ -11,8 +11,12 @@
 #include <cwchar>
 #include "../ViceShift.cpp"
 
+
 HMODULE g_testSdl;
 void* g_testButtonFn;
+const wchar_t* g_testPlugin;
+const void* g_testCode;
+const wchar_t* g_testCodeName = L"";
 ULONGLONG g_testNow = 1000000;
 
 static int g_viceHookCalls;
@@ -48,7 +52,7 @@ static void jumpTo(uint8_t* at, void* to) {  // E9 rel32, then the rest of a fun
     at[5] = 0xCC, at[6] = 0xCC, at[7] = 0xCC;
 }
 
-static void state(const char* json) { onState("viceshift:state", json, nullptr); }
+static void state(const char* json) { onState("vsgears:state", json, nullptr); }
 
 // ---- the game's own gearbox
 
@@ -130,14 +134,14 @@ static int fakeBuildName(char* out, int cap) {
     snprintf(out, cap, "%s", g_buildName);
     return static_cast<int>(strlen(g_buildName));
 }
-static char g_json[256], g_viewJson[256], g_chasedJson[256], g_helloJson[256], g_spentJson[400], g_logged[4096];
+static char g_json[256], g_viewJson[256], g_chasedJson[256], g_helloJson[384], g_spentJson[400], g_logged[4096];
 static int g_viewSaid, g_chasedSaid, g_spentSaid;
 static BOOL fakeEmit(const char* name, const char* json) {
-    if (strcmp(name, "viceshift:gearbox") == 0) snprintf(g_json, sizeof(g_json), "%s", json);
-    if (strcmp(name, "viceshift:view") == 0) snprintf(g_viewJson, sizeof(g_viewJson), "%s", json), g_viewSaid++;
-    if (strcmp(name, "viceshift:chased") == 0) snprintf(g_chasedJson, sizeof(g_chasedJson), "%s", json), g_chasedSaid++;
-    if (strcmp(name, "viceshift:plugin") == 0) snprintf(g_helloJson, sizeof(g_helloJson), "%s", json);
-    if (strcmp(name, "viceshift:spent") == 0) snprintf(g_spentJson, sizeof(g_spentJson), "%s", json), g_spentSaid++;
+    if (strcmp(name, "vsgears:gearbox") == 0) snprintf(g_json, sizeof(g_json), "%s", json);
+    if (strcmp(name, "vsgears:view") == 0) snprintf(g_viewJson, sizeof(g_viewJson), "%s", json), g_viewSaid++;
+    if (strcmp(name, "vsgears:chased") == 0) snprintf(g_chasedJson, sizeof(g_chasedJson), "%s", json), g_chasedSaid++;
+    if (strcmp(name, "vsgears:plugin") == 0) snprintf(g_helloJson, sizeof(g_helloJson), "%s", json);
+    if (strcmp(name, "vsgears:spent") == 0) snprintf(g_spentJson, sizeof(g_spentJson), "%s", json), g_spentSaid++;
     return TRUE;
 }
 static void fakeLog(const char* line) {
@@ -439,7 +443,7 @@ static bool passedOn() {
            (g_seen.flags & 1);
 }
 static const char* tryNeckHook() { return g_neckWhy = nullptr, hookNeck(); }
-static void neck(const char* json) { onNeck("viceshift:neck", json, nullptr); }
+static void neck(const char* json) { onNeck("vsgears:neck", json, nullptr); }
 static bool same(const Pose& a, const Pose& b) { return memcmp(&a, &b, sizeof(Pose)) == 0; }
 
 static void inCarTests() {
@@ -861,7 +865,7 @@ static Pose followPose() {
     return p;
 }
 static neckfx::Vec fromCar() { return between(carPose().at, followPose().at); }  // the camera from the car, metres
-static void chase(const char* json) { onChase("viceshift:chase", json, nullptr); }
+static void chase(const char* json) { onChase("vsgears:chase", json, nullptr); }
 // the mod's word: the view's yaw in the mod's own measure (the world's x axis is 0, counter-clockwise), radians
 static void chaseYaw(double yaw, double rate = 0, const char* more = "") {
     char json[256];
@@ -1463,6 +1467,40 @@ static void chaseTests() {
             chase("{\"on\":1,\"yaw\":0,\"rule\":1,\"looks\":-1}");
             CHECK(g_chaseView.looks == 0, "and one under nothing is none");
         }
+        // over to the wheelie camera's place, the mod run on two frames of three: lower, further off and to the side.
+        // How uneven the camera's way is: the most its step changes from one frame to the next, millimetres
+        {
+            const auto over = [&](bool glides) {
+                settle(10);
+                neckfx::Vec c0 = fromCar(), step0{};
+                double worst = 0, t = 0, height = 1.6, dist = 5.5;
+                for (int i = 0; i < 210; i++, t += 1.0 / 60) {
+                    if (i % 3 != 1) {  // (as it was: the mod works the way over out, on its own frames)
+                        const double u = std::min(t / 0.9, 1.0), e = glides ? 1 : u * u * (3 - 2 * u);
+                        height = 1.6 - 1.1 * e, dist = 5.5 + 0.5 * e;
+                        char json[640];
+                        const double nose = noseYaw(d), look = 30 / kRad;
+                        snprintf(json, sizeof(json), "{\"on\":1,\"yaw\":%.9g,\"dist\":%.6g,\"height\":%.6g,\"aim\":0.7,"
+                                 "\"fov\":62,\"rule\":1,\"look\":%.9g,\"looks\":%g%s,\"tvx\":%.9g,\"tvy\":%.9g,\"anew\":%d}",
+                                 nose + look, dist, height, look, glides ? 1.3 : 0.9, glides ? ",\"glide\":1.3" : "",
+                                 10 * std::cos(nose), 10 * std::sin(nose), anew);
+                        chase(json);
+                    }
+                    frame(10);
+                    const neckfx::Vec c = fromCar(), step = c + c0 * -1.f, change = step + step0 * -1.f;
+                    if (i > 1) worst = std::max(worst, 1000 * double(std::sqrt(neckfx::dot(change, change))));
+                    c0 = c, step0 = step;
+                }
+                return worst;
+            };
+            const double before = over(false), after = over(true);
+            printf("     over to the wheelie camera, unevenness: %.1f mm a frame in the mod's steps, %.1f glided\n", before, after);
+            CHECK(after < before / 3 && after < 12, "the wheelie camera's place is glided to: no steps on the way");
+            CHECK(ours(noseYaw(d) + 30 / kRad, 6.0, 0.5) && looksAtCar(), "and there: 6 m off, half a metre up, 30 degrees round");
+            CHECK(has(g_helloJson, "\"glides\":true"), "the hello says the plugin does that");
+            settle(20);
+            CHECK(ours(noseYaw(d)), "with no glide asked for a place is there at once, as ever");
+        }
         // the game paused: its clock stands, the view stays
         for (int i = 0; i < 120; i++) rule(0, 20), frame(20, 30, 0);
         const double held = turned();
@@ -1492,6 +1530,20 @@ static void chaseTests() {
         CHECK(g_chaseView.rule && g_chaseView.set.lag == 40 && g_chaseView.set.swing == 1.5f && g_chaseView.set.dead == 0 &&
               g_chaseView.set.deadIn == 0.05f && std::fabs(g_chaseView.set.farthest - 3.1416f) < 1e-6f && g_chaseView.tvx == 200 &&
               g_chaseView.anew == 0, "its values out of range are held to it");
+        // a word with "part" changes what moves and nothing else
+        chase("{\"on\":1,\"yaw\":0.5,\"rule\":1,\"dist\":7,\"height\":2,\"fov\":70,\"looks\":0.3,\"lag\":6}");
+        chase("{\"on\":1,\"part\":1,\"yaw\":0.25,\"rate\":1,\"look\":0.1,\"anew\":3,\"gx\":0,\"gy\":0,\"tvx\":4,\"tvy\":5}");
+        CHECK(g_chaseView.on && g_chaseView.rule && g_chaseView.dist == 7 && g_chaseView.height == 2 &&
+              g_chaseView.lens == 70 && g_chaseView.looks == 0.3f && g_chaseView.set.lag == 6 &&
+              g_chaseView.yaw == 0.25f && g_chaseView.rate == 1 && g_chaseView.look == 0.1f && g_chaseView.anew == 3 &&
+              g_chaseView.tvx == 4 && g_chaseView.tvy == 5, "a word with part: what moves is new, the rest is kept");
+        chase("{\"on\":1,\"part\":1,\"yaw\":nan}");
+        CHECK(!g_chaseView.on, "a part whose yaw is no number: off for that word");
+        chase("{\"on\":1,\"part\":1,\"yaw\":0.5}");
+        CHECK(g_chaseView.on && g_chaseView.yaw == 0.5f && g_chaseView.dist == 7, "and on again with the next");
+        chase("{\"on\":0}");
+        chase("{\"on\":1,\"part\":1,\"yaw\":0.25}");
+        CHECK(!g_chaseView.on, "part of a word with no whole one before it: left alone");
         chase("{\"on\":1,\"yaw\":0,\"rule\":1}");
         const chasefx::Settings built;
         CHECK(g_chaseView.set.swing == built.swing && g_chaseView.set.lag == built.lag && g_chaseView.set.dead == built.dead &&
@@ -1682,7 +1734,7 @@ static void chaseTests() {
         for (int i = 0; i < 130; i++) drive(1), spentTick(g_testNow);
         CHECK(g_spentSaid == 0, "nobody asked what the plugin's work takes: nothing is said");
         for (int i = 0; i < 200; i++) {
-            if (i % 60 == 0) onMeter("viceshift:meter", "{\"on\":1}", nullptr);
+            if (i % 60 == 0) onMeter("vsgears:meter", "{\"on\":1}", nullptr);
             drive(1), g_spentScript.add(perfNow() - perfNow()), spentTick(g_testNow);
         }
         CHECK(g_spentSaid == 2 || g_spentSaid == 3, "the meter asks: said once a second (the first, of the time before, is left out)");
@@ -1720,9 +1772,9 @@ static void chaseTests() {
 
 static char g_holdJson[64];
 static int g_holds;
-static void shown(int on) { onShown("viceshift:shown", on ? "{\"on\":1}" : "{\"on\":0}", nullptr); }
+static void shown(int on) { onShown("vsgears:shown", on ? "{\"on\":1}" : "{\"on\":0}", nullptr); }
 static BOOL holdEmit(const char* name, const char* json) {
-    if (strcmp(name, "viceshift:hold") == 0) g_holds++, snprintf(g_holdJson, sizeof(g_holdJson), "%s", json);
+    if (strcmp(name, "vsgears:hold") == 0) g_holds++, snprintf(g_holdJson, sizeof(g_holdJson), "%s", json);
     return TRUE;
 }
 
@@ -1840,6 +1892,165 @@ static void gateTests(bool (*button)(void*, int)) {
     unhook();
 }
 
+// ---- the menu's pair pressed at once: the arrow held back until R1 is there or its time is over
+
+// Another Vice mod's buttons: kept from the game with this mod's own, each for as long as its mod says so.
+static int g_guestHolds;
+static int guestEmit(const char* name, const char*) { return strcmp(name, "vicedrag:hold") == 0 ? ++g_guestHolds : 0; }
+static void guestTests(bool (*button)(void*, int)) {
+    g_next.store(nullptr);
+    CHECK(tryHook() == HOOK_DONE, "guests: hooked");
+    const auto guest = [](const char* json) { onGuestState("vicedrag:state", json, nullptr); };
+    g_testNow += 5000;
+    state("{\"cap\":0,\"hide\":2}");
+    guest("{\"cap\":9,\"gear\":3,\"hide\":4,\"wait\":0,\"with\":0}");
+    CHECK(button(nullptr, 1) == false && button(nullptr, 2) == false, "both mods' buttons are kept");
+    CHECK(button(nullptr, 0) == true, "and no other");
+    CHECK(g_cap.load() == 0.f && g_holdGear.load() == 0, "a guest's cap and gear are not this plugin's");
+    g_testNow += 300;
+    state("{\"cap\":0,\"hide\":0}");
+    CHECK(button(nullptr, 1) == true && button(nullptr, 2) == false, "this mod's own let go: the guest's still kept");
+    g_testNow += 101;
+    CHECK(button(nullptr, 2) == true, "a guest that says nothing for 0.4 s gets nothing kept");
+    // its menu's pair: its own arrow waits for its own other button
+    CHECK(!pairArmed(13, g_testNow), "no arrow waits");
+    guest("{\"hide\":0,\"wait\":8192,\"with\":1024}");
+    CHECK(pairArmed(13, g_testNow) && !pairArmed(12, g_testNow), "the guest's arrow does");
+    CHECK(pairRest(+[](void*, int b) { return b == 10; }, nullptr, 13), "R1 down: it is the menu's");
+    CHECK(!pairRest(+[](void*, int b) { return b == 9; }, nullptr, 13), "L1 down: it is not");
+    state("{\"hide\":0,\"wait\":4096,\"with\":512}");
+    CHECK(!pairRest(+[](void*, int b) { return b == 10; }, nullptr, 12), "one mod's pair is not made up of another's");
+    CHECK(pairRest(+[](void*, int b) { return b == 9; }, nullptr, 12), "each has its own");
+    state("{\"hide\":0}"), guest("{\"hide\":0}");
+    // its picture: the pause menu waits for it too, and it is told
+    onShown("", "{\"on\":0}", nullptr);
+    CHECK(!gateArmed(g_testNow), "nothing on the screen");
+    onGuestShown("vicedrag:shown", "{\"on\":1}", nullptr);
+    CHECK(gateArmed(g_testNow), "a guest's picture is on it");
+    pEmit = guestEmit;
+    g_gateAsk.store(64), gateTick();
+    CHECK(g_guestHolds == 1, "the guest is told to take it away");
+    onGuestShown("vicedrag:shown", "{\"on\":0}", nullptr);
+    g_gateAsk.store(64), gateTick();
+    CHECK(g_guestHolds == 1, "not with nothing of its own there");
+    pEmit = nullptr;
+    onGuestState("somebody:state", "{\"hide\":1}", nullptr), onGuestState(nullptr, "{}", nullptr);
+    CHECK(button(nullptr, 0) == true, "a stranger's word counts for nothing");
+    unhook();
+}
+
+static void pairTests(bool (*button)(void*, int)) {
+    constexpr int kUp = 11, kR1 = 10;
+    const char* const armed = "{\"cap\":0,\"hide\":0,\"wait\":2048,\"with\":1024}";
+    const auto down = [](int b) { g_padUp &= ~(1u << b); };
+    const auto up = [](int b) { g_padUp |= 1u << b; };
+    const auto wait = [&](int ms) { g_testNow += ms, state(armed); };
+    CHECK(tryHook() == HOOK_DONE, "hooked for the menu's pair");
+    g_padUp = ~0u;
+    state("{\"cap\":0,\"hide\":0}");
+    CHECK(!button(nullptr, kUp), "the arrow up");
+    down(kUp);
+    CHECK(button(nullptr, kUp), "no pair asked for: the arrow is the game's at once");
+    state(armed);
+    CHECK(button(nullptr, kUp), "and one it has is not taken away again");
+    up(kUp);
+    CHECK(!button(nullptr, kUp), "let go");
+
+    // the arrow first, R1 a moment later: the game never sees the arrow
+    down(kUp);
+    CHECK(!button(nullptr, kUp), "a fresh press is held back");
+    wait(60);
+    CHECK(!button(nullptr, kUp), "still");
+    down(kR1);
+    CHECK(!button(nullptr, kUp) && button(nullptr, kR1), "R1 comes with it: the pair is the mod's, R1 the game's too");
+    for (int i = 0; i < 40; i++) {
+        wait(20);
+        if (i == 20) up(kR1);
+        CHECK(!button(nullptr, kUp), "the mod's until it is let go, R1 down or not");
+    }
+    up(kUp);
+    CHECK(!button(nullptr, kUp), "let go");
+    wait(20);
+    CHECK(!button(nullptr, kUp), "and no tap after it");
+
+    // the arrow alone, held: the phone, late by 0.15 s
+    down(kUp);
+    CHECK(!button(nullptr, kUp), "held back");
+    wait(140);
+    CHECK(!button(nullptr, kUp), "for 0.15 s");
+    wait(15);
+    CHECK(button(nullptr, kUp), "then it is the game's");
+    down(kR1);
+    CHECK(button(nullptr, kUp), "and stays so, R1 or not");
+    up(kR1), up(kUp);
+    CHECK(!button(nullptr, kUp), "let go");
+
+    // the arrow alone, tapped: the phone as it is let go
+    down(kUp);
+    CHECK(!button(nullptr, kUp), "held back");
+    wait(70);
+    up(kUp);
+    CHECK(button(nullptr, kUp), "a tap reaches the game when it is let go");
+    wait(60);
+    CHECK(button(nullptr, kUp), "long enough to be seen");
+    wait(50);
+    CHECK(!button(nullptr, kUp) && !button(nullptr, kUp), "and once");
+
+    // the mod's own hiding comes first: no tap out of it afterwards
+    down(kUp);
+    CHECK(!button(nullptr, kUp), "held back");
+    g_testNow += 20;
+    state("{\"cap\":0,\"hide\":2048,\"wait\":2048,\"with\":1024}");
+    CHECK(!button(nullptr, kUp), "hidden");
+    wait(20);
+    up(kUp);
+    CHECK(!button(nullptr, kUp), "let go: nothing");
+    wait(200);
+    CHECK(!button(nullptr, kUp), "and nothing later");
+
+    // the mod silent (the pause menu): nothing is held back; another pad and another arrow are left alone
+    g_testNow += 500;
+    down(kUp);
+    CHECK(button(nullptr, kUp), "the mod silent: at once");
+    up(kUp);
+    (void)button(nullptr, kUp);
+    state(armed);
+    down(12);
+    CHECK(button(nullptr, 12), "D-pad down isn't the pair's");
+    up(12);
+    (void)button(nullptr, 12);
+    state("{\"cap\":0,\"hide\":0}");
+    g_padUp = 0;
+    unhook();
+}
+
+// ---- R1 is the game's: at once, for as long as it is held, whatever else is down
+
+static void r1Tests(bool (*button)(void*, int)) {
+    constexpr int kR1 = 10;
+    // (the menu's arrow waits for R1, and a camera button is kept from the game: neither touches R1 itself)
+    const char* const on = "{\"cap\":0,\"hide\":256,\"wait\":2048,\"with\":1024}";
+    CHECK(tryHook() == HOOK_DONE, "hooked for R1");
+    g_padUp = ~0u;
+    state(on);
+    CHECK(!button(nullptr, kR1), "R1 up");
+    for (int mate : {-1, 8, 9, 11}) {  // alone, with R3, L1, D-pad up
+        g_padUp &= ~(1u << kR1);
+        CHECK(button(nullptr, kR1), "the game gets R1 at the press");
+        if (mate >= 0) g_padUp &= ~(1u << mate), (void)button(nullptr, mate);
+        for (int t = 0; t < 1000; t += 50) {
+            g_testNow += 50, state(on);
+            CHECK(button(nullptr, kR1), "and for as long as it is held");
+        }
+        g_padUp = ~0u;
+        if (mate >= 0) (void)button(nullptr, mate);
+        CHECK(!button(nullptr, kR1), "and no longer");
+    }
+    state("{\"cap\":0,\"hide\":0}");
+    g_padUp = 0;
+    unhook();
+}
+
 int main() {
     uint8_t* page = sdlNear(reinterpret_cast<void*>(&viceHookDetour));
     if (!page) return printf("FAIL no memory near the code\n"), 1;
@@ -1922,7 +2133,66 @@ int main() {
     CHECK(after == before, "someone else's jump is left as it is");
 
     CHECK(g_relay != nullptr, "one relay page, used again: no new page per hook");
+
+    // ViceShift's plugin, or this one's under its old name: never in front of it, so the two can't call each other
+    jumpTo(sdl, reinterpret_cast<void*>(&viceHookDetour));
+    memcpy(&before, sdl, 8);
+    for (const wchar_t* name : {L"ViceThrottle.asi"}) {
+        g_testPlugin = name;
+        CHECK(tryHook() == HOOK_NO, "with the other plugin loaded: not hooked");
+    }
+    memcpy(&after, sdl, 8);
+    CHECK(after == before && !g_hooked.load(), "and the jump is left as it is");
+    pEmit = fakeEmit;
+    sayHello();
+    pEmit = nullptr;
+    CHECK(has(g_helloJson, "\"family\":true}"), "the hello says so");
+    CHECK(has(g_helloJson, "\"pad\":0,\"gradient\":true,\"styled\":true"), "and the pad and what can be drawn");
+    g_testPlugin = nullptr;
+    // loaded under some other name (a copy): known by whose code the jump's relay leads to, behind a marked one too
+    uint8_t* other = page + 1024;
+    memset(other, 0, 128);
+    const uint64_t theirs = reinterpret_cast<uint64_t>(&otherDetour), hop = reinterpret_cast<uint64_t>(other + 64);
+    memcpy(other, "\xFF\x25\0\0\0\0", 6);
+    memcpy(other + 6, &hop, 8);
+    memcpy(other + 64, "\xFF\x25\0\0\0\0", 6);
+    memcpy(other + 64 + 6, &theirs, 8);
+    memcpy(other + 64 + 16, "ViceRly1", 8);
+    memcpy(other + 64 + 24, &theirs, 8);
+    g_testCode = reinterpret_cast<const void*>(&otherDetour);
+    g_testCodeName = L"C:\\ViceShift mods\\tmp_VICETHROTTLE_3.asi";
+    jumpTo(sdl, other);
+    CHECK(tryHook() == HOOK_NO, "a copy of the other plugin is known by its code");
+    g_testCodeName = L"C:\\ViceShift mods\\ViceHook.dll";
+    CHECK(tryHook() == HOOK_DONE, "ViceHook's own hook is hooked, whatever its folder is called");
+    // the other one loads later and hooks over this one: this one stays behind it, and when it goes the line goes on
+    const uint64_t mineRelay = reinterpret_cast<uint64_t>(g_relay);
+    memcpy(other + 128, "\xFF\x25\0\0\0\0", 6);
+    memcpy(other + 128 + 6, &mineRelay, 8);  // (stands for the other's filter, which calls this one's relay next)
+    jumpTo(sdl, other + 128);
+    g_testPlugin = L"ViceThrottle.asi";
+    CHECK(!stillHooked(), "hooked over");
+    g_hooked.store(false);
+    CHECK(tryHook() == HOOK_NO && g_behind, "it stays behind");
+    state("{\"cap\":0,\"hide\":2}");
+    g_viceHookCalls = 0;
+    (void)button(nullptr, 1);
+    CHECK(g_kept[1].load() > 1, "its filter still runs there");
+    g_next.store(&viceHookDetour);
+    unhook();
+    state("{\"cap\":0,\"hide\":2}");
+    g_viceHookCalls = 0;
+    CHECK(button(nullptr, 1) == true && g_viceHookCalls == 1, "unloaded: the read goes on past it to ViceHook");
+    // as good as new for the tests below
+    g_testPlugin = nullptr, g_testCode = nullptr, g_behind = false, g_relay = nullptr;
+    state("{\"cap\":0,\"hide\":0}");
+    jumpTo(sdl, reinterpret_cast<void*>(&viceHookDetour));
+    CHECK(tryHook() == HOOK_DONE, "alone again: hooked as ever");
+    unhook();
     gateTests(button);
+    pairTests(button);
+    guestTests(button);
+    r1Tests(button);
     gearboxTests();
     inCarTests();
     chaseTests();
