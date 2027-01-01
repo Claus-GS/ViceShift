@@ -40,7 +40,7 @@ An update keeps what you set in the menu. `config.lua` is replaced, so copy any 
 | L1, held (when it is on) | `key_clutch` | Clutch |
 | Standing in first: brake + throttle held, then the brake let go | the same | Launch control |
 | R1 held, then R3 | `key_view` | Next camera. Cars: the game's own, drift, driver's seat, hood, bumper. Bikes and boats have their own |
-| R3, right stick | | Look behind, turn the view all the way round (drift camera) |
+| R3 held, right stick | | Look behind, back as you let go; turn the view all the way round (drift camera) |
 | L1, with the clutch off | | Take a weapon out. The right stick aims |
 | L1 + D-pad down / up, held | | Set a spawn point / go back to it |
 
