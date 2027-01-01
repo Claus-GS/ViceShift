@@ -17,6 +17,11 @@ The cameras of ViceUnleashed 1.7.0, for cars, bikes and boats.
 - **Turn the drift camera all the way round.** The right stick used to snap the view to the left or the right. Now it turns
   the camera round the car, up and down, as far and as slowly as you push it, and a moment after you let go the view comes
   back behind the car. R3 still looks behind.
+- **The look behind is smooth.** R3 swung the drift camera half a turn round the car in half a second, with all its force
+  from the first frame. It takes a little longer now, sets off softly and comes in softly, and the view when backing up
+  does the same. It starts back the moment you let go of R3 and goes all the way, also with your thumb still on the stick.
+  From the seat, the hood and the bumper the game cut to its view behind and back; the picture turns round to it now.
+  **Smooth switching** sets the pace of both.
 - **Guns in every view.** With **Clutch** off L1 is the game's own: take a gun out and the camera stays. The view moves up
   over the roof, the right stick turns slower, and while you fire it stays where you aim. It works from the seat, the hood
   and the bumper too. With the clutch on L1, L1 is the clutch and a gun left out is put away, as before. **Camera, Swing
