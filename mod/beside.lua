@@ -195,7 +195,10 @@ end
 
 -- ... and for the mods with gears: what the bike and the launch are doing
 function B.others(now)
-  if C.camsRest then cfg.drift_cam, cfg.cam_inside = false, false end  -- (kept in the store as they are)
+  if C.camsRest then  -- (kept in the store as they are)
+    cfg.drift_cam, cfg.cam_inside = false, false
+    cfg.bike_view, cfg.boat_view = 1, 1
+  end
   -- ViceWheelie, on two wheels only
   if wheelie and C.onTwo() then
     if now - askedAt >= 100 then
