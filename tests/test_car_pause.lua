@@ -362,7 +362,7 @@ test("with the mod's menu open the arrows work it: it stays up and the game does
   ok(w.menuUp(), "the menu is open")
   for _, arrow in ipairs({"left", "right", "down"}) do
     fake.pad_state[arrow] = true
-    for i = 1, 40 do
+    for i = 1, arrow == "right" and 12 or 40 do  -- (right opens the Cars page: held on, it would change its first row)
       run(w, 1)
       if not w.menuUp() then error(arrow .. ", frame " .. i .. ": the menu went") end
       if w.st.hide & ARROW[arrow] == 0 then error(arrow .. ", frame " .. i .. ": the game got the arrow") end

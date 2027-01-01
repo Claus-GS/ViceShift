@@ -1,7 +1,7 @@
 # ViceShift
 
 Manual gears, a drift camera and an in-car view for cars in GTA VI story mode, with a drift score. You turn the key, hear
-the starter and shift for yourself. Motorbikes and quads get manual gears too.
+the starter and shift for yourself. Motorbikes and quads get manual gears too, and bikes and boats get cameras of their own.
 
 ## Requirements
 
@@ -20,7 +20,7 @@ the starter and shift for yourself. Motorbikes and quads get manual gears too.
 Close the game first. With ViceHook's installer:
 
 ```
-install.bat -Mod path\to\ViceShift-1.8.1.zip
+install.bat -Mod path\to\ViceShift-1.9.0.zip
 ```
 
 By hand: copy `asi\ViceShift.asi` into the mods folder (the one with `ViceHook.dll`) and the `scripts\vice-shift` folder into that
@@ -39,8 +39,9 @@ An update keeps what you set in the menu. `config.lua` is replaced, so copy any 
 | R1 held, then L1 | `key_toggle` | Automatic or manual |
 | L1, held (when it is on) | `key_clutch` | Clutch |
 | Standing in first: brake + throttle held, then the brake let go | the same | Launch control |
-| R1 held, then R3 | `key_view` | Next camera: the game's own, drift, driver's seat, hood, bumper |
-| R3, right stick | | Look behind, look to a side (drift camera) |
+| R1 held, then R3 | `key_view` | Next camera. Cars: the game's own, drift, driver's seat, hood, bumper. Bikes and boats have their own |
+| R3, right stick | | Look behind, turn the view all the way round (drift camera) |
+| L1, with the clutch off | | Take a weapon out. The right stick aims |
 | L1 + D-pad down / up, held | | Set a spawn point / go back to it |
 
 The keys in `this type` have none until you give them one. Every button and key can be changed in the menu, under

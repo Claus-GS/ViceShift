@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.9.0
+
+The cameras of ViceUnleashed 1.7.0, for cars, bikes and boats.
+
+- **Smooth switching.** From one view to the next the picture glides instead of cutting: the game's own camera, the drift
+  camera, the seat, the hood, the bumper, and as you get in and out. On the way into first person the camera moves in to
+  your head first and then switches. **Camera, Smooth switching** sets how long it takes. 0 is a cut, as before.
+- **The drift camera comes in as softly as it leaves.** It begins looking the way the picture already looks and swings
+  round the car to its own place, where it used to turn there in a third of a second.
+- **The cameras keep out of walls, roofs and the ground.** With a wall behind you the camera slides forward at its own
+  height, under a low ceiling it comes down, and a wall beside it nudges it away. It goes in quickly and back out gently.
+  Lamp posts and people don't move it. **Camera, Avoid walls** switches it off. Needs ViceHook 0.32 or newer.
+- **The drift camera fits what you drive.** On a truck or a van it sits further back and higher, on a tiny car a little
+  nearer. On a normal car it is as it was. **Fit to vehicle** on the car camera's page switches it off.
+- **Turn the drift camera all the way round.** The right stick used to snap the view to the left or the right. Now it turns
+  the camera round the car, up and down, as far and as slowly as you push it, and a moment after you let go the view comes
+  back behind the car. R3 still looks behind.
+- **Guns in every view.** With **Clutch** off L1 is the game's own: take a gun out and the camera stays. The view moves up
+  over the roof, the right stick turns slower, and while you fire it stays where you aim. It works from the seat, the hood
+  and the bumper too. With the clutch on L1, L1 is the clutch and a gun left out is put away, as before. **Camera, Swing
+  and field of view** has **Look speed** and **Aim speed**.
+- **Cameras on bikes and in boats.** R1 + R3 goes through them there too, and each kind of vehicle remembers its own. On a
+  bike: the game's own, the drift camera, and first person as a rider's view, with the horizon taking a third of the bike's
+  lean. In a boat: the game's own, a boat camera, first person, and the bow.
+- **The in-car view moves by inertia.** A new preset, **Inertia**, and the one the mod comes with now. Your head is a weight
+  on your neck: it comes round after the car, leans out of a corner, goes forward under braking and dips over bumps, and in
+  a slide the view swings to where the car goes. The presets from before (Assetto Corsa's NeckFX) are still there, with your
+  own values in them. If you had picked one of those, Inertia is picked for you once, and yours is a few steps along.
+- **The in-car view is smoother.** A new **Smoothing** slider, in every preset. 0 is as it was.
+- **The hood and bumper cameras are fixed to the car.** Nothing swings there.
+- **A simpler menu: every setting is in one place.** Everything about a camera is under **Camera**, with a page each for cars,
+  bikes and boats. A switch and its slider are one row, and all the way left is off: **Rumble**, for every rumble of the mod,
+  and **Number of gears**, where all the way left is each car's own. **Screen** is two rows, **Dial** and **Score**. km/h or
+  mph and the rumble are under **Options**. Your saved settings stay as they are.
+
 ## 1.8.1
 
 - **ViceShift is one word now**, in the menu and everywhere else, like my other mods. Nothing else has changed.
