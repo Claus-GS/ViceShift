@@ -5,7 +5,10 @@
 local M = {}
 
 local TAG = "ViceShift"
-M.VERSION = "1.8.1"
+M.VERSION = "1.9.0"
+-- What the config.lua the mod comes with is told by, kept beside the menu's values: the version, and with it a count
+-- that goes up when a test build of that version changes a line the menu may hold a value of
+M.SHIPPED = M.VERSION .. "/1"
 
 M.DEFAULTS = {
   -- the whole mod
@@ -28,12 +31,25 @@ M.DEFAULTS = {
   limiter_buzz = true, buzz_strength = 3.0, buzz_peak = 180,
   -- the drift camera and the in-car view (cars)
   drift_cam = false, cam_swing = 0.9, cam_lag = 5.0, cam_distance = 5.5, cam_follow_road = true, cam_height = 1.6,
-  cam_fov = 62.0, cam_reverse = true, put_gun_away = true, drift_cam_bikes = false,
-  cam_inside = false, neck_slide = true, neck_slide_amount = 0.5, neck_track = true, neck_track_amount = 0.7,
-  neck_track_distance = 20, neck_steering = 0.7, neck_lean = 1, neck_tilt = 1, neck_push = 1, neck_bumps = 1,
-  neck_seat_height = 0, neck_seat_forward = 0, neck_slide_speed = 1, neck_slide_from = 1, neck_track_speed = 1,
+  cam_fit = true, cam_fov = 62.0, cam_reverse = true, put_gun_away = true,
+  cam_smooth = 0.45,  -- (every vehicle's cameras: seconds a change of view takes)
+  cam_look_speed = 1.0, cam_aim_speed = 1.0,  -- (the right stick with the drift camera: looking round, a weapon out)
+  cam_look_invert = false, cam_orbit_tune = {},  -- (config.lua only)
+  cam_walls = true,   -- (the drift, bike, boat and wheelie cameras, and the air camera, keep out of the world)
+  cam_walls_tune = {},  -- (numbers for that, said to the plugin: for tuning while the game runs. config.lua only)
+  cam_arrive_tune = {},  -- (and for the drift camera as it comes in: how long its swing round the car takes)
+  -- (the in-car view's are its preset "Inertia": gears.lua, HAND.PRESETS)
+  cam_inside = false, neck_slide = true, neck_slide_amount = 0.6, neck_track = false, neck_track_amount = 0.7,
+  neck_track_distance = 20, neck_steering = 0, neck_lean = 1, neck_tilt = 1, neck_push = 1, neck_bumps = 1,
+  neck_seat_height = 0, neck_seat_forward = 0, neck_slide_speed = 1.5, neck_slide_from = 0.75, neck_track_speed = 1,
   neck_steer_speed = 1, neck_view = 1, neck_hood_height = 0, neck_hood_forward = 0, neck_bumper_height = 0,
-  neck_bumper_forward = 0,
+  neck_bumper_forward = 0, neck_inertia = 1, neck_smooth = 1,
+  neck_tune = {},  -- (numbers for the head by inertia, said to the plugin: for tuning it while the game runs)
+  -- the cameras on bikes and in boats
+  bike_view = 1, bike_cam_distance = 4.2, bike_cam_height = 1.3,
+  bike_neck_tune = {},  -- (numbers for first person on a bike, said to the plugin: gears.lua, HAND.BIKE_NECK)
+  boat_view = 1, boat_cam_distance = 5.0, boat_cam_height = 1.2, boat_cam_steady = 70,
+  boat_bow_height = 0, boat_bow_forward = 0,
   -- what is shown
   gear_panel = true, panel_style = 1, panel_x = 0.80, panel_y = 0.80, panel_scale = 1.0,
   -- for reports
@@ -48,20 +64,25 @@ M.RANGES = {
   gears = {2, 10}, bike_gears = {2, 10}, spacing = {0.4, 1.2}, top_speed_scale = {0.5, 1.5},
   shift_time = {0, 0.5}, power = {1, 5}, engine_braking = {0, 6}, downshift_braking = {1, 30},
   low_gear_torque = {1, 2.5}, cam_swing = {0, 1}, cam_lag = {1, 12}, cam_distance = {2.5, 12},
-  cam_height = {0.5, 4}, cam_fov = {40, 100}, clutch_kick = {0, 3}, launch_boost = {1, 3},
+  cam_height = {0.5, 4}, cam_fov = {40, 100}, cam_smooth = {0, 1.5},
+  cam_look_speed = {0.3, 2.5}, cam_aim_speed = {0.3, 2.5}, clutch_kick = {0, 3}, launch_boost = {1, 3},
   left_foot_brake = {0, 8}, brake_strength = {0.5, 2},
   neck_slide_amount = {0.1, 1}, neck_track_amount = {0.3, 1}, neck_track_distance = {10, 40}, neck_steering = {0, 2},
-  neck_lean = {0, 2}, neck_tilt = {0, 2}, neck_push = {0, 2}, neck_bumps = {0, 2},
+  neck_lean = {0, 2}, neck_tilt = {0, 2}, neck_push = {0, 2}, neck_bumps = {0, 2}, neck_inertia = {0, 2},
+  neck_smooth = {0, 2},
   neck_seat_height = {-0.15, 0.15}, neck_seat_forward = {-0.2, 0.3},
   neck_slide_speed = {0.25, 4}, neck_slide_from = {0, 2}, neck_track_speed = {0.25, 4}, neck_steer_speed = {0.25, 4},
   neck_view = {1, 3}, neck_hood_height = {-0.5, 0.5}, neck_hood_forward = {-1, 1},
   neck_bumper_height = {-0.5, 0.5}, neck_bumper_forward = {-1, 1},
+  bike_view = {1, 3}, bike_cam_distance = {2, 10}, bike_cam_height = {0.3, 3},
+  boat_view = {1, 4}, boat_cam_distance = {2, 15}, boat_cam_height = {0, 5}, boat_cam_steady = {0, 100},
+  boat_bow_height = {-1.5, 1.5}, boat_bow_forward = {-5, 2},
   buzz_strength = {0.25, 3}, buzz_peak = {1, 255},
   panel_x = {0, 0.95}, panel_y = {0, 0.95}, panel_scale = {0.5, 2}, panel_style = {1, 6},
   drag_cam_angle = {-90, 90}, drag_cam_distance = {3, 12}, drag_cam_height = {0, 3},
 }
 local CHOICES = {units = {kmh = true, mph = true}}
-local WHOLE = {"gears", "bike_gears", "panel_style", "neck_view"}
+local WHOLE = {"gears", "bike_gears", "panel_style", "neck_view", "bike_view", "boat_view", "boat_cam_steady"}
 
 -- What the menu changes and store.json keeps. Anything else in the store's "menu" is passed over.
 M.MENU_KEYS = {}
@@ -70,15 +91,23 @@ for k in ([[mod_on units ignition starter_sound ignition_off
   car_gears spacing top_speed_scale shift_time lug stall rev_match engine_braking low_gear_torque race clutch
   clutch_kick neutral
   handbrake_assist brake_strength drift_score spawn_fix limiter_buzz buzz_strength
-  drift_cam cam_swing cam_lag cam_distance cam_height cam_fov cam_reverse cam_inside
+  drift_cam cam_swing cam_lag cam_distance cam_height cam_fit cam_fov cam_reverse cam_inside cam_smooth cam_walls
+  cam_look_speed cam_aim_speed
   neck_slide neck_slide_amount neck_track neck_track_amount neck_track_distance neck_steering neck_lean neck_tilt
   neck_push neck_bumps neck_seat_height neck_seat_forward neck_slide_speed neck_slide_from neck_track_speed
   neck_steer_speed neck_view neck_hood_height neck_hood_forward neck_bumper_height neck_bumper_forward
+  neck_inertia neck_smooth
+  bike_view bike_cam_distance bike_cam_height
+  boat_view boat_cam_distance boat_cam_height boat_cam_steady boat_bow_height boat_bow_forward
   gear_panel panel_style
   pad_up pad_down pad_clutch pad_menu pad_view pad_toggle key_up key_down key_clutch key_menu key_view key_toggle
   key_ignition]]):gmatch("%S+") do
   M.MENU_KEYS[k] = true
 end
+
+-- The one rumble slider, 0 to 1. Every rumble of the mod's, new ones too, is asked for through this, and
+-- none when it is 0.
+function M.rumble() return M.cfg.limiter_buzz and math.min(M.cfg.buzz_strength / 3, 1) or 0 end
 
 -- the buttons vh.pad() reads (Options and Share aren't among them), and the numbers the plugin knows them by
 M.PAD_READ = {a = true, b = true, x = true, y = true, lb = true, rb = true, ls = true, rs = true, up = true,
@@ -226,15 +255,15 @@ local function lineText(v)
 end
 local function noteLine(t, key)
   if type(t._file) ~= "table" then t._file = {} end
-  t._file[key], t._version = lines[key] or "-", M.VERSION
+  t._file[key], t._version = lines[key] or "-", M.SHIPPED
 end
 
 -- The menu's values, over the file's. Of a setting whose line in config.lua was edited since the menu kept a value,
 -- the menu's is let go, and the log and a note say so. Nothing is taken for an edit on the first run of a version: an
--- update's zip brings its own config.lua.
+-- update's zip brings its own config.lua. (Nor on the first run of a test build that changed such lines: SHIPPED.)
 local function menuOver()
   local menu = menuStore()
-  local fresh = type(menu._file) ~= "table" or menu._version ~= M.VERSION
+  local fresh = type(menu._file) ~= "table" or menu._version ~= M.SHIPPED
   local was, wrote, won = fresh and {} or menu._file, false, {}
   for k in pairs(M.MENU_KEYS) do
     local v = menu[k]
@@ -253,7 +282,7 @@ local function menuOver()
     end
   end
   if wrote then
-    menu._file, menu._version = was, M.VERSION
+    menu._file, menu._version = was, M.SHIPPED
     vh.store.set("menu", menu)
   end
   if #won > 0 then

@@ -5,7 +5,7 @@ local T = H.T
 test("loads, finds the plugin, and draws nothing on foot", function()
   local w = H.sim()
   w.step(5)
-  ok(w.logged("ViceShift 1.8.1 loaded: the key off in cars, manual gears on in cars and on on bikes, menu on F12"),
+  ok(w.logged("ViceShift 1.9.0 loaded: the key off in cars, manual gears on in cars and on on bikes, menu on F12"),
     "load line")
   ok(w.logged("ViceShift.asi 0.1.0 is there") and w.logged("the mod's buttons are kept from the game"), "plugin found")
   eq(#fake.draws, 0, "draws on foot")

@@ -1,7 +1,7 @@
 # ViceShift
 
 Manual gears, a drift camera and an in-car view for cars in GTA VI story mode, with a drift score. You turn the key, hear
-the starter and shift for yourself. Motorbikes and quads get manual gears too.
+the starter and shift for yourself. Motorbikes and quads get manual gears too, and bikes and boats get cameras of their own.
 
 > [!TIP]
 > **Want everything in one mod?** [ViceUnleashed](https://github.com/Claus-GS/ViceUnleashed) has this built in, together with my
@@ -46,8 +46,12 @@ the starter and shift for yourself. Motorbikes and quads get manual gears too.
   gear has a real rev limiter that you feel in the controller, and the car's speed is never set for you.
 - **A key to turn**, stalling, rev-matched downshifts, launch control, and a clutch on L1 or neutral under first if you want them.
 - **Automatic or manual at any time**: hold R1, then press L1.
-- **A drift camera** that swings out with the slide, worked out anew on every frame the game draws.
-- **An in-car view** from the driver's seat, the hood or the bumper. Your head leans and looks into the slide.
+- **A drift camera** that swings out with the slide, worked out anew on every frame the game draws. It sits further back on a
+  truck, keeps out of walls, and the right stick turns it all the way round.
+- **An in-car view** from the driver's seat, the hood or the bumper. Your head moves with the car and looks into the slide.
+- **Cameras on bikes and in boats**: the drift camera and a rider's view on a bike, a boat camera and the bow in a boat.
+- **One view glides into the next** instead of cutting, also as you get in and out.
+- **Guns from every view**, with the clutch off: L1 takes one out, the right stick aims.
 - **Drifting**: drift torque, a handbrake that helps you turn in, left-foot braking, and a score with a combo. Race mode is there
   for grip and none of that.
 - **Motorbikes and quads** have five gears of their own. Bicycles, boats, aircraft and trains stay automatic.
@@ -56,12 +60,13 @@ the starter and shift for yourself. Motorbikes and quads get manual gears too.
 
 | Version | What's new |
 |---|---|
+| [1.9.0](CHANGELOG.md) | Smooth switching between views, cameras that keep out of walls and fit what you drive, guns in every view, cameras on bikes and in boats, a simpler menu |
 | [1.8.1](CHANGELOG.md) | The name is one word now, nothing else |
 | [1.8.0](CHANGELOG.md) | A new menu, R1 + R3 goes through all the cameras, the phone shows from every camera, works next to my other mods |
 | [1.7.0](CHANGELOG.md) | Buttons and keys set in the menu, a quick switch to automatic, neutral, a smooth look behind |
 
-1.8.0's code is mostly the same as in ViceUnleashed, where it has been driven. This build by itself has passed its offline tests
-and has not been driven in the game yet, so tell me if something's off. The full history is in [CHANGELOG.md](CHANGELOG.md).
+1.9.0's cameras are the same code as in ViceUnleashed, where they have been driven. This build by itself has passed its offline
+tests and has not been driven in the game yet, so tell me if something's off. The full history is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Help wanted: test it, improve it
 
@@ -92,7 +97,7 @@ gearbox found in memory so the engine sound follows your gear. If you can help w
 Close the game first. With ViceHook's installer:
 
 ```
-install.bat -Mod path\to\ViceShift-1.8.1.zip
+install.bat -Mod path\to\ViceShift-1.9.0.zip
 ```
 
 By hand: copy `asi\ViceShift.asi` into the mods folder (the one with `ViceHook.dll`) and the `scripts\vice-shift` folder into that
@@ -111,8 +116,9 @@ An update keeps what you set in the menu. `config.lua` is replaced, so copy any 
 | R1 held, then L1 | `key_toggle` | Automatic or manual |
 | L1, held (when it is on) | `key_clutch` | Clutch |
 | Standing in first: brake + throttle held, then the brake let go | the same | Launch control |
-| R1 held, then R3 | `key_view` | Next camera: the game's own, drift, driver's seat, hood, bumper |
-| R3, right stick | | Look behind, look to a side (drift camera) |
+| R1 held, then R3 | `key_view` | Next camera. Cars: the game's own, drift, driver's seat, hood, bumper. Bikes and boats have their own |
+| R3, right stick | | Look behind, turn the view all the way round (drift camera) |
+| L1, with the clutch off | | Take a weapon out. The right stick aims |
 | L1 + D-pad down / up, held | | Set a spawn point / go back to it |
 
 The keys in `this type` have none until you give them one. Every button and key can be changed in the menu, under
@@ -135,7 +141,9 @@ Only one of their menus is open at a time. If ViceDriftCam's menu is open, close
 
 - **Story mode only**, and the cameras need game build 1.0.2.1.
 - **You still hear the game's own gear changes** in the engine sound. Its automatic keeps shifting underneath.
-- **The drift camera doesn't avoid walls**, and with it on a weapon in your hand is put away after a moment.
+- **With the clutch on L1** you can't take a weapon out while you drive, and one in your hand is put away after a moment.
+- **The cameras keep out of walls with ViceHook 0.32 or newer.** Lamp posts, signs and people pass through the picture on
+  purpose, and a view that glides into the next isn't checked on its way.
 - **The shortcuts start with R1**, so your character shows the middle finger if you use them with no weapon out.
 
 ## If something's off
@@ -152,7 +160,7 @@ If you report a problem, please add the `ViceShift` lines from `ViceHook.log`, y
 ## Building from source
 
 On Linux, WSL or MSYS2, with Lua 5.4, luacheck, g++, MinGW-w64 and zip, `scripts/build.sh` lints, tests, builds
-`ViceShift.asi` and writes `dist/ViceShift-1.8.1.zip`.
+`ViceShift.asi` and writes `dist/ViceShift-1.9.0.zip`.
 
 More on how it works inside: [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md). GitHub Actions runs the same build on every push
 and pull request, and its Release workflow (Actions tab) publishes the zip.
